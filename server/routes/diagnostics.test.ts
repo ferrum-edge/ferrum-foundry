@@ -180,7 +180,6 @@ describe("diagnostic lookup for a listed role", () => {
     ["an encoded reference", REF.replace("fd1_", "fd1%5F"), undefined],
     ["a replica reference without its id", `fd2_${"0".repeat(32)}`, undefined],
     ["no reference header", null, undefined],
-    ["the earlier path form", null, `/api/diagnostics/refs/${REF}`],
   ] as const)("refuses %s before contacting the gateway", async (_label, ref, url) => {
     const server = await setup({ FERRUM_DIAGNOSTICS_ROLES: "admin" });
     const response = await lookUp(server, ref, {}, url);
@@ -388,9 +387,7 @@ describe("diagnostic lookup for a listed role", () => {
     for (const [ref, url] of [
       [secret, undefined],
       ["f".repeat(5000), undefined],
-      [null, `/api/diagnostics/refs/${encodeURIComponent(secret)}`],
-      [null, `/api/diagnostics/refs/${"f".repeat(5000)}`],
-      [null, `/api/diagnostics/refs/${REF}/extra`],
+      [REF, `/api/diagnostics/lookup?ref=${encodeURIComponent(secret)}`],
     ] as const) {
       const response = await lookUp(server, ref, {}, url);
       expect(response.statusCode, String(url ?? ref).slice(0, 60)).toBe(400);
@@ -413,9 +410,9 @@ describe("diagnostic lookup request logging", () => {
     try {
       const secret = "hunter2-credential-in-a-mistaken-target";
       for (const url of [
-        `/api/diagnostics/refs/https%3A%2F%2Fuser%3A${secret}%40elsewhere.test`,
-        `/api/diagnostics/refs/${secret}?token=${secret}`,
-        `/%61pi/diagnostics/refs/${secret}`,
+        `/api/diagnostics/lookup?target=https%3A%2F%2Fuser%3A${secret}%40elsewhere.test`,
+        `/api/diagnostics/lookup?token=${secret}`,
+        `/%61pi/diagnostics/lookup?token=${secret}`,
       ]) {
         await app.inject({ method: "GET", url });
       }

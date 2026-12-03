@@ -105,9 +105,6 @@ The reviewed ref and the five component digests are `PLUGIN_SCHEMA_SPEC` and
   per-entry byte bound stays with Edge) and models the opt-in.
 - `PrometheusMetricsConfig` adds `request_duration_buckets_ms` and
   `session_duration_buckets_ms`. They stay unmodelled and round-trip untouched.
-- The other v0.9.16–v0.9.20 plugin-schema changes touch components Foundry
-  does not guide; see
-  [Admin API changes in v0.9.16 through v0.9.20](compatibility.md#admin-api-changes-in-v0916-through-v0920).
 
 ### Review history
 

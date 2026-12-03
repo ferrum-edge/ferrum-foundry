@@ -167,8 +167,7 @@ The BFF and Ferrum Edge remain the only enforcement points. See
   ferrum-edge#6093): namespace-scoped routes plus `GET /plugins`, the
   `/namespaces` registry, `/live`, `/health`, and `/status`. Every
   `/admin/tls/*` route, `/config/apply-status`, and every other fleet-global
-  route is refused. Scoped `/health` and `/status` reduce, whichever tier Edge
-  answers (detailed before v0.9.16, tenant or minimal after), through
+  route is refused. Scoped `/health` and `/status` reduce through
   `projectHealthSummary` (`server/health-summary.ts`).
 - A fact that was never read is `null` and concludes nothing, so a failed health
   read never downgrades a surface. The last snapshot that *did* load is kept for
@@ -317,11 +316,7 @@ See `docs/concurrent-edits.md`.
   the consumer `ETag` of the read the operator selected the index from
   (`consumerEtag`, kept on the rendered consumer by `shareTaggedRead`). A
   `412` is `CredentialListChangedError` (nothing deleted, select again); an
-  untagged read refuses before sending (#703, ferrum-edge#7393, released in
-  Edge v0.9.21). Against an older Edge without that precondition (v0.9.20 and
-  earlier), its "If-Match is only supported on" `400` triggers a verified
-  re-read fallback: same tag, then an unconditional delete; otherwise
-  `CredentialListChangedError`.
+  untagged read refuses before sending (#703, ferrum-edge#7393).
 - `update()` and `remove()` on proxies, upstreams, and consumers take the guard
   as a required argument. Pass `null` only from a caller that provably cannot
   lose a concurrent change.

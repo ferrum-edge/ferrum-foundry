@@ -51,11 +51,9 @@ works the same way against a live Ferrum Edge gateway.
 
 The current candidate pairing is **Foundry v0.5.7 / Ferrum Edge v0.9.21**
 (#728), pinned by digest in `docs/compatibility.json`; hosted qualification and
-Foundry publication are pending. The latest published pairing remains
-**Foundry v0.5.6 / Ferrum Edge v0.9.20** (#686), whose source, image, platform
-digests, qualification and publication evidence are preserved in the
-[immutable v0.5.6 record](docs/release-notes/v0.5.6.compatibility.json).
-Earlier pairings remain unchanged in the
+Foundry publication are pending. Pre-1.0 published pairings (most recently
+[v0.5.6](https://github.com/ferrum-edge/ferrum-foundry/releases/tag/v0.5.6))
+are archived on their Git release tags; see the
 [pairing record](docs/compatibility.md#history).
 
 The qualification envelope stays `database` mode on SQLite (writable and
@@ -309,9 +307,8 @@ Edge contract:
   it; `PUT` without `labels` keeps the stored labels; empty label maps are
   omitted;
 - plugin config `PUT`/`DELETE` require `expected_proxy_ids` (an empty value
-  expects none): the mock implements the newer Edge association precondition
-  described in [plugin membership](docs/plugin-membership.md#scope-changes-and-proxy-scoped-plugins),
-  which the paired v0.9.20 enforces.
+  expects none): the mock implements the Edge association precondition
+  described in [plugin membership](docs/plugin-membership.md#scope-changes-and-proxy-scoped-plugins).
 
 `GET /admin/metrics` follows `MOCK_GATEWAY_MODE` too: with `cp` or
 `node_agent` it returns Ferrum Edge's no-proxy-state skeleton (zeroed runtime

@@ -53,10 +53,8 @@ workflow (`.github/workflows/ci.yml`) has passed:
 
 Passing these gates qualifies Foundry with that one Ferrum Edge image and no
 other build. The current v0.5.7 candidate pins published Edge v0.9.21 and
-`contracts-edge-0.9.21` (qualification pending); the latest published pairing
-remains Foundry v0.5.6 / Edge v0.9.20, recorded in
-[the immutable v0.5.6 record](release-notes/v0.5.6.compatibility.json), and
-earlier pairings in its [history](compatibility.md#history).
+`contracts-edge-0.9.21` (qualification pending); pre-1.0 published pairings are
+archived on their Git release tags (see [history](compatibility.md#history)).
 
 Moving the pin is a re-qualification: change `edge.image` in
 `docs/compatibility.json`, and the pull request re-runs every gate above against
@@ -102,7 +100,7 @@ refuses). Qualification PR #745 then merged as protected commit
 target. Release run `44968397446` succeeded; GitHub release `454098852` was
 published at 2026-11-22 00:57:56 UTC with index
 `sha256:1dbe6878b6833bb56805c6de5f5162f1f4970b7a50d71d8921ea2f6bdd46010e`
-([v0.5.6 record](release-notes/v0.5.6.compatibility.json)). That evidence does not establish
+([v0.5.6 tag](https://github.com/ferrum-edge/ferrum-foundry/releases/tag/v0.5.6)). That evidence does not establish
 anonymous GHCR access, independent cryptographic attestation verification or
 account-level registry immutability.
 

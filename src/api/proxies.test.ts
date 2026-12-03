@@ -4,7 +4,6 @@ import {
   listAll,
   mergeFormUpdatePayload,
   remove,
-  toBaseline,
   toUpdatePayload,
 } from "./proxies";
 
@@ -98,31 +97,6 @@ describe("proxy full-replacement builders", () => {
     expect(snapshot.plugins).toEqual([{ plugin_config_id: "group-1" }]);
     expect(toUpdatePayload(snapshot).plugins).toEqual(snapshot.plugins);
     expect(toUpdatePayload({ ...snapshot, plugins: [] }).plugins).toEqual([]);
-  });
-
-  it("never sends the pool_max_requests_per_connection field Edge removed", () => {
-    // Ferrum Edge #7218 removed the field from the closed Proxy schema, so a
-    // PUT that carries it at all, even as null, is refused as an unknown field.
-    // A v0.9.20 read still returns a stored value.
-    const read = { ...fullProxy(), pool_max_requests_per_connection: 900 } as Proxy;
-    expect(toUpdatePayload(read)).not.toHaveProperty("pool_max_requests_per_connection");
-    const payload = mergeFormUpdatePayload(read, {
-      backend_host: "backend.example.com",
-      backend_port: 443,
-    });
-    expect(payload).not.toHaveProperty("pool_max_requests_per_connection");
-    expect(read).toHaveProperty("pool_max_requests_per_connection", 900);
-  });
-
-  it("keeps the retired field in the save baseline, since the save clears it (#725)", () => {
-    // Edge v0.9.20 does not preserve an omitted pool_max_requests_per_connection:
-    // the PUT stores None. The save therefore replaces the field, so a
-    // concurrent change to it is something the draft would revert.
-    const read = { ...fullProxy(), pool_max_requests_per_connection: 900 } as Proxy;
-    expect(toBaseline(read)).toHaveProperty("pool_max_requests_per_connection", 900);
-    expect(
-      toBaseline({ ...read, pool_max_requests_per_connection: 50 } as Proxy),
-    ).not.toEqual(toBaseline(read));
   });
 
   it("distinguishes explicit false from inherited null", () => {

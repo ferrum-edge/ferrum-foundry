@@ -207,13 +207,6 @@ writes which race nothing are not refused:
   guarded write runs there; this applies when a writable gateway returns
   mesh-projected subset policy.)
 
-A field a save omits but Edge does **not** preserve is still compared. A
-proxy save never sends the retired `pool_max_requests_per_connection`, but
-Edge v0.9.20 stores `None` for the omitted key, so the save clears the stored
-value: a concurrent change to it refuses the save, and the conflict shows the
-draft clearing it. Edge `main` no longer has the field, so comparing it costs
-nothing there.
-
 The upstream **targets** editor replaces only `targets`, so its guard compares
 only `targets`. `upstreams.updateTargets` is designed to compose with a
 settings save from the same client, and comparing the whole upstream would turn
@@ -514,17 +507,6 @@ The delete is therefore conditional on the read the operator selected from:
   `CredentialSelectionUnverifiableError`.
 - The existing checks stay: a refetch between selection and confirmation still
   asks for a fresh selection without sending anything.
-
-An Edge release without ferrum-edge#7393 (the v0.9.20 pin included) refuses
-`If-Match` on this route with its `If-Match is only supported on …` `400`,
-from the router, before anything is deleted. Foundry detects that answer and
-falls back to a verified re-read: it reads the consumer again, refuses with
-`CredentialListChangedError` unless that read carries the same tag as the
-selection, and only then sends the delete without `If-Match`. The race then
-shrinks from "since the page loaded" to the moment between that re-read and
-the delete; only the Edge precondition closes it. Any other `400` is reported
-as is, never treated as a missing capability. `gateway-contract-smoke.mjs`
-pins which answer the pinned gateway gives.
 
 ### Committed credential writes
 

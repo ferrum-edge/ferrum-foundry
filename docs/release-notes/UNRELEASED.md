@@ -2,9 +2,8 @@
 
 > **Draft notes.** The unreleased v0.5.7 candidate is documented in
 > [v0.5.7.md](v0.5.7.md) and the `[Unreleased]` changelog bucket. Hosted
-> qualification and Foundry publication are pending. The latest published
-> pairing remains v0.5.6 / Edge v0.9.20 in its
-> [immutable release record](v0.5.6.compatibility.json).
+> qualification and Foundry publication are pending. Pre-1.0 published pairings
+> are archived on their Git release tags.
 > The release workflow requires matching package/compatibility versions,
 > versioned notes and hosted `release-ready` verification.
 >

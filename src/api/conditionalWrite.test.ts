@@ -323,27 +323,6 @@ describe("guarded proxy saves on a gateway that honours If-Match", () => {
     expect(gateway.read().backend_read_timeout_ms).toBe(30_000);
   });
 
-  it("refuses a draft opened before another writer changed the retired pool field (#725)", async () => {
-    // Edge v0.9.20 stores None for an omitted pool_max_requests_per_connection,
-    // so this save, which never sends it, would clear the other writer's value.
-    const seed = { ...proxyFixture(), pool_max_requests_per_connection: 900 } as Proxy;
-    const gateway = stubGateway({ ...seed, pool_max_requests_per_connection: 50 } as Proxy);
-
-    const refused = await settle(
-      proxies.update(
-        scope,
-        "checkout",
-        formDraft(seed, { backend_read_timeout_ms: 30_000 }),
-        proxies.proxyWriteGuard(seed),
-      ),
-    );
-
-    if (!isStaleResourceError(refused)) throw new Error("expected a stale write");
-    expect(refused.detail.current.pool_max_requests_per_connection).toBe(50);
-    expect(gateway.wire).toEqual(["GET"]);
-    expect(gateway.read()).toHaveProperty("pool_max_requests_per_connection", 50);
-  });
-
   it("refuses a draft when another writer commits between the verification read and the PUT", async () => {
     // This is the window the verification read alone could not close: the
     // read matches the baseline, then administrator 1 commits, then

@@ -65,11 +65,6 @@ describe("unchanged editor saves", () => {
     expect(payload.backend_host).toBe("orders.internal");
     // A form-owned optional the live row leaves unset goes out as a clear.
     expect(payload.retry).toBeNull();
-    // Even when an older gateway's read still carries the retired field.
-    const stale = { ...LIVE_PROXY, pool_max_requests_per_connection: 900 } as Proxy;
-    expect(mergeProxySave(stale, unchangedFormChanges(proxyUpdateBody(stale)))).not.toHaveProperty(
-      "pool_max_requests_per_connection",
-    );
   });
 
   it("drop nulls and undefined only", () => {

@@ -193,7 +193,7 @@ describe("settings status publication", () => {
 
   it.each([
     [
-      "the Edge v0.9.16 tenant tier, keeping a granted namespace block",
+      "the tenant tier, keeping a granted namespace block",
       {
         status: "ok", ready: true, mode: "database", admin_writes_enabled: false,
         namespace: { active: "tenant-a", serving_scope: "single-namespace-data-plane", data_plane_single_namespace: true },
@@ -211,7 +211,7 @@ describe("settings status publication", () => {
       },
       { status: "ok", ready: true, mode: "database", admin_writes_enabled: true },
     ],
-    ["the Edge v0.9.16 minimal tier", { status: "ok", ready: true }, { status: "ok", ready: true }],
+    ["the minimal tier", { status: "ok", ready: true }, { status: "ok", ready: true }],
   ] as const)("summarizes %s for a namespace-scoped admin", async (_label, upstreamBody, expected) => {
     vi.stubEnv("FERRUM_JWT_NAMESPACES", "tenant-a");
     const server = await setup();

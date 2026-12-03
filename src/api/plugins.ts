@@ -47,9 +47,9 @@ export async function listAvailable(scope: NamespaceScope): Promise<string[]> {
 
 export interface PluginConfigListParams extends PaginationParams {
   /**
-   * `proxy_id` exact match (Ferrum Edge v0.9.7, ferrum-edge#5726). The gateway
-   * paginates the filtered set; use `listConfigsForProxy`, which checks that
-   * the filter was applied.
+   * `proxy_id` exact match (ferrum-edge#5726). The gateway paginates the
+   * filtered set; use `listConfigsForProxy`, which checks that the filter was
+   * applied.
    */
   proxyId?: string;
 }
@@ -113,7 +113,7 @@ export class ProxyFilterNotAppliedError extends Error {
   constructor(readonly proxyId: string) {
     super(
       `The gateway did not filter plugin configurations by proxy_id "${proxyId}"; ` +
-        "listing one proxy's configurations needs Ferrum Edge v0.9.7 or later",
+        "check that the gateway supports the proxy_id query filter",
     );
     this.name = "ProxyFilterNotAppliedError";
   }
