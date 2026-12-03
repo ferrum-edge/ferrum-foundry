@@ -176,6 +176,13 @@ const rotated = await request(`/consumers/${consumerId}/credentials/keyauth?appl
   body: { key: "contract-smoke-api-key-rotated" },
 });
 assert.equal(rotated.credentials.keyauth.length, 2);
+async function storedKeyAuthKeys(id) {
+  const backup = await request("/backup");
+  const entry = backup.consumers.find((item) => item.id === id);
+  assert.ok(entry, `backup missing synthetic consumer ${id}`);
+  return (entry.credentials.keyauth ?? []).map((item) => item.key);
+}
+
 // Foundry's indexed revoke sends the consumer ETag as If-Match (#703,
 // ferrum-edge#7393). A stale tag must be refused with 412 without deleting
 // anything, and a fresh tag removes only the selected credential.
@@ -187,6 +194,11 @@ assert.equal(staleRevoke.status, 412,
   `stale conditional revoke returned ${staleRevoke.status}: ${JSON.stringify(staleRevoke.body)}`);
 const afterStale = await request(`/consumers/${consumerId}`);
 assert.equal(afterStale.credentials.keyauth.length, 2, "stale If-Match deleted a credential");
+assert.deepEqual(
+  await storedKeyAuthKeys(consumerId),
+  ["contract-smoke-api-key-primary", "contract-smoke-api-key-rotated"],
+  "stale If-Match must preserve both credentials verbatim",
+);
 
 const tagged = await exchange(`/consumers/${consumerId}`);
 assert.match(tagged.etag ?? "", STRONG_ETAG_PATTERN);
@@ -199,6 +211,11 @@ assert.ok([200, 204].includes(conditionalRevoke.status),
   `conditional revoke returned ${conditionalRevoke.status}: ${JSON.stringify(conditionalRevoke.body)}`);
 const afterRevoke = await request(`/consumers/${consumerId}`);
 assert.equal(afterRevoke.credentials.keyauth.length, 1, "conditional revoke did not remove the selected credential");
+assert.deepEqual(
+  await storedKeyAuthKeys(consumerId),
+  ["contract-smoke-api-key-primary"],
+  "conditional revoke must remove index 1 and preserve the original primary key",
+);
 
 await request("/proxies?apply=sync", { method: "POST", body: proxy });
 await request(`/proxies/${proxyId}?apply=sync`, {

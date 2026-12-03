@@ -209,9 +209,9 @@ describe("a tool with no entry", () => {
     })).toBe("No entry (default: Allow)");
   });
 
-  it("reads a retired on_new_tool alias the way the gateway that stored it does", () => {
-    // Only a gateway that still accepts `allow_immediately` / `expose` (the
-    // paired v0.9.20) can hold one, and it treats both as `allow`. Edge main
+  it("reads a retired on_new_tool alias the way historical gateways that stored it did", () => {
+    // Pre-v0.9.21 gateways (such as historical v0.9.20) accepted
+    // `allow_immediately` / `expose` and treated both as `allow`; current Edge
     // (ferrum-edge#7114) refuses them, and Foundry never writes them.
     for (const onNewTool of ["allow_immediately", "expose"]) {
       expect(hidesUnconfiguredTools({ discovery: { on_new_tool: onNewTool } })).toBe(false);

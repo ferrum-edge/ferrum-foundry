@@ -122,12 +122,13 @@ through a `_FILE` / `_VAULT` / `_AWS` / `_AZURE` / `_GCP` source. The
 `FERRUM_PLUGIN_SECRET_GCP_CLOUD_FUNCTIONS_BEARER_TOKEN`. The `ldap_auth`
 template never set `consumer_mapping`, which v0.9.15 removes and refuses.
 
-Edge v0.9.19 and v0.9.20 close every plugin configuration: an unknown key at
-any depth is refused with `400`. They also refuse a cleartext endpoint off
-loopback for `opa`, `serverless_function`, `otel_tracing` and
-`workload_metrics` unless the plugin sets `allow_plaintext: true`, so the `opa`
-template names an `https://` OPA host. Every other template keeps its v0.9.15
-outcome against v0.9.20; the contract gate above proves it.
+Ferrum Edge closes every plugin configuration: an unknown key at any depth is
+refused with `400`. It also refuses a cleartext endpoint off loopback for `opa`,
+`serverless_function`, `otel_tracing`, `workload_metrics`, and `request_mirror`
+unless the plugin sets `allow_plaintext: true`, so the `opa` template names an
+`https://` OPA host and `request_mirror` points at `127.0.0.1`. The contract
+gate above verifies every template against the pinned Edge v0.9.21 image
+(`contracts-edge-0.9.21`).
 
 To bump the pin, choose a `contracts-edge-*` release, download the adopted
 vocabulary and schema files from that tag into the same paths, resolve the tag

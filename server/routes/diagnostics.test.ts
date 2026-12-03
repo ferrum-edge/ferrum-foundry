@@ -1,9 +1,13 @@
 import cookie from "@fastify/cookie";
 import Fastify, { type FastifyInstance } from "fastify";
 import { decodeJwt } from "jose";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { CSP_NONCE_PLACEHOLDER } from "../../shared/csp-nonce.js";
 
 const BEARER_PATTERN = /^Bearer /;
 
@@ -400,41 +404,91 @@ describe("diagnostic lookup for a listed role", () => {
 });
 
 describe("diagnostic lookup request logging", () => {
-  it("never writes a rejected or unmatched lookup target to the log or response body, even before authentication", async () => {
-    stubEnvironment({ FERRUM_DIAGNOSTICS_ROLES: "admin" });
-    let logs = "";
-    const { buildApp } = await import("../app.js");
-    const app = await buildApp({ serveStatic: false, logger: {
-      level: "debug", stream: { write: (chunk: string) => { logs += chunk; } },
-    } });
-    try {
-      const secret = "hunter2-credential-in-a-mistaken-target";
-      for (const url of [
-        `/api/diagnostics/lookup?target=https%3A%2F%2Fuser%3A${secret}%40elsewhere.test`,
-        `/api/diagnostics/lookup?token=${secret}`,
-        `/%61pi/diagnostics/lookup?token=${secret}`,
-      ]) {
-        const response = await app.inject({ method: "GET", url });
-        expect(response.body).not.toContain(secret);
+  it.each([false, true])(
+    "never writes a rejected or unmatched lookup target to the log or response body (serveStatic=%s)",
+    async (serveStatic) => {
+      stubEnvironment({ FERRUM_DIAGNOSTICS_ROLES: "admin" });
+      let logs = "";
+      let distPath: string | undefined;
+      if (serveStatic) {
+        distPath = await mkdtemp(join(tmpdir(), "foundry-diag-dist-"));
+        await writeFile(join(distPath, "index.html"), `<meta nonce="${CSP_NONCE_PLACEHOLDER}">`);
       }
-      // Unmatched diagnostics paths (including obsolete path forms) answer a
-      // fixed 404 body without echoing the target or writing it to the log.
-      for (const url of [
-        `/api/diagnostics/refs/https%3A%2F%2Fuser%3A${secret}%40elsewhere.test`,
-        `/api/diagnostics/refs/${secret}?token=${secret}`,
-        `/%61pi/diagnostics/refs/${secret}`,
-      ]) {
-        const response = await app.inject({ method: "GET", url });
-        expect(response.statusCode).toBe(404);
-        expect(response.json()).toEqual({ error: "Not Found" });
-        expect(response.body).not.toContain(secret);
-        expect(response.headers.location ?? "").not.toContain(secret);
+      const { buildApp } = await import("../app.js");
+      const server = await buildApp({
+        serveStatic,
+        distPath,
+        logger: {
+          level: "debug",
+          stream: { write: (chunk: string) => { logs += chunk; } },
+        },
+      });
+      try {
+        const secret = "hunter2-credential-in-a-mistaken-target";
+        for (const url of [
+          `/api/diagnostics/lookup?target=https%3A%2F%2Fuser%3A${secret}%40elsewhere.test`,
+          `/api/diagnostics/lookup?token=${secret}`,
+          `/%61pi/diagnostics/lookup?token=${secret}`,
+        ]) {
+          const response = await server.inject({ method: "GET", url });
+          expect(response.body).not.toContain(secret);
+          expect(response.headers.location ?? "").not.toContain(secret);
+        }
+        // Unmatched diagnostics paths (including obsolete path forms) answer a
+        // fixed 404 JSON body without echoing the target or writing it to the log.
+        for (const url of [
+          `/api/diagnostics/refs/https%3A%2F%2Fuser%3A${secret}%40elsewhere.test`,
+          `/api/diagnostics/refs/${secret}?token=${secret}`,
+          `/%61pi/diagnostics/refs/${secret}`,
+        ]) {
+          const response = await server.inject({ method: "GET", url });
+          expect(response.statusCode, url).toBe(404);
+          expect(response.json()).toEqual({ error: "Not Found" });
+          expect(response.body).not.toContain(secret);
+          expect(response.headers.location ?? "").not.toContain(secret);
+        }
+        // A malformed percent-escape triggers frameworkErrors with a fixed 400.
+        const malformed = await server.inject({ method: "GET", url: `/%61pi/diagnostics/refs/%ZZ${secret}` });
+        expect(malformed.statusCode).toBe(400);
+        expect(malformed.json().code).toBe("FERRUM_BFF_DIAGNOSTIC_REF_INVALID");
+        expect(malformed.body).not.toContain(secret);
+        expect(malformed.headers.location ?? "").not.toContain(secret);
+
+        // Also check real HTTP absolute-form targets against the listening
+        // server, where request.url carries the full origin.
+        const baseUrl = await server.listen({ host: "127.0.0.1", port: 0 });
+        const { port } = server.server.address() as AddressInfo;
+        for (const target of [
+          `${baseUrl}/api/diagnostics/refs/${secret}`,
+          `${baseUrl}/%61pi/diagnostics/refs/${secret}`,
+        ]) {
+          const raw = await new Promise<{ status: number; location: string; body: string }>((resolve, reject) => {
+            const req = httpRequest({ hostname: "127.0.0.1", port, path: target, agent: false }, (res) => {
+              let body = "";
+              res.setEncoding("utf8");
+              res.on("data", (chunk) => { body += chunk; });
+              res.on("end", () => resolve({
+                status: res.statusCode ?? 0,
+                location: String(res.headers.location ?? ""),
+                body,
+              }));
+            });
+            req.on("error", reject);
+            req.end();
+          });
+          expect(raw.status, target).toBe(404);
+          expect(JSON.parse(raw.body)).toEqual({ error: "Not Found" });
+          expect(raw.body).not.toContain(secret);
+          expect(raw.location).not.toContain(secret);
+        }
+
+        // The real logger ran, and saw only the fixed projection.
+        expect(logs).toContain("Diagnostic lookup request");
+        expect(logs).not.toContain(secret);
+      } finally {
+        await server.close();
+        if (distPath) await rm(distPath, { recursive: true, force: true });
       }
-      // The real logger ran, and saw only the fixed projection.
-      expect(logs).toContain("Diagnostic lookup request");
-      expect(logs).not.toContain(secret);
-    } finally {
-      await app.close();
-    }
-  });
+    },
+  );
 });
