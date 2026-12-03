@@ -471,12 +471,10 @@ describe("ProxyForm per-scheme fields (#655)", () => {
   });
 
   it("offers and sends no pool_max_requests_per_connection, which Edge removed (#701)", async () => {
-    // A v0.9.20 read still returns a stored value.
-    const read = {
+    const read: Proxy = {
       ...tunedHttpProxy,
       allowed_methods: null,
-      pool_max_requests_per_connection: 1000,
-    } as Proxy;
+    };
     await renderForm(read);
     await toggleSection("Connection Pool");
     expect(inputByLabel(host, "HTTP/2 Max Concurrent Streams").value).toBe("100");

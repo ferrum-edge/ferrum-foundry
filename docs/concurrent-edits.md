@@ -55,7 +55,7 @@ What Foundry relies on:
   indexed credential delete (see
   [Indexed credential deletes](#indexed-credential-deletes)).
 - **The consumer credential endpoints take the consumer's tag**
-  (ferrum-edge#7393, Edge releases after v0.9.20): `PUT`/`POST`/`DELETE`
+  (ferrum-edge#7393): `PUT`/`POST`/`DELETE`
   `/consumers/{id}/credentials/{type}` and the indexed `DELETE
   .../{type}/{index}` compare `If-Match` with the `ETag` of
   `GET /consumers/{id}`, under the same lease. Earlier Edge releases answer
@@ -206,13 +206,6 @@ writes which race nothing are not refused:
   compared verbatim. (Edge's mesh mode is itself read-only with untagged reads, so no
   guarded write runs there; this applies when a writable gateway returns
   mesh-projected subset policy.)
-
-A field a save omits but Edge does **not** preserve is still compared. A
-proxy save never sends the retired `pool_max_requests_per_connection`, but
-Edge v0.9.20 stores `None` for the omitted key, so the save clears the stored
-value: a concurrent change to it refuses the save, and the conflict shows the
-draft clearing it. Edge `main` no longer has the field, so comparing it costs
-nothing there.
 
 The upstream **targets** editor replaces only `targets`, so its guard compares
 only `targets`. `upstreams.updateTargets` is designed to compose with a
@@ -515,17 +508,6 @@ The delete is therefore conditional on the read the operator selected from:
 - The existing checks stay: a refetch between selection and confirmation still
   asks for a fresh selection without sending anything.
 
-An Edge release without ferrum-edge#7393 (the v0.9.20 pin included) refuses
-`If-Match` on this route with its `If-Match is only supported on …` `400`,
-from the router, before anything is deleted. Foundry detects that answer and
-falls back to a verified re-read: it reads the consumer again, refuses with
-`CredentialListChangedError` unless that read carries the same tag as the
-selection, and only then sends the delete without `If-Match`. The race then
-shrinks from "since the page loaded" to the moment between that re-read and
-the delete; only the Edge precondition closes it. Any other `400` is reported
-as is, never treated as a missing capability. `gateway-contract-smoke.mjs`
-pins which answer the pinned gateway gives.
-
 ### Committed credential writes
 
 A consumer credential append, basic replacement, indexed delete, or delete of
@@ -627,11 +609,10 @@ A number or boolean operand is withheld as well: its text is redacted like an
 unclassified value (anywhere when 8 characters or longer, as a whole token
 when shorter), and the equal typed value in a structured error body is
 replaced, except in the fixed-vocabulary fields. A `[REDACTED]` marker the
-gateway already wrote is never split by a shorter match inside it. The pinned v0.9.20 does not mask
-a trigger at all, but the operands are the same shared values there, so
-Foundry applies this on every gateway (`pluginTriggerWithheldSites` in
-`src/lib/resourceBaseline.ts`). `scripts/edge-main-drift.mjs` compares
-Foundry's two predicate lists with Edge main's.
+gateway already wrote is never split by a shorter match inside it. Foundry
+applies this via `pluginTriggerWithheldSites` in
+`src/lib/resourceBaseline.ts`, and `scripts/edge-main-drift.mjs` compares
+Foundry's two predicate lists with Edge's.
 
 The table lives in `src/api/pluginSensitivity.ts`, with the Edge commit it was
 checked against in `PLUGIN_SENSITIVITY_SOURCE`. The Pinned Gateway Contract job

@@ -248,6 +248,12 @@ export function requestIsProxyRoute(request: FastifyRequest): boolean {
   return routePath === '/api/proxy/*' || routePath.startsWith(PROXY_PREFIX);
 }
 
+const ABSOLUTE_URL_ORIGIN_PATTERN = /^https?:\/\/[^/]+/i;
+
+function requestPathname(url: string): string {
+  return url.split('?', 1)[0].replace(ABSOLUTE_URL_ORIGIN_PATTERN, '');
+}
+
 /**
  * Whether an unmatched request may be answered with the SPA shell. Only a
  * page navigation can be: a write to a page path is not one, and a missing
@@ -257,14 +263,14 @@ export function requestIsProxyRoute(request: FastifyRequest): boolean {
 export function servesSpaShell(request: FastifyRequest): boolean {
   if (request.method !== 'GET' && request.method !== 'HEAD') return false;
   if (requestIsApiRoute(request)) return false;
-  const requestPath = request.url.split('?', 1)[0];
+  const requestPath = requestPathname(request.url);
   return requestPath !== '/api' && !requestPath.startsWith('/assets/');
 }
 
 export function requestIsApiRoute(request: FastifyRequest): boolean {
   if (request.routeOptions.url?.startsWith('/api/')) return true;
 
-  let requestPath = request.url.split('?', 1)[0];
+  let requestPath = requestPathname(request.url);
   for (let pass = 0; pass < MAX_DECODE_PASSES; pass += 1) {
     if (requestPath.startsWith('/api/')) return true;
     let decoded: string;

@@ -356,13 +356,12 @@ export function formatBaselineValue(field: string, value: unknown): string {
 
 /**
  * Trigger leaf predicates whose comparison operands are values a client
- * presents (`TRIGGER_CLIENT_FIELD_PREDICATES` in Edge main's
- * `src/admin/plugin_config_projection.rs`, ferrum-edge#7054, after v0.9.20).
+ * presents (`TRIGGER_CLIENT_FIELD_PREDICATES` in Edge's
+ * `src/admin/plugin_config_projection.rs`, ferrum-edge#7054).
  * Whoever knows one can make a plugin instance's trigger fire or not, so a
- * non-admin Edge main read withholds them, and Foundry treats them as secret
- * on every gateway: the pinned v0.9.20 shows a trigger verbatim, but the
- * operands are no less a shared secret there. `scripts/edge-main-drift.mjs`
- * compares this list, and `TRIGGER_VISIBLE_PREDICATES`, with Edge main.
+ * non-admin Edge read withholds them, and Foundry treats them as secret.
+ * `scripts/edge-main-drift.mjs` compares this list, and
+ * `TRIGGER_VISIBLE_PREDICATES`, with Edge main.
  */
 export const TRIGGER_CLIENT_FIELD_PREDICATES: readonly string[] = ["header", "query", "cookie"];
 

@@ -273,14 +273,12 @@ export function pluginConfigSecrets(pluginName: string, config: unknown): Secret
 }
 
 /**
- * The secrets a plugin `trigger` carries, as Ferrum Edge main's projection
+ * The secrets a plugin `trigger` carries, as Ferrum Edge's projection
  * decides them for a non-admin read (`project_plugin_trigger_with`): every
  * comparison operand of a `header`, `query` or `cookie` predicate, and
  * anything in a shape a `PluginTrigger` cannot have
  * (`pluginTriggerWithheldSites`). The visible predicates (`path`, `method`,
- * `consumer`, `external_identity`, …) stay readable. Classified on every
- * gateway, the pinned v0.9.20 included, whose reads show a trigger verbatim:
- * an operand is the same shared secret there, and a refusal must not echo it.
+ * `consumer`, `external_identity`, …) stay readable.
  */
 export function pluginTriggerSecrets(trigger: unknown): Secrets {
   const sites = pluginTriggerWithheldSites(trigger);

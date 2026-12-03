@@ -1,5 +1,5 @@
 /* ------------------------------------------------------------------ */
-/*  One proxy's plugin configurations (ferrum-edge#5726, Edge v0.9.7)  */
+/*  One proxy's plugin configurations (ferrum-edge#5726)              */
 /* ------------------------------------------------------------------ */
 
 /**
@@ -15,7 +15,7 @@ import { ALL_PAGE_SIZE } from "./pagination";
 import { resetGatewayMetadata } from "./gatewayMetadata";
 import type { PluginConfig } from "./types";
 
-const FERRUM_EDGE_V0_9_7_PATTERN = /Ferrum Edge v0\.9\.7/;
+const PROXY_FILTER_ERROR_PATTERN = /did not filter plugin configurations by proxy_id/;
 
 const NAMESPACE_SIZE = 50_000;
 /** Every hundredth configuration targets `proxy-7`, spread across the namespace. */
@@ -115,7 +115,7 @@ describe("listConfigsForProxy", () => {
 
     const read = plugins.listConfigsForProxy(scope, "proxy-7");
     await expect(read).rejects.toBeInstanceOf(plugins.ProxyFilterNotAppliedError);
-    await expect(read).rejects.toThrow(FERRUM_EDGE_V0_9_7_PATTERN);
+    await expect(read).rejects.toThrow(PROXY_FILTER_ERROR_PATTERN);
     // The first page gave it away; the remaining 199 were never requested.
     expect(requests).toHaveLength(1);
   });

@@ -18,9 +18,7 @@
  * It also compares the plugin trigger predicate lists Foundry redacts by
  * (`TRIGGER_CLIENT_FIELD_PREDICATES` and `TRIGGER_VISIBLE_PREDICATES` in
  * `src/lib/resourceBaseline.ts`) with the same constants of Edge main's
- * projection source. The pinned v0.9.20 has no trigger projection, so this
- * comparison has no pinned counterpart; Foundry redacts the client-field
- * operands on every gateway.
+ * projection source.
  *
  * It also runs the Edge source parity comparisons (`edge-source-parity.mjs`):
  * the default plugin priorities, the namespace-scoped route kinds and

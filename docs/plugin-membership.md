@@ -42,11 +42,8 @@ members.
 
 Every plugin `PUT` and `DELETE` also carries Edge's association precondition
 ([ferrum-edge-git-forge-ops#569](https://github.com/ferrum-edge/ferrum-edge-git-forge-ops/issues/569)):
-`expected_proxy_ids`. Edge requires it from v0.9.18
-([ferrum-edge#6744](https://github.com/ferrum-edge/ferrum-edge/pull/6744);
-tagged but unpublished, so first published in v0.9.19), and the paired
-v0.9.20 enforces it; the published v0.5.5 pairing's v0.9.15 predates it and
-ignores the parameter. From the plugin page it
+`expected_proxy_ids` ([ferrum-edge#6744](https://github.com/ferrum-edge/ferrum-edge/pull/6744)).
+From the plugin page it
 names the membership the page showed (#630), not a fresh listing taken just
 before the write: the group's members the form was seeded with, the target proxy
 for a proxy-scoped plugin, and none for a global one. The form reports that
@@ -115,27 +112,26 @@ secrets. Ferrum Edge replaces each one with a placeholder:
   `redacted@`, `?[REDACTED_QUERY]`, and `#[REDACTED_FRAGMENT]` markers.
 
 Upstreams work the same way for one field: an `operator` read shows the Consul
-ACL token (`service_discovery.consul.token`) as `[REDACTED]`. Ferrum Edge main
-(ferrum-edge#7060, after v0.9.20) also withholds stored backend TLS
+ACL token (`service_discovery.consul.token`) as `[REDACTED]`. Ferrum Edge
+(ferrum-edge#7060) also withholds stored backend TLS
 private-key material from every non-admin proxy and upstream read: inline PEM
 at `backend_tls_client_key_path`, `port_overrides.<port>.tls.client_key_path`
 and `subsets[].traffic_policy.tls.private_key`, and a private-key block in any
 other field (a certificate-plus-key bundle in a certificate field), each shown
 as `[REDACTED]`. Paths and `k8s://`, `vault://`, `system://` and other
 references stay visible. On those resources it refuses a non-admin write that
-carries the exact `[REDACTED]` in any string. Edge `main` (ferrum-edge#7054)
+carries the exact `[REDACTED]` in any string. Edge (ferrum-edge#7054)
 extends both to plugin configurations: a private-key block in any config
 string, a certificate source carrying one, an inline private-key source, and a
 non-trivial destination path (`request_mirror`'s `mirror_path`) read as
 `[REDACTED]`, and the exact `[REDACTED]` in any config string is refused.
-Edge `main` (ferrum-edge#7054) also withholds a plugin `trigger`'s `header`,
+Edge (ferrum-edge#7054) also withholds a plugin `trigger`'s `header`,
 `query` and `cookie` comparison operands (each `exact` and `prefix` entry,
 `regex`) as `[REDACTED]`, keeping field names and the other predicates, and
-refuses a placeholder sent back at one. The pinned v0.9.20 shows a trigger
-verbatim.
+refuses a placeholder sent back at one.
 `admin` reads of every resource are raw.
 
-Since v0.9.9, Edge refuses with `400` a `POST` or `PUT` of a plugin
+Edge refuses with `400` a `POST` or `PUT` of a plugin
 configuration or upstream that sends one of those placeholders back at a field
 the caller's read masks (ferrum-edge#5925), and the error names each field by
 JSON pointer. The check runs before Edge's update merge, so a placeholder never
@@ -146,16 +142,15 @@ Edge applies the check only where it would apply: never to an `admin`, and
 for other roles only at a field the caller's read masks. A URL-shaped
 placeholder anywhere else (`https://docs.example.com/[REDACTED_PATH]` in an
 ordinary field, say) is saved as written. The exact `[REDACTED]` is different
-in a plugin configuration: Edge `main` (ferrum-edge#7054) refuses it from a
-non-admin role in any string, and Foundry blocks it on every gateway, the
-pinned v0.9.20 included (which would have stored it). So a non-admin cannot
+in a plugin configuration: Edge (ferrum-edge#7054) refuses it from a
+non-admin role in any string, and Foundry blocks it too. So a non-admin cannot
 save `ai_prompt_shield`'s `redaction_placeholder: "[REDACTED]"`; an admin can.
 
 Foundry recognises the placeholders exactly as Edge does
 (`src/api/maskedSecrets.ts`), finds the masked fields by replaying Edge's
 projection (`src/api/maskedSecretSites.ts`: the CI-checked schema rules in
-`pluginSensitivity.ts`, Edge's name floor, its URL-userinfo sweep, and Edge
-`main`'s TLS-material layer), and handles them as follows:
+`pluginSensitivity.ts`, Edge's name floor, its URL-userinfo sweep, and its
+TLS-material layer), and handles them as follows:
 
 - **Plugin and upstream editors.** For a non-admin session, each masked field
   that still holds a placeholder is marked "Hidden from your role: re-enter it,

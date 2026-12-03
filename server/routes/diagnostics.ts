@@ -41,8 +41,6 @@ const REPLICA_ID_PATTERN = /^[0-9a-f]{8}$/;
 const SCHEMA_VERSION = 'ferrum.diagnostic_ref.v1';
 export const LOOKUP_PATH = '/api/diagnostics/lookup';
 export const DIAGNOSTIC_REF_HEADER = 'x-ferrum-diagnostic-ref';
-/** The earlier path form; answered with a fixed refusal, never routed. */
-const LEGACY_PREFIX = '/api/diagnostics/refs/';
 const ABSOLUTE_URL_ORIGIN_PATTERN = /^https?:\/\/[^/]+/;
 const ASCII_PERCENT_ESCAPE_PATTERN = /%([0-7][0-9a-f])/gi;
 const PORT_PATTERN = /^\d{1,5}$/;
@@ -394,10 +392,6 @@ const diagnosticsPlugin: FastifyPluginAsync = async (fastify) => {
     request.log.warn('Diagnostic lookup failed');
     return fail(reply, 'FERRUM_BFF_DIAGNOSTICS_UNAVAILABLE');
   });
-
-  // The earlier path form put the reference in the request target, where a
-  // proxy logs it. It is refused with a fixed body, never routed or echoed.
-  fastify.get(`${LEGACY_PREFIX}*`, async (_request, reply) => fail(reply, 'FERRUM_BFF_DIAGNOSTIC_REF_INVALID'));
 
   fastify.get(
     LOOKUP_PATH,

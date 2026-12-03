@@ -16,13 +16,12 @@ plane, see [`docs/getting-started.md`](../../docs/getting-started.md).
 
 **Candidate pairing.** The demo profile pins published Edge v0.9.21 for the
 Foundry v0.5.7 candidate; hosted qualification and Foundry publication are
-pending. The latest published pairing remains **Foundry v0.5.6 / Edge v0.9.20**,
-whose [v0.5.6 record](../../docs/release-notes/v0.5.6.compatibility.json)
-preserves source `05df8c6cee1718fdd54fc923f2b2d7cf33490398`, hosted
-[qualification run 44967080032](https://github.com/ferrum-edge/ferrum-foundry/actions/runs/44967080032)
-(source and tested commit `618a75f6`), and
-[publication run 44968397446](https://github.com/ferrum-edge/ferrum-foundry/actions/runs/44968397446)
-(published 2026-11-22 at 00:57:56 UTC). The default Foundry image remains pinned
+pending. The latest published pairing remains **Foundry v0.5.6 / Edge v0.9.20**
+([v0.5.6 record](https://github.com/ferrum-edge/ferrum-foundry/blob/211192e61476a21204e5ee93e089d4af1ce454ec/docs/release-notes/v0.5.6.compatibility.json),
+source `05df8c6cee1718fdd54fc923f2b2d7cf33490398`, hosted
+[qualification run 44967080032](https://github.com/ferrum-edge/ferrum-foundry/actions/runs/44967080032),
+[publication run 44968397446](https://github.com/ferrum-edge/ferrum-foundry/actions/runs/44968397446)).
+The default Foundry image remains pinned
 to published v0.5.6
 (`ferrumedge/ferrum-foundry@sha256:1dbe6878b6833bb56805c6de5f5162f1f4970b7a50d71d8921ea2f6bdd46010e`);
 set `FOUNDRY_IMAGE` to another released digest
@@ -151,7 +150,7 @@ publish it on another interface or put it behind a public address.
    on `/oauth2/callback`) before nginx applies the role map.
 5. Pin `FOUNDRY_IMAGE` to a released digest, and run the Ferrum Edge release
    named in that published pairing's immutable record linked from
-   [`docs/compatibility.md`](../../docs/compatibility.md).
+   [`docs/compatibility.md#history`](../../docs/compatibility.md#history).
 6. Start the stack, then run the preflight from this directory. Use a shell
    without the contributor `FERRUM_*` exports: Compose, and the preflight,
    prefer variables already set in the shell over `.env`.

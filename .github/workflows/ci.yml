@@ -584,11 +584,11 @@ jobs:
             echo "a signed-in lookup echoed its reference" >&2
             exit 1
           fi
-          legacy="$(curl --silent --output "${RUNNER_TEMP}/diag-legacy.body" --write-out '%{http_code}' \
+          unmatched="$(curl --silent --output "${RUNNER_TEMP}/diag-unmatched.body" --write-out '%{http_code}' \
             --header 'X-Demo-Identity: admin' \
             "http://127.0.0.1:8088/api/diagnostics/refs/https%3A%2F%2Fuser%3A${sentinel}%40elsewhere.test?token=${sentinel}")"
-          test "$legacy" = 400 || test "$legacy" = 404
-          if grep -qi "$sentinel" "${RUNNER_TEMP}/diag-legacy.body"; then
+          test "$unmatched" = 404
+          if grep -qi "$sentinel" "${RUNNER_TEMP}/diag-unmatched.body"; then
             echo "an unmatched diagnostics path echoed its target" >&2
             exit 1
           fi

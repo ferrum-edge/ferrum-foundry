@@ -1,20 +1,13 @@
-// The health fields a namespace-scoped principal receives, whichever tier
-// Ferrum Edge answers its `ns`-claim JWT with:
-// - Edge v0.9.15 and earlier return the detailed view (listeners, data-plane
-//   and trust diagnostics, database, cached configuration);
-// - Edge v0.9.16+ return the tenant tier (`status`, `ready`, `mode`,
-//   `admin_writes_enabled`, and the `namespace` block, which is omitted or has
-//   `active` withheld unless the claim covers the active namespace) or the
-//   minimal `status` and `ready` probe body.
-// Each tier reduces to the same summary, which the capability model reads; a
-// field the gateway did not send is simply absent.
+// The health fields a namespace-scoped principal receives from Edge's tenant
+// tier (`status`, `ready`, `mode`, `admin_writes_enabled`, and the `namespace`
+// block when the claim covers the active namespace) or minimal `status`/`ready`
+// probe body. Both reduce to the same allowlisted summary, which the capability
+// model reads; a field the gateway did not send is simply absent.
 //
-// The summary is an allowlist, so the whole `database` block stays out of it:
-// pool sizes, `failover_topology` (its redacted active URL), and Edge main's
-// `mtls_dns_admission_fence`, whose `namespaces` names every fenced tenant in
-// the process. Edge itself sends both only in the detailed tier. Reducing the
-// fence to the granted namespaces would still disclose fleet-wide counts
-// (`retained_fences`) and operational state, so it is dropped, like the rest.
+// Because the summary is an allowlist, fleet-wide and `database` fields (pool
+// sizes, `failover_topology`, and `mtls_dns_admission_fence`, whose `namespaces`
+// names every fenced tenant in the process) can never leak through even if an
+// upstream sends a detailed payload.
 const SCOPED_HEALTH_FIELDS = ['status', 'timestamp', 'mode', 'admin_writes_enabled', 'ready'] as const;
 const NAMESPACE_BLOCK_FIELDS = ['active', 'serving_scope', 'data_plane_single_namespace'] as const;
 

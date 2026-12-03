@@ -36,9 +36,7 @@
  * `GET /backup`, or a `POST /restore` without `?confirm=true` and with a body
  * that is not JSON. Each still passes through exactly the role check and the
  * admission gate the surface mirrors, because Edge applies both before it
- * looks the resource up (ferrum-edge v0.9.20, the pinned release, v0.9.15, and
- * every earlier pinned release back to the b96cfaa build alike:
- * `crud::handle_delete`, `handle_restore`,
+ * looks the resource up (`crud::handle_delete`, `handle_restore`,
  * `tls_management::handle_delete_managed`).
  *
  * `POST /restore` is the one exception to that order. `handle_restore` calls
@@ -61,14 +59,13 @@
  *   and admission answer is the same either way.
  * - **Namespace-scoped**: every request carries the claim, and the facts come
  *   from the scoped `/health` reduced by the BFF's own `projectHealthSummary`.
- *   Ferrum Edge v0.9.15 and earlier answer that token with the detailed tier;
- *   v0.9.16+ (ferrum-edge#6093) with the tenant tier, which carries the same
- *   `mode`, `admin_writes_enabled`, and `status`. A probe the BFF's namespace
- *   route ceiling refuses (`proxyPathIsAllowedForNamespace`) is never sent:
+ *   Ferrum Edge answers an `ns`-claim JWT with the tenant tier (ferrum-edge#6093),
+ *   which carries `mode`, `admin_writes_enabled`, and `status`. A probe the BFF's
+ *   namespace route ceiling refuses (`proxyPathIsAllowedForNamespace`) is never sent:
  *   the model must withhold it instead (a namespace-scope or role verdict for
  *   a write, a denied fleet view for a read). A probe the ceiling forwards is
- *   compared with the gateway exactly as above, so a route Edge v0.9.16+
- *   refuses to an `ns`-claim JWT, but the BFF forwards, fails the contract.
+ *   compared with the gateway exactly as above, so a route Edge refuses to an
+ *   `ns`-claim JWT, but the BFF forwards, fails the contract.
  *
  * Run directly against a gateway whose mode is fixed by
  * `FERRUM_CAPABILITY_EXPECT` (`writable` or `read-only`); the contract first

@@ -486,17 +486,15 @@ function carriesUserinfo(value: string): boolean {
  * a later layer sees what an earlier one rendered: the plugin's schema
  * `rules`, then the name floor (`isEdgeSensitiveConfigKey`, without the
  * deployment's `FERRUM_LOG_REDACT_METADATA_KEYS` extras, which Foundry cannot
- * see), then the URL-userinfo sweep, then Edge main's TLS-material layer
- * (ferrum-edge#7054, after v0.9.20). Only a site's first visit counts. A
+ * see), then the URL-userinfo sweep, then the TLS-material layer
+ * (ferrum-edge#7054). Only a site's first visit counts. A
  * container a rule renders wholesale is a site of its own; what was inside it
  * is not.
  *
  * The TLS-material layer routes the exact `[REDACTED]` through the recorder at
- * every string site, so Edge main refuses a non-admin plugin-config write that
- * carries it anywhere, as it already does for proxies and upstreams
- * (ferrum-edge#7060). The pinned v0.9.20 refuses it only where an earlier
- * layer masks the field; replaying the newer rule there blocks a literal
- * `[REDACTED]` the older gateway would have stored, which fails closed. A
+ * every string site, so Edge refuses a non-admin plugin-config write that
+ * carries it anywhere, as it does for proxies and upstreams
+ * (ferrum-edge#7060). A
  * URL-shaped placeholder outside a masked field is still not a site.
  *
  * `rules` is `undefined` for a plugin the table does not name. That may be a

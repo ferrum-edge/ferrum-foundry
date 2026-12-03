@@ -9,7 +9,7 @@ const SERVING_TENANT_A = {
 };
 
 describe('scoped health summary', () => {
-  it('reduces the Edge v0.9.15 detailed tier to the summary fields', () => {
+  it('reduces a detailed health payload to the summary fields', () => {
     expect(projectHealthSummary({
       status: 'ok',
       timestamp: '2026-10-09T00:00:00Z',
@@ -30,7 +30,7 @@ describe('scoped health summary', () => {
     });
   });
 
-  it('accepts the Edge v0.9.16 tenant tier unchanged', () => {
+  it('accepts the tenant tier unchanged', () => {
     const tenant = {
       status: 'degraded',
       ready: false,
@@ -41,7 +41,7 @@ describe('scoped health summary', () => {
     expect(projectHealthSummary(tenant, GRANTS)).toEqual(tenant);
   });
 
-  it('accepts the Edge v0.9.16 minimal tier, concluding nothing about the mode', () => {
+  it('accepts the minimal tier, concluding nothing about the mode', () => {
     expect(projectHealthSummary({ status: 'ok', ready: true }, GRANTS)).toEqual({ status: 'ok', ready: true });
   });
 
@@ -78,8 +78,7 @@ describe('scoped health summary', () => {
   });
 
   it('drops database detail, including the fence that names other tenants', () => {
-    // Edge v0.9.15 and earlier answer an `ns`-claim JWT with the detailed tier;
-    // Edge main's fence lists every fenced namespace in the process.
+    // Defense-in-depth: the fence lists every fenced namespace in the process.
     const summary = projectHealthSummary({
       status: 'ok',
       ready: true,

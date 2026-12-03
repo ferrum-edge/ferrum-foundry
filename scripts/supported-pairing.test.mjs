@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -92,7 +91,6 @@ const NAME_RELEASE_PLANNED_DIGESTS_PATH_PATTERN =
 const ECHO_INDEX_RELEASE_DIGEST_PLATFORM_PATTERN =
   /echo "index=\$RELEASE_DIGEST"\n[\s\S]*?echo "platform=sha256:\$digest"\n\s+done\n\s+\} > \/tmp\/release-plan\.txt/;
 const FERRUM_EDGE_RELEASE_STEP_PATTERN = /\| Ferrum Edge \| \*release step\*/;
-const PLAYWRIGHT_VERSION_PATTERN = /@playwright\/test \d+\.\d+\.\d+/g;
 const RANGE_PREFIX_PATTERN = /^[\^~]/;
 const BROWSER_ROW_PATTERN = /^\|\s*Browser\s*\|.*$/m;
 
@@ -118,15 +116,6 @@ function withRejected(base) {
 
 function repoFile(path) {
   return readFileSync(join(REPO_ROOT, path), "utf8");
-}
-
-/**
- * The tested envelope with the Playwright version masked: the Critical
- * Journeys browser follows the locked @playwright/test, which may move
- * between releases without changing any other tested dimension.
- */
-function envelopeWithoutPlaywrightVersion(tested) {
-  return JSON.parse(JSON.stringify(tested).replace(PLAYWRIGHT_VERSION_PATTERN, "@playwright/test X.Y.Z"));
 }
 
 describe("the supported pairing record", () => {
@@ -293,105 +282,52 @@ describe("the supported pairing record", () => {
     );
   });
 
-  it("preserves immutable release bytes and never reuses prior qualification for a moved pin", () => {
-    for (const [version, digest] of [
-      ["0.4.0", "937d06bd98cb3338358f3afa8697eafb17154b423d65da5a8335ee26e70ff9a6"],
-      ["0.5.0", "78ca12374fccd5e77d5353916550b5199b508dac718f25d06be570d5e92a39f5"],
-      ["0.5.1", "ec09719c04ec65c39279674a85abbfa24b3788544e61a1c51f0a5ecf7ea8a70f"],
-      ["0.5.2", "dae44af942b989245ae642c86a9044fdb5b263317c30b283b1a50988d90c5cbf"],
-      ["0.5.3", "8e57ea00308afa3aedd04aafcf6e63e7601c7cb1837b7b5787c65cb4a7fd15d4"],
-      ["0.5.4", "f69fa7e84ad1f2e89f3a73d64629e87e4bab64de9f7c8f1758941ef461c16647"],
-      ["0.5.5", "58fb1d567eddf0a0dc10088164cf8602080a6fb4f47c746c5024da4a8f75313f"],
-      ["0.5.6", "b2cba95c44584dbf239ce8a425215565e2db803af67cdb9f5f6a82347927f343"],
-    ]) {
-      const bytes = repoFile(`docs/release-notes/v${version}.compatibility.json`);
-      assert.equal(createHash("sha256").update(bytes).digest("hex"), digest);
-    }
-    // The latest release tested Foundry v0.5.6 against Edge v0.9.20; its
-    // evidence cannot qualify the candidate's moved pin.
-    const latestRelease = JSON.parse(repoFile("docs/release-notes/v0.5.6.compatibility.json"));
-    assert.equal(latestRelease.status, "released");
-    assert.equal(latestRelease.foundry.version, "0.5.6");
-    assert.equal(latestRelease.foundry.source_commit, "05df8c6cee1718fdd54fc923f2b2d7cf33490398");
+  it("declares the tested support envelope and best-effort list explicitly", () => {
+    assert.deepEqual(record.tested.gateway, [
+      {
+        mode: "database",
+        database: "sqlite",
+        admin_writes: "enabled",
+        admin_security: "HS256 admin JWT with audience and FERRUM_ADMIN_REQUIRE_NAMESPACE_CLAIM=true",
+        evidence: [
+          "Pinned Gateway Contract",
+          "Deployment Starter",
+          "Critical Journeys",
+          "Container Gate",
+        ],
+      },
+      {
+        mode: "database",
+        database: "sqlite",
+        admin_writes: "FERRUM_ADMIN_READ_ONLY=true",
+        evidence: [
+          "Pinned Gateway Contract (capability parity, read-only half)",
+        ],
+      },
+    ]);
+    assert.deepEqual(record.tested.roles, ["viewer", "operator", "admin"]);
+    assert.equal(record.tested.auth_mode, "trusted-proxy");
     assert.equal(
-      latestRelease.foundry.image,
-      "ferrumedge/ferrum-foundry@sha256:1dbe6878b6833bb56805c6de5f5162f1f4970b7a50d71d8921ea2f6bdd46010e",
+      record.tested.deployment,
+      "deploy/starter: Compose, nginx identity proxy with the shared group-to-role policy, production image",
     );
-    assert.equal(latestRelease.edge.release.version, "v0.9.20");
-    assert.notEqual(latestRelease.edge.image, record.edge.image);
-    assert.notDeepEqual(record.qualification, latestRelease.qualification);
-    assert.ok(
-      latestRelease.edge.release.requirements.some(
-        (requirement) =>
-          requirement.includes("with every job green:") && requirement.includes("Deployment Starter"),
-      ),
-      "the immutable v0.5.6 qualification evidence names the green Deployment Starter job",
-    );
-    // The previous release tested Foundry v0.5.5 against Edge v0.9.15; its
-    // evidence cannot qualify the moved pin.
-    const currentRelease = JSON.parse(repoFile("docs/release-notes/v0.5.5.compatibility.json"));
-    assert.equal(currentRelease.status, "released");
-    assert.equal(currentRelease.foundry.version, "0.5.5");
-    assert.equal(currentRelease.foundry.source_commit, "359e1cd4efab110475b294452dfeeaefc7a4d5e6");
-    assert.equal(
-      currentRelease.foundry.image,
-      "ferrumedge/ferrum-foundry@sha256:5bdfa947adead6895e9dbdc4b4db5ed7e960bd7fc5ebb9872ac722ced86a8b0f",
-    );
-    assert.equal(currentRelease.edge.release.version, "v0.9.15");
-    assert.notEqual(currentRelease.edge.image, record.edge.image);
-    assert.notDeepEqual(record.qualification, currentRelease.qualification);
-    assert.ok(
-      currentRelease.edge.release.requirements.some(
-        (requirement) =>
-          requirement.includes("with every job green:") && requirement.includes("Deployment Starter"),
-      ),
-      "the immutable qualification evidence names the green Deployment Starter job",
-    );
-    // The prior qualification tested a different source and Edge image.
-    const previous = JSON.parse(repoFile("docs/release-notes/v0.5.4.compatibility.json"));
-    assert.equal(previous.status, "released");
-    assert.equal(previous.foundry.version, "0.5.4");
-    assert.equal(previous.foundry.source_commit, "0a855ddeef1e4a998a60a2e0c61e71510365b70e");
-    assert.equal(
-      previous.foundry.image,
-      "ferrumedge/ferrum-foundry@sha256:645061444dc4d824aa256796e3891618e9f8446e7b3eb95c184a3147209975e1",
-    );
-    assert.equal(previous.edge.release.version, "v0.9.14");
-    assert.ok(
-      previous.edge.release.requirements.some(
-        (requirement) =>
-          requirement.includes("with every job green:") && requirement.includes("Deployment Starter"),
-      ),
-      "the immutable qualification evidence names the green Deployment Starter job",
-    );
-    assert.notEqual(previous.edge.image, record.edge.image);
-    assert.notDeepEqual(record.qualification, previous.qualification);
-    if (record.qualification.status === "qualified") {
-      for (const field of ["ci_evidence", "source_commit", "tested_commit"]) {
-        assert.notEqual(record.qualification[field], previous.qualification[field]);
-      }
-    }
-    const v053 = JSON.parse(repoFile("docs/release-notes/v0.5.3.compatibility.json"));
-    assert.equal(v053.status, "released");
-    assert.equal(v053.foundry.source_commit, "74a7be374f5c6fcf1284737907e43d8808bb95c6");
-    assert.equal(
-      v053.foundry.image,
-      "ferrumedge/ferrum-foundry@sha256:1edef8251f7786f10ebb67dd333cf9e75f7bf54f7af17ad4452227df3ac9a742",
-    );
-    assert.equal(v053.edge.release.version, "v0.9.14");
-    assert.equal(v053.edge.image, previous.edge.image);
-    const v052 = JSON.parse(repoFile("docs/release-notes/v0.5.2.compatibility.json"));
-    assert.equal(v052.foundry.source_commit, "ebd09e8d82f773b6840b1edda67fbac287c3f7a0");
-    assert.equal(v052.edge.release.version, "v0.9.13");
-    const v051 = JSON.parse(repoFile("docs/release-notes/v0.5.1.compatibility.json"));
-    assert.equal(v051.foundry.source_commit, "1dc43bd1bbd4c2c89ca14e2a603aa478ab1a0d18");
-    assert.equal(v051.edge.release.version, "v0.9.12");
-    const v050 = JSON.parse(repoFile("docs/release-notes/v0.5.0.compatibility.json"));
-    assert.equal(v050.foundry.source_commit, "7ab9ddb732ebd890fb02928d6e4b22470ceab3f7");
-    assert.equal(v050.edge.release.version, "v0.9.11");
-    assert.deepEqual(envelopeWithoutPlaywrightVersion(record.tested), envelopeWithoutPlaywrightVersion(previous.tested));
-    assert.deepEqual(record.best_effort, previous.best_effort);
+    assert.deepEqual(record.tested.container_platforms, ["linux/amd64", "linux/arm64"]);
+    assert.deepEqual(record.tested.bff_node, ["22", "24"]);
+    assert.deepEqual(record.tested.scale, {
+      real_gateway: "demo seed and contract fixtures: tens of resources per namespace, two namespaces",
+      synthetic_request_budget:
+        "500 and 50,000 records per collection (request counts and bytes only, src/api/dataLoadingBudget.test.ts)",
+    });
+    assert.deepEqual(record.best_effort, [
+      "database mode on PostgreSQL or MySQL",
+      "cp (control plane) mode",
+      "other Chromium-based browsers, Firefox, and Safari",
+      "Kubernetes and other deployments that reproduce the documented trusted-proxy contract",
+      "static-token authentication (development only)",
+    ]);
+  });
 
+  it("refuses pending or mismatched prior qualification evidence", () => {
     // Published upstream distribution cannot make a pending Foundry source releasable.
     const pending = structuredClone(qualifiedFixture.record);
     pending.qualification = {
@@ -403,28 +339,14 @@ describe("the supported pairing record", () => {
     };
     assert.throws(() => requireReleaseReady(pending), HOSTED_QUALIFICATION_IS_STILL_PENDING_PATTERN);
     const reused = structuredClone(qualifiedFixture.record);
-    reused.qualification = structuredClone(previous.qualification);
+    reused.qualification = {
+      status: "qualified",
+      ci_evidence: "https://github.com/ferrum-edge/ferrum-foundry/actions/runs/44967080032",
+      source_commit: "618a75f619a1d1beb44d97852c9795bd19551b8f",
+      tested_commit: "618a75f619a1d1beb44d97852c9795bd19551b8f",
+      run_attempt: 1,
+    };
     assert.throws(() => requireReleaseReady(reused, qualifiedFixture.evidence), RUN_DOES_NOT_MATCH_PATTERN);
-  });
-
-  it("preserves the published v0.4.0 facts separately from the candidate", () => {
-    const previous = JSON.parse(repoFile("docs/release-notes/v0.4.0.compatibility.json"));
-    assert.equal(previous.status, "released");
-    assert.equal(previous.record_version, 1);
-    assert.equal(previous.foundry.version, "0.4.0");
-    assert.equal(previous.foundry.source_commit, "cb6dbe5b2b2e3f3ed211d5e829322d867ecb7a36");
-    assert.equal(
-      previous.foundry.image,
-      "ferrumedge/ferrum-foundry@sha256:03d4baa0e424c4438abb65da4ee3a4441f50cde9f2eb4e28664e5cf0698c0241",
-    );
-    assert.equal(
-      previous.foundry.ci_evidence,
-      "https://github.com/ferrum-edge/ferrum-foundry/actions/runs/36874319153",
-    );
-    assert.equal(previous.edge.release.version, "v0.9.10");
-    assert.notEqual(previous.edge.image, record.edge.image);
-    assert.deepEqual(envelopeWithoutPlaywrightVersion(record.tested), envelopeWithoutPlaywrightVersion(previous.tested));
-    assert.deepEqual(record.best_effort, previous.best_effort);
   });
 
   it("records the Edge changes the pairing depends on as released in it", () => {

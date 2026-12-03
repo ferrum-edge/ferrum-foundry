@@ -171,10 +171,8 @@ const settingsPlugin: FastifyPluginAsync = async (fastify) => {
       // works; a `503` from anything else (proxy text, `{ error }`) is not.
       // Classified on the gateway's own body, before any projection.
       const reachable = response.ok || (response.status === 503 && isGatewayHealthSnapshot(body));
-      // Edge v0.9.15 and earlier return the detailed health view to an
-      // `ns`-claim JWT; v0.9.16+ return the tenant or minimal tier. Either way
-      // a namespace-scoped session receives only the summary fields
-      // `/api/proxy/health` gives it, and never raw text.
+      // Project to the allowlisted health summary for namespace-scoped sessions
+      // (matching `/api/proxy/health`), and never return raw text.
       if (principal.namespaces !== undefined) {
         body = typeof body === 'string' ? undefined : projectHealthSummary(body, principal.namespaces);
       }

@@ -114,7 +114,7 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     // Every API answer is per-session admin data. A gateway's own caching
     // headers do not apply once the BFF has signed the read for one principal,
     // so they are replaced rather than forwarded (#607).
-    if (requestIsApiRoute(request)) {
+    if (requestIsApiRoute(request) || isDiagnosticsRequest(request.raw.url ?? request.url)) {
       reply.header('cache-control', 'no-store');
       reply.removeHeader('expires');
     }
@@ -161,12 +161,21 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     });
 
     fastify.setNotFoundHandler(async (request, reply) => {
-      if (!servesSpaShell(request)) return reply.status(404).send({ error: 'Not Found' });
+      if (isDiagnosticsRequest(request.raw.url ?? request.url) || !servesSpaShell(request)) {
+        return reply.status(404).header('cache-control', 'no-store').send({ error: 'Not Found' });
+      }
       reply.header('cache-control', 'no-cache, no-store, must-revalidate');
       return reply
         .code(200)
         .type('text/html; charset=utf-8')
         .send(shell.replaceAll(CSP_NONCE_PLACEHOLDER, reply.cspNonce.style));
+    });
+  } else {
+    // Fixed 404 body outside static mode too, so Fastify's default not-found
+    // handler never echoes an unmatched request target (such as a mistaken
+    // `/api/diagnostics/...` path) back in the response body.
+    fastify.setNotFoundHandler(async (_request, reply) => {
+      return reply.status(404).header('cache-control', 'no-store').send({ error: 'Not Found' });
     });
   }
 
