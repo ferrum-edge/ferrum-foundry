@@ -55,7 +55,7 @@ What Foundry relies on:
   indexed credential delete (see
   [Indexed credential deletes](#indexed-credential-deletes)).
 - **The consumer credential endpoints take the consumer's tag**
-  (ferrum-edge#7393, Edge releases after v0.9.20): `PUT`/`POST`/`DELETE`
+  (ferrum-edge#7393): `PUT`/`POST`/`DELETE`
   `/consumers/{id}/credentials/{type}` and the indexed `DELETE
   .../{type}/{index}` compare `If-Match` with the `ETag` of
   `GET /consumers/{id}`, under the same lease. Earlier Edge releases answer
@@ -609,11 +609,10 @@ A number or boolean operand is withheld as well: its text is redacted like an
 unclassified value (anywhere when 8 characters or longer, as a whole token
 when shorter), and the equal typed value in a structured error body is
 replaced, except in the fixed-vocabulary fields. A `[REDACTED]` marker the
-gateway already wrote is never split by a shorter match inside it. The pinned v0.9.20 does not mask
-a trigger at all, but the operands are the same shared values there, so
-Foundry applies this on every gateway (`pluginTriggerWithheldSites` in
-`src/lib/resourceBaseline.ts`). `scripts/edge-main-drift.mjs` compares
-Foundry's two predicate lists with Edge main's.
+gateway already wrote is never split by a shorter match inside it. Foundry
+applies this via `pluginTriggerWithheldSites` in
+`src/lib/resourceBaseline.ts`, and `scripts/edge-main-drift.mjs` compares
+Foundry's two predicate lists with Edge's.
 
 The table lives in `src/api/pluginSensitivity.ts`, with the Edge commit it was
 checked against in `PLUGIN_SENSITIVITY_SOURCE`. The Pinned Gateway Contract job

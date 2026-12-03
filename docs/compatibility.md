@@ -8,7 +8,9 @@ pairing record, and CI reads the gateway image from it.
 **Record version 2, status: candidate; qualification: pending.** The unreleased
 Foundry v0.5.7 candidate pins published Edge v0.9.21, the latest Edge release
 (#728), and vendors canonical `contracts-edge-0.9.21` (#723). Pre-1.0 pairings
-are archived on their Git release tags; see [History](#history).
+and their final publication records are archived at commit
+[`211192e6`](https://github.com/ferrum-edge/ferrum-foundry/tree/211192e61476a21204e5ee93e089d4af1ce454ec/docs/release-notes);
+see [History](#history).
 
 ## The candidate pairing
 
@@ -210,9 +212,12 @@ rejected digest may appear only in history files (`CHANGELOG.md`, this page,
 ## History
 
 Pre-1.0 pairings (Foundry `v0.2.0` through `v0.5.6`, pairing with Ferrum Edge
-`v0.9.7` through `v0.9.20`) and their release notes and compatibility records
-are archived on their respective Git release tags (for example, the
-[v0.5.6 tag](https://github.com/ferrum-edge/ferrum-foundry/releases/tag/v0.5.6)).
+`v0.9.7` through `v0.9.20`) and their release notes and final immutable
+publication records (`v0.4.0.compatibility.json` through
+`v0.5.6.compatibility.json`) are archived at commit
+[`211192e6`](https://github.com/ferrum-edge/ferrum-foundry/tree/211192e61476a21204e5ee93e089d4af1ce454ec/docs/release-notes)
+(for example, the final
+[v0.5.6 compatibility record](https://github.com/ferrum-edge/ferrum-foundry/blob/211192e61476a21204e5ee93e089d4af1ce454ec/docs/release-notes/v0.5.6.compatibility.json)).
 
 ## Tested support
 

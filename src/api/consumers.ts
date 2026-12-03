@@ -326,7 +326,8 @@ export async function deleteCredentialByIndex(
     pathSegment(String(index));
   await serializeWrite(scope, consumerId, async () => {
     try {
-      await conditionalDelete(scope, path, tag);
+      // The credential form reports a 400 in its own toast; keep it out of the global error popup.
+      await conditionalDelete(scope, path, tag, { handled: [400] });
     } catch (error) {
       // A 412 carries nothing the operator needs beyond "select again".
       if (isPreconditionFailed(error)) throw new CredentialListChangedError();

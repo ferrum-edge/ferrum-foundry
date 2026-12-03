@@ -106,12 +106,11 @@ export function pluginConfigPlaceholderSites(
 }
 
 /**
- * Every placeholder in a plugin `trigger`, split the same way. Edge main
+ * Every placeholder in a plugin `trigger`, split the same way. Edge
  * (ferrum-edge#7054) withholds a trigger's `header`, `query` and `cookie`
  * operands from a non-admin read and refuses a placeholder sent back at one
- * of them; the pinned v0.9.20 shows a trigger verbatim and would store it as
- * the operand. Either way it blocks: a placeholder at or inside any site
- * Edge main's projection withholds (`pluginTriggerWithheldSites`, which takes
+ * of them. A placeholder at or inside any site Edge's projection withholds
+ * (`pluginTriggerWithheldSites`, which takes
  * a malformed shape whole) is blocking, and one in a visible predicate or a
  * field name, which every read shows as stored, is only a warning. All
  * blocking trigger sites are `masked`, but no editor offers to clear one: an

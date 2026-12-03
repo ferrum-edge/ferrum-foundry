@@ -3,12 +3,10 @@
 /* ------------------------------------------------------------------ */
 
 /**
- * Ferrum Edge `main` (ferrum-edge#7054, after v0.9.20) adds
+ * Ferrum Edge (ferrum-edge#7054) includes
  * `FieldSensitivity::CertificateSource`, `PrivateKeySource` and
- * `EndpointPath`. Foundry's table stays at the pinned v0.9.20, which has no
- * such rules, so this file swaps in Edge main's rules for the plugins that use
- * them and checks that a failed write keeps back exactly what an Edge `main`
- * non-admin read withholds.
+ * `EndpointPath`. This file verifies that a failed write keeps back exactly
+ * what a non-admin read withholds for each of those sensitivity classes.
  */
 
 import { describe, expect, it, vi } from "vitest";

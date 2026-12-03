@@ -169,21 +169,36 @@ await request(`/consumers/${consumerId}?apply=sync`, {
   method: "PUT",
   body: { ...consumer, custom_id: "contract-smoke-custom-id-updated" },
 });
+const beforeRotation = await exchange(`/consumers/${consumerId}`);
+assert.match(beforeRotation.etag ?? "", STRONG_ETAG_PATTERN);
 const rotated = await request(`/consumers/${consumerId}/credentials/keyauth?apply=sync`, {
   method: "POST",
   body: { key: "contract-smoke-api-key-rotated" },
 });
 assert.equal(rotated.credentials.keyauth.length, 2);
 // Foundry's indexed revoke sends the consumer ETag as If-Match (#703,
-// ferrum-edge#7393).
+// ferrum-edge#7393). A stale tag must be refused with 412 without deleting
+// anything, and a fresh tag removes only the selected credential.
+const staleRevoke = await exchange(`/consumers/${consumerId}/credentials/keyauth/1?apply=sync`, {
+  method: "DELETE",
+  headers: { "if-match": beforeRotation.etag },
+});
+assert.equal(staleRevoke.status, 412,
+  `stale conditional revoke returned ${staleRevoke.status}: ${JSON.stringify(staleRevoke.body)}`);
+const afterStale = await request(`/consumers/${consumerId}`);
+assert.equal(afterStale.credentials.keyauth.length, 2, "stale If-Match deleted a credential");
+
 const tagged = await exchange(`/consumers/${consumerId}`);
 assert.match(tagged.etag ?? "", STRONG_ETAG_PATTERN);
+assert.notEqual(tagged.etag, beforeRotation.etag, "rotation did not advance consumer ETag");
 const conditionalRevoke = await exchange(`/consumers/${consumerId}/credentials/keyauth/1?apply=sync`, {
   method: "DELETE",
   headers: { "if-match": tagged.etag },
 });
 assert.ok([200, 204].includes(conditionalRevoke.status),
   `conditional revoke returned ${conditionalRevoke.status}: ${JSON.stringify(conditionalRevoke.body)}`);
+const afterRevoke = await request(`/consumers/${consumerId}`);
+assert.equal(afterRevoke.credentials.keyauth.length, 1, "conditional revoke did not remove the selected credential");
 
 await request("/proxies?apply=sync", { method: "POST", body: proxy });
 await request(`/proxies/${proxyId}?apply=sync`, {

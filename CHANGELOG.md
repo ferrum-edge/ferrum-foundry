@@ -1126,7 +1126,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Pair with Ferrum Edge v0.9.15, which fixes 26 published Ferrum Edge security
   advisories. Operators should upgrade Edge; see Upgrading in the
-  [v0.5.5 notes](docs/release-notes/v0.5.5.md).
+  [v0.5.5 notes](https://github.com/ferrum-edge/ferrum-foundry/blob/211192e61476a21204e5ee93e089d4af1ce454ec/docs/release-notes/v0.5.5.md).
 
 ## [0.5.4] - 2026-10-08
 
@@ -1134,7 +1134,7 @@ Security and fix patch release against the same published Ferrum Edge v0.9.14
 and `contracts-edge-0.9.14` as v0.5.3. The Edge pin, platform digests, contract
 pin, plugin sensitivity table and guided schema hashes are unchanged. The
 change for namespace-scoped sessions is breaking; see Upgrading in the
-[v0.5.4 notes](docs/release-notes/v0.5.4.md).
+[v0.5.4 notes](https://github.com/ferrum-edge/ferrum-foundry/blob/211192e61476a21204e5ee93e089d4af1ce454ec/docs/release-notes/v0.5.4.md).
 
 ### Changed
 
@@ -1170,7 +1170,7 @@ merged as `74a7be374f5c6fcf1284737907e43d8808bb95c6`, preserving reviewed head
 `0430caaa8a97f729cffa065d63c5fcaf54c7ff4d` as its second parent. Release run
 `37760444063` succeeded and GitHub release `406687099` was published. The
 release image index and platform digests are in the
-[immutable record](docs/release-notes/v0.5.3.compatibility.json).
+[immutable record](https://github.com/ferrum-edge/ferrum-foundry/blob/211192e61476a21204e5ee93e089d4af1ce454ec/docs/release-notes/v0.5.3.compatibility.json).
 
 ### Added
 
@@ -1228,7 +1228,7 @@ merged as `ebd09e8d82f773b6840b1edda67fbac287c3f7a0`, preserving reviewed head
 `8f324c52bcf2a48e9532d0fabb46ee2036f3075b` as its second parent. Release run
 `37514033958` succeeded and GitHub release `405045848` was published.
 The release image index and platform digests are in the
-[immutable record](docs/release-notes/v0.5.2.compatibility.json).
+[immutable record](https://github.com/ferrum-edge/ferrum-foundry/blob/211192e61476a21204e5ee93e089d4af1ce454ec/docs/release-notes/v0.5.2.compatibility.json).
 
 ### Changed
 
@@ -1292,8 +1292,8 @@ parent. Main push run `37349447989` passed all 11 jobs before tagging. Actual
 release run `37351255936`, attempt 1, completed with 13 successful jobs and two
 expected reusable publication skips; separate actual architecture, manifest
 and GitHub release publishers succeeded. See
-[v0.5.1 notes](docs/release-notes/v0.5.1.md) and its
-[immutable record](docs/release-notes/v0.5.1.compatibility.json).
+[v0.5.1 notes](https://github.com/ferrum-edge/ferrum-foundry/blob/211192e61476a21204e5ee93e089d4af1ce454ec/docs/release-notes/v0.5.1.md) and its
+[immutable record](https://github.com/ferrum-edge/ferrum-foundry/blob/211192e61476a21204e5ee93e089d4af1ce454ec/docs/release-notes/v0.5.1.compatibility.json).
 
 ### Changed
 
@@ -1329,8 +1329,8 @@ remain pending.
 ## [0.5.0] - 2026-10-04
 
 Foundry v0.5.0 was published after hosted qualification against Ferrum Edge
-v0.9.11. See `docs/release-notes/v0.5.0.md` and the evidence in
-`docs/compatibility.md`.
+v0.9.11. See the [v0.5.0 notes](https://github.com/ferrum-edge/ferrum-foundry/blob/211192e61476a21204e5ee93e089d4af1ce454ec/docs/release-notes/v0.5.0.md) and the evidence in
+[v0.5.0 compatibility record](https://github.com/ferrum-edge/ferrum-foundry/blob/211192e61476a21204e5ee93e089d4af1ce454ec/docs/release-notes/v0.5.0.compatibility.json).
 
 ### Added
 
@@ -1491,7 +1491,7 @@ v0.9.11. See `docs/release-notes/v0.5.0.md` and the evidence in
 
 Pairs with the published **Ferrum Edge v0.9.10** release,
 `ferrumedge/ferrum-edge@sha256:430d6a7d41361de5ad12562786481f97f1e97fef72a0b5f1a0699eced7cdd4cc`.
-See `docs/compatibility.md` and `docs/release-notes/v0.4.0.md`.
+See `docs/compatibility.md` and the [v0.4.0 notes](https://github.com/ferrum-edge/ferrum-foundry/blob/211192e61476a21204e5ee93e089d4af1ce454ec/docs/release-notes/v0.4.0.md).
 
 ### Added
 
@@ -1620,15 +1620,15 @@ See `docs/compatibility.md` and `docs/release-notes/v0.4.0.md`.
 Pairs with the published **Ferrum Edge v0.9.8** release,
 `ferrumedge/ferrum-edge@sha256:e5b204f9448d4ec210a57dbd2badece5f4359d5d544522fa48dcdfeef033b385`.
 Static authentication mode now requires `FERRUM_JWT_NAMESPACES` (see "Breaking").
-See `docs/compatibility.md` and `docs/release-notes/v0.3.0.md`.
+See `docs/compatibility.md` and the [v0.3.0 notes](https://github.com/ferrum-edge/ferrum-foundry/blob/211192e61476a21204e5ee93e089d4af1ce454ec/docs/release-notes/v0.3.0.md).
 
 ### Breaking
 
-- Static authentication mode now refuses to start when `FERRUM_JWT_NAMESPACES` is unset, and the error names both options: exact namespace names, or `*` for every namespace. An unset variable previously granted the static principal every namespace without saying so. To keep that behavior, set `FERRUM_JWT_NAMESPACES=*`: the static principal stays unrestricted and its gateway JWTs carry no `ns` claim. `trusted-proxy` mode is unchanged: there the variable only scopes the readiness probe and may stay unset. See `docs/release-notes/v0.3.0.md` → "Upgrading from v0.2.0" (#462).
+- Static authentication mode now refuses to start when `FERRUM_JWT_NAMESPACES` is unset, and the error names both options: exact namespace names, or `*` for every namespace. An unset variable previously granted the static principal every namespace without saying so. To keep that behavior, set `FERRUM_JWT_NAMESPACES=*`: the static principal stays unrestricted and its gateway JWTs carry no `ns` claim. `trusted-proxy` mode is unchanged: there the variable only scopes the readiness probe and may stay unset. See [v0.3.0 notes](https://github.com/ferrum-edge/ferrum-foundry/blob/211192e61476a21204e5ee93e089d4af1ce454ec/docs/release-notes/v0.3.0.md) → "Upgrading from v0.2.0" (#462).
 
 ### Changed
 
-- Foundry v0.3.0 pairs with the published Ferrum Edge v0.9.8 release (commit `e27f2109216352c3fe9e67a7014611f3f66daa91`; `linux/amd64` `sha256:0e629633ad55368002c415bbf76d4c91f3741519a33dd310045531d791d9a592`, `linux/arm64` `sha256:1e900bd537814fdc864ee1830bbd7a1e1f2785074a5da088a3d9cdd738b532f9`). It is recorded as `edge.release` and is `edge.image`, so CI, the deployment starter, and the local-run instructions run it instead of v0.9.7. Edge's admin API source, plugin configuration projection, and plugin scope merge are unchanged from v0.9.7, so conditional writes (ferrum-edge#5661) and the `proxy_id` filter (ferrum-edge#5726) behave as before; `PLUGIN_SENSITIVITY_SOURCE` records the re-read at the v0.9.8 commit. `package.json` and `foundry.version` are `0.3.0`, and the release notes are `docs/release-notes/v0.3.0.md`.
+- Foundry v0.3.0 pairs with the published Ferrum Edge v0.9.8 release (commit `e27f2109216352c3fe9e67a7014611f3f66daa91`; `linux/amd64` `sha256:0e629633ad55368002c415bbf76d4c91f3741519a33dd310045531d791d9a592`, `linux/arm64` `sha256:1e900bd537814fdc864ee1830bbd7a1e1f2785074a5da088a3d9cdd738b532f9`). It is recorded as `edge.release` and is `edge.image`, so CI, the deployment starter, and the local-run instructions run it instead of v0.9.7. Edge's admin API source, plugin configuration projection, and plugin scope merge are unchanged from v0.9.7, so conditional writes (ferrum-edge#5661) and the `proxy_id` filter (ferrum-edge#5726) behave as before; `PLUGIN_SENSITIVITY_SOURCE` records the re-read at the v0.9.8 commit. `package.json` and `foundry.version` are `0.3.0`, and the archived release notes are [v0.3.0.md](https://github.com/ferrum-edge/ferrum-foundry/blob/211192e61476a21204e5ee93e089d4af1ce454ec/docs/release-notes/v0.3.0.md).
 - UI polish pass. Every page opens with the same title bar, whose actions wrap under the description on a phone, and create and detail pages link back to their list. The dashboard shows Foundry connection and gateway health side by side, keeps its refresh controls in the title bar, and uses the sidebar's icon for each resource. Resource tables sit flush with their cards with aligned cells and one em dash for an empty value; a stream proxy lists its listen port, a plugin priority override is a plain number marked "override", and pagination stays on one line on a phone. Dates share one format, machine keys read as labels ("Half-open", "mTLS credentials", sentence-case health fields), buttons beside inputs match their height, the Health page uses two columns on wide screens, environment-configured Settings are shown read-only, and a small brand mark replaces the 515 KB illustration in the sidebar, favicon, phone header, and sign-in page.
 
 ### Fixed
@@ -1667,11 +1667,11 @@ See `docs/compatibility.md` and `docs/release-notes/v0.3.0.md`.
 
 The first Foundry release paired with a published Ferrum Edge release:
 **Ferrum Edge v0.9.7**, `ferrumedge/ferrum-edge@sha256:4c9530e09443649526dc4fbbec0720ba7b47ceb91b0dd5cb06db85430908874a`.
-See `docs/compatibility.md` and `docs/release-notes/v0.2.0.md`.
+See `docs/compatibility.md` and the [v0.2.0 notes](https://github.com/ferrum-edge/ferrum-foundry/blob/211192e61476a21204e5ee93e089d4af1ce454ec/docs/release-notes/v0.2.0.md).
 
 ### Changed
 
-- Foundry v0.2.0 pairs with the published Ferrum Edge v0.9.7 release (commit `8fed1346ce2e267eb69c03683cb89ea44d785e0b`; `linux/amd64` `sha256:e4d4367e815e86f510c28d8f831ca3502b7c9d5f21fd0eeabeb609a8c8e6f47f`, `linux/arm64` `sha256:7d3d28d2529dfb6a303b734fad0bf35ebec07caa95f5632e81d92170baf15fab`). It is recorded as `edge.release` and is `edge.image`, so CI, the deployment starter, and the local-run instructions run it instead of v0.9.5. v0.9.7 is the first published Edge release after v0.9.5 (v0.9.6 was tagged but never published) and includes ferrum-edge#5661, so guarded full-replacement saves and detail-page deletes are now atomic against the qualified gateway: a writer that commits between the guard's verification read and the write is refused with `412`. `package.json` and `foundry.version` are `0.2.0`, and the release notes are `docs/release-notes/v0.2.0.md` (#385, #439).
+- Foundry v0.2.0 pairs with the published Ferrum Edge v0.9.7 release (commit `8fed1346ce2e267eb69c03683cb89ea44d785e0b`; `linux/amd64` `sha256:e4d4367e815e86f510c28d8f831ca3502b7c9d5f21fd0eeabeb609a8c8e6f47f`, `linux/arm64` `sha256:7d3d28d2529dfb6a303b734fad0bf35ebec07caa95f5632e81d92170baf15fab`). It is recorded as `edge.release` and is `edge.image`, so CI, the deployment starter, and the local-run instructions run it instead of v0.9.5. v0.9.7 is the first published Edge release after v0.9.5 (v0.9.6 was tagged but never published) and includes ferrum-edge#5661, so guarded full-replacement saves and detail-page deletes are now atomic against the qualified gateway: a writer that commits between the guard's verification read and the write is refused with `412`. `package.json` and `foundry.version` are `0.2.0`, and the archived release notes are [v0.2.0.md](https://github.com/ferrum-edge/ferrum-foundry/blob/211192e61476a21204e5ee93e089d4af1ce454ec/docs/release-notes/v0.2.0.md) (#385, #439).
 - The gateway contract now requires what the pairing depends on: the pinned gateway must issue strong `ETag`s and refuse stale and invented `If-Match` tags with `412`, a malformed `If-Match` and one on a create with `400`, and the upstream probe targets Edge v0.9.7 refuses; and `GET /plugins/config?proxy_id=` must return exactly the proxy's configurations, an empty page for an unknown id, and `400` for an invalid one (#385, #439).
 - TLS managed stores and ACME certificates, orders, and accounts now use server pagination and fetch only the visible page. ACME order pages poll only while an order on that page can still change (#431).
 - CI, the deployment starter, and the local-run instructions now run the published Ferrum Edge v0.9.5 release, `ferrumedge/ferrum-edge@sha256:eca46c84bca92d6ef467979f8846537f7ab56c0cdc137befff465526a10fe10f` (commit `20e76030a05dc49c3804e969516c94ab101110b9`), instead of the pre-0.9 development build `main-b96cfaa…`. v0.9.5 moves out of `edge.rejected_images`: the two failures recorded against it were Foundry assertions encoding pre-0.9 behaviour. The first-success walkthrough (`scripts/starter-journey.mjs`, `docs/getting-started.md`) now shows that Edge attaches a proxy-scoped plugin configuration to its proxy on create (ferrum-edge#4611), so the route is protected at once, and still proves the manual attach is idempotent and the route refuses anonymous and wrong-key callers. The namespace-isolation journey now asserts that the same id in two namespaces is two independent resources (ferrum-edge `5db1d77a8`) — reads, writes, deletes, lists, a namespace switch, and a late response for the previous tenant all stay with their namespace — instead of expecting a `409`. The plugin membership plan was checked against Edge's attach-on-create and re-home proxy bumps, with tests pinning that they never trip its stale-write checks. v0.9.5 lacks ferrum-edge#5661, so the supported pairing still needs the next Edge release (#409).

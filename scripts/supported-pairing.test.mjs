@@ -282,6 +282,51 @@ describe("the supported pairing record", () => {
     );
   });
 
+  it("declares the tested support envelope and best-effort list explicitly", () => {
+    assert.deepEqual(record.tested.gateway, [
+      {
+        mode: "database",
+        database: "sqlite",
+        admin_writes: "enabled",
+        admin_security: "HS256 admin JWT with audience and FERRUM_ADMIN_REQUIRE_NAMESPACE_CLAIM=true",
+        evidence: [
+          "Pinned Gateway Contract",
+          "Deployment Starter",
+          "Critical Journeys",
+          "Container Gate",
+        ],
+      },
+      {
+        mode: "database",
+        database: "sqlite",
+        admin_writes: "FERRUM_ADMIN_READ_ONLY=true",
+        evidence: [
+          "Pinned Gateway Contract (capability parity, read-only half)",
+        ],
+      },
+    ]);
+    assert.deepEqual(record.tested.roles, ["viewer", "operator", "admin"]);
+    assert.equal(record.tested.auth_mode, "trusted-proxy");
+    assert.equal(
+      record.tested.deployment,
+      "deploy/starter: Compose, nginx identity proxy with the shared group-to-role policy, production image",
+    );
+    assert.deepEqual(record.tested.container_platforms, ["linux/amd64", "linux/arm64"]);
+    assert.deepEqual(record.tested.bff_node, ["22", "24"]);
+    assert.deepEqual(record.tested.scale, {
+      real_gateway: "demo seed and contract fixtures: tens of resources per namespace, two namespaces",
+      synthetic_request_budget:
+        "500 and 50,000 records per collection (request counts and bytes only, src/api/dataLoadingBudget.test.ts)",
+    });
+    assert.deepEqual(record.best_effort, [
+      "database mode on PostgreSQL or MySQL",
+      "cp (control plane) mode",
+      "other Chromium-based browsers, Firefox, and Safari",
+      "Kubernetes and other deployments that reproduce the documented trusted-proxy contract",
+      "static-token authentication (development only)",
+    ]);
+  });
+
   it("refuses pending or mismatched prior qualification evidence", () => {
     // Published upstream distribution cannot make a pending Foundry source releasable.
     const pending = structuredClone(qualifiedFixture.record);

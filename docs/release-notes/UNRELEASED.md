@@ -3,7 +3,8 @@
 > **Draft notes.** The unreleased v0.5.7 candidate is documented in
 > [v0.5.7.md](v0.5.7.md) and the `[Unreleased]` changelog bucket. Hosted
 > qualification and Foundry publication are pending. Pre-1.0 published pairings
-> are archived on their Git release tags.
+> and their final immutable records are archived at commit
+> [`211192e6`](https://github.com/ferrum-edge/ferrum-foundry/tree/211192e61476a21204e5ee93e089d4af1ce454ec/docs/release-notes).
 > The release workflow requires matching package/compatibility versions,
 > versioned notes and hosted `release-ready` verification.
 >

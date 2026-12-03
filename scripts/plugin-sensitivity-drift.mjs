@@ -55,7 +55,7 @@ export const SENSITIVITY_VARIANTS = {
   EndpointUrl: "endpoint",
   RedisUrl: "redis",
   KafkaProducerProperties: "kafka",
-  // ferrum-edge#7054 (after v0.9.20).
+  // ferrum-edge#7054.
   CertificateSource: "certificate",
   PrivateKeySource: "private-key",
   EndpointPath: "endpoint-path",

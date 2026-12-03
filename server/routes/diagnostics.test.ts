@@ -400,7 +400,7 @@ describe("diagnostic lookup for a listed role", () => {
 });
 
 describe("diagnostic lookup request logging", () => {
-  it("never writes a rejected lookup target to the log, even before authentication", async () => {
+  it("never writes a rejected or unmatched lookup target to the log or response body, even before authentication", async () => {
     stubEnvironment({ FERRUM_DIAGNOSTICS_ROLES: "admin" });
     let logs = "";
     const { buildApp } = await import("../app.js");
@@ -414,7 +414,21 @@ describe("diagnostic lookup request logging", () => {
         `/api/diagnostics/lookup?token=${secret}`,
         `/%61pi/diagnostics/lookup?token=${secret}`,
       ]) {
-        await app.inject({ method: "GET", url });
+        const response = await app.inject({ method: "GET", url });
+        expect(response.body).not.toContain(secret);
+      }
+      // Unmatched diagnostics paths (including obsolete path forms) answer a
+      // fixed 404 body without echoing the target or writing it to the log.
+      for (const url of [
+        `/api/diagnostics/refs/https%3A%2F%2Fuser%3A${secret}%40elsewhere.test`,
+        `/api/diagnostics/refs/${secret}?token=${secret}`,
+        `/%61pi/diagnostics/refs/${secret}`,
+      ]) {
+        const response = await app.inject({ method: "GET", url });
+        expect(response.statusCode).toBe(404);
+        expect(response.json()).toEqual({ error: "Not Found" });
+        expect(response.body).not.toContain(secret);
+        expect(response.headers.location ?? "").not.toContain(secret);
       }
       // The real logger ran, and saw only the fixed projection.
       expect(logs).toContain("Diagnostic lookup request");

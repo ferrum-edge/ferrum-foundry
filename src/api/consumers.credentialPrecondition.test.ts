@@ -4,6 +4,7 @@ import {
   CredentialSelectionUnverifiableError,
   deleteCredentialByIndex,
 } from "./consumers";
+import { setApiErrorHandler } from "./client";
 import { readTagged, shareTaggedRead, validatorOf } from "./conditionalWrite";
 import { resetGatewayMetadata } from "./gatewayMetadata";
 
@@ -27,6 +28,7 @@ describe("indexed credential delete precondition", () => {
     vi.stubGlobal("Request", BasedRequest);
   });
   afterEach(() => {
+    setApiErrorHandler(undefined);
     resetGatewayMetadata();
     vi.unstubAllGlobals();
   });
@@ -57,13 +59,22 @@ describe("indexed credential delete precondition", () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
-  it("propagates a 400 refusal without retrying", async () => {
-    const fetcher = vi.fn(async () =>
-      Response.json({ error: "Invalid credential index" }, { status: 400 }));
+  it.each([
+    ["a validation refusal", "Invalid credential index"],
+    [
+      "a legacy unsupported-If-Match refusal",
+      "If-Match is only supported on PUT and DELETE of /proxies/{id}, /upstreams/{id}, " +
+        "/consumers/{id}, /plugins/config/{id}, and POST /restore",
+    ],
+  ])("propagates %s (400) without retrying or opening the global error popup", async (_label, error) => {
+    const popup = vi.fn();
+    setApiErrorHandler(popup);
+    const fetcher = vi.fn(async () => Response.json({ error }, { status: 400 }));
     vi.stubGlobal("fetch", fetcher);
     await expect(deleteCredentialByIndex(scope, "alice", "keyauth", 0, '"selected"'))
       .rejects.toMatchObject({ response: { status: 400 } });
     expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(popup).not.toHaveBeenCalled();
   });
 
   it.each([null, "", 'W/"weak"', "unquoted", "*"])(

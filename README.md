@@ -52,9 +52,10 @@ works the same way against a live Ferrum Edge gateway.
 The current candidate pairing is **Foundry v0.5.7 / Ferrum Edge v0.9.21**
 (#728), pinned by digest in `docs/compatibility.json`; hosted qualification and
 Foundry publication are pending. Pre-1.0 published pairings (most recently
-[v0.5.6](https://github.com/ferrum-edge/ferrum-foundry/releases/tag/v0.5.6))
-are archived on their Git release tags; see the
-[pairing record](docs/compatibility.md#history).
+[v0.5.6](https://github.com/ferrum-edge/ferrum-foundry/blob/211192e61476a21204e5ee93e089d4af1ce454ec/docs/release-notes/v0.5.6.compatibility.json))
+are archived at commit
+[`211192e6`](https://github.com/ferrum-edge/ferrum-foundry/tree/211192e61476a21204e5ee93e089d4af1ce454ec/docs/release-notes);
+see the [pairing record](docs/compatibility.md#history).
 
 The qualification envelope stays `database` mode on SQLite (writable and
 `FERRUM_ADMIN_READ_ONLY`), the trusted-proxy starter, Chromium, and

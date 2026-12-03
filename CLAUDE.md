@@ -392,10 +392,9 @@ See `docs/concurrent-edits.md`.
   `FieldSensitivity` the parser accepts (`SENSITIVITY_VARIANTS`) needs a
   projection in both `secretRedaction.ts` and the placeholder replay
   (`refusedPlaceholderSites` in `maskedSecrets.ts`).
-- A plugin `trigger` (a sibling of `config`) is classified by Edge v0.9.21's
+- A plugin `trigger` (a sibling of `config`) is classified by Edge's
   trigger projection (`pluginTriggerWithheldSites` in
-  `src/lib/resourceBaseline.ts`, ferrum-edge#7054), on every gateway (older
-  v0.9.20 gateways included): every `header` / `query` / `cookie` comparison
+  `src/lib/resourceBaseline.ts`, ferrum-edge#7054): every `header` / `query` / `cookie` comparison
   operand is secret (numbers and booleans too, as `Secrets.scalars`), as is
   any shape a `PluginTrigger` cannot have, including content under a visible
   key without the type Edge declares for it (a draft is unvalidated); the
