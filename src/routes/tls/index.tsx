@@ -51,6 +51,7 @@ import {
   useValidateTlsMaterial,
 } from "@/hooks/useTls";
 import { classifyUnobservedOutcome, MutationOutcomeUnknownError } from '@/api/mutationOutcome';
+import { GuardVerificationError } from "@/api/conditionalWrite";
 import {
   acmeOrderInProgress,
   AcmeFinalizationUnknownError,
@@ -360,10 +361,14 @@ function ManagedRecordsTab({ config }: { config: ManagedTabConfig }) {
     } catch (err) {
       if (err instanceof ManagedRecordChangedError) {
         setDialogNotice(
-          "This record changed after you opened Rotate, so nothing was sent: rotating " +
-            "would have replaced its newer name or description. Close this dialog and " +
+          "This record changed after you opened Rotate, so nothing was written: rotating " +
+            "would have overwritten a concurrent update. Close this dialog and " +
             "open Rotate again to start from its current version.",
         );
+        return;
+      }
+      if (err instanceof GuardVerificationError) {
+        setDialogNotice(err.message);
         return;
       }
       if (err instanceof ManagedRecordUnverifiableError) {

@@ -102,11 +102,12 @@ The pinned files and the local plugin names and provisioning markers are checked
 by `scripts/ferrum-contracts.test.mjs` in the normal contract test suite.
 The canonical pin is published `contracts-edge-1.0.1` at
 `fe3d0661d5262fb920fe44c481b73f1bd1c5df7d`, mapped to Edge v1.0.1. Besides the
-plugin catalog, the provisioning vocabulary and their vocabulary schemas, the
-pin includes the implemented service-manifest schema, every shared manifest
-fixture and the canonical invalid-expectations file for the
+plugin catalog, the plugin-config sensitivity vocabulary, the provisioning
+vocabulary and their vocabulary schemas, the pin includes the implemented
+service-manifest schema, every shared manifest fixture and the canonical
+invalid-expectations file for the
 [Alloy preview consumer](alloy-manifest-preview.md). Every adopted file is
-byte-identical to the canonical commit. Foundry's 37-file scope includes no
+byte-identical to the canonical commit. Foundry's 39-file scope includes no
 deployment, egress-policy, diagnostic or header schemas or profile
 implementation. Release and qualification evidence is in
 [the compatibility record](compatibility.md).

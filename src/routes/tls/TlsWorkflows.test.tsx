@@ -55,6 +55,7 @@ let collections: Record<string, unknown[]>;
 let requests: Request[];
 let failReads: boolean;
 let readFailureStatus: number;
+let managedItemEtag: string | null;
 const mutate = vi.fn<(request: Request) => Promise<Response>>();
 const popup = vi.fn();
 
@@ -67,6 +68,7 @@ beforeEach(() => {
   requests = [];
   failReads = false;
   readFailureStatus = 500;
+  managedItemEtag = '"managed-tls-etag-1"';
   mutate.mockReset();
   mutate.mockImplementation(async () => { throw new Error("Unexpected TLS mutation"); });
   popup.mockClear();
@@ -89,7 +91,9 @@ beforeEach(() => {
     const item = MANAGED_ITEM_PATTERN.exec(path);
     if (item) {
       const found = (collections[item[1]] as ManagedTlsRecord[]).find((entry) => entry.id === item[2]);
-      return found ? Response.json(found) : Response.json({ error: "not found" }, { status: 404 });
+      if (!found) return Response.json({ error: "not found" }, { status: 404 });
+      const headers = managedItemEtag ? { etag: managedItemEtag } : undefined;
+      return Response.json(found, headers ? { headers } : undefined);
     }
     if (!(path in collections)) throw new Error(`Unexpected TLS read: ${path}`);
     if (path === "events") {
@@ -702,6 +706,7 @@ describe("managed TLS material", () => {
     expect(itemReads).toHaveLength(1);
     expect(writes()).toHaveLength(1);
     expect(writes()[0].method).toBe("PUT");
+    expect(writes()[0].headers.get("If-Match")).toBe('"managed-tls-etag-1"');
     expect(new URL(writes()[0].url).pathname).toBe(`/api/proxy/admin/tls/${collection}/edge-cert`);
     expect(writes()[0].headers.has("X-Ferrum-Namespace")).toBe(false);
     expect(await writes()[0].json()).toEqual({
@@ -741,6 +746,42 @@ describe("managed TLS material", () => {
     await click("Close", dialog());
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     await settle(() => expect(cachedSubmissions(keyPem)).toEqual([]));
+  });
+
+  it("refuses a rotation atomically when the gateway answers 412 on If-Match", async () => {
+    const stored = managedRecord("certificates", "certificate");
+    collections.certificates = [stored];
+    mutate.mockImplementation(async (request) => {
+      expect(request.headers.get("If-Match")).toBe('"managed-tls-etag-1"');
+      return Response.json(
+        { error: "managed TLS record 'edge-cert' has changed since the supplied If-Match entity-tag was issued" },
+        { status: 412 },
+      );
+    });
+    await mount("Certificates");
+    await settle(() => expect(panel().textContent).toContain(stored.source_uri));
+    await openRotation("certificate");
+    await fill(getByRole(dialog(), "textbox", { name: "Certificate (PEM)" }), certPem);
+    await fill(getByRole(dialog(), "textbox", { name: "Private Key (PEM)" }), keyPem);
+    await click("Rotate", dialog());
+    await settle(() => expect(dialog().textContent).toContain("changed after you opened Rotate"));
+    expect(writes()).toHaveLength(1);
+    expect(popup).not.toHaveBeenCalled();
+  });
+
+  it("refuses a rotation before PUT when the verification read carries no strong ETag", async () => {
+    const stored = managedRecord("certificates", "certificate");
+    collections.certificates = [stored];
+    managedItemEtag = null;
+    await mount("Certificates");
+    await settle(() => expect(panel().textContent).toContain(stored.source_uri));
+    await openRotation("certificate");
+    await fill(getByRole(dialog(), "textbox", { name: "Certificate (PEM)" }), certPem);
+    await fill(getByRole(dialog(), "textbox", { name: "Private Key (PEM)" }), keyPem);
+    await click("Rotate", dialog());
+    await settle(() => expect(dialog().textContent).toContain("usable strong ETag"));
+    expect(writes()).toHaveLength(0);
+    expect(popup).not.toHaveBeenCalled();
   });
 
   it("keeps the dialog, and any next draft, while a rotation is in flight", async () => {

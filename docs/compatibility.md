@@ -53,10 +53,11 @@ from the same build artifacts it publishes as assets (`Dockerfile.release`
 copies them), and the hosted gates run the image itself. No binary or image
 ran locally for this preparation.
 
-Anonymous GHCR access is not claimed. Published Edge configs have no revision
-label. Source identity rests on the immutable release tag and the release
-run's attestation gate; no local cryptographic verification is claimed. The
-`v1.0.1-ebpf` and `1.0.1-ebpf-tools` variants are published but outside the
+Anonymous GHCR pull of the v1.0.1 default image is verified by Edge release run
+`47410697525` (`Anonymous image pull smoke`). Published Edge configs have no
+revision label. Source identity rests on the immutable release tag and the
+release run's attestation gate; no local cryptographic verification is claimed.
+The `v1.0.1-ebpf` and `1.0.1-ebpf-tools` variants are published but outside the
 v1.0.0 qualification target.
 
 The raw canonical OpenAPI at the immutable Edge source has SHA-256
@@ -68,15 +69,19 @@ The raw canonical OpenAPI at the immutable Edge source has SHA-256
 1. **Canonical contracts re-vendored (`contracts-edge-1.0.1`).**
    Signed tag
    [contracts-edge-1.0.1](https://github.com/ferrum-edge/ferrum-contracts/tree/fe3d0661d5262fb920fe44c481b73f1bd1c5df7d)
-   (`fe3d0661d5262fb920fe44c481b73f1bd1c5df7d`, 37 scoped files) is vendored
-   byte-exact in `contracts/ferrum-contracts/PIN`. Edge v1.0.1 retains all
-   82 plugins, priorities (`PLUGIN_PRIORITY`), stream protocols
+   (`fe3d0661d5262fb920fe44c481b73f1bd1c5df7d`, 39 scoped files) is vendored
+   byte-exact in `contracts/ferrum-contracts/PIN`, including
+   `vocabularies/plugin-config-sensitivity.json` and its schema. Edge v1.0.1
+   retains all 82 plugins, priorities (`PLUGIN_PRIORITY`), stream protocols
    (`src/lib/pluginProtocols.ts`), and `provisioned-by` attribution while
    binding vocabulary provenance and OpenAPI SHA-256 to Edge v1.0.1
    (`a2974b9f`) and updating `service-manifest` v1 provenance to released
    Alloy v0.1.0 (`c949978d`).
    `scripts/ferrum-contracts.test.mjs` maps `contracts-edge-1.0.1` to
-   `["v1.0.1"]` and binds the vocabularies directly to `docs/compatibility.json`.
+   `["v1.0.1"]`, verifies `PLUGIN_SENSITIVITY` and
+   `KAFKA_SAFE_PRODUCER_PROPERTIES` against the vendored
+   `plugin-config-sensitivity` vocabulary, and binds the vocabularies directly
+   to `docs/compatibility.json`.
 2. **Guided schema and subset traffic-policy static review complete.** At
    `a2974b9f1594de32fec3722612f899946486a8ab`, all five guided schema components
    (`KeyAuthConfig`, `RateLimitingConfig`, `RateLimitingRuleConfig`,
@@ -183,6 +188,11 @@ surfaces Foundry tracks are:
 - **Exact-path namespace route guards.** `namespace_scoped_resource_kind`
   narrows `config` to exact `["config", "export"]` and `gateway-trust` to exact
   `["gateway-trust", "status"]`; `server/proxy-path.ts` matches both guards.
+- **Conditional managed TLS writes.** Managed TLS `GET` item reads now issue a
+  strong `ETag`, and `PUT` / `DELETE` enforce `If-Match` atomically under the
+  TLS store lock. `replaceManagedRecord` (`src/api/tls.ts`) fails closed without
+  a strong `ETag`, sends `If-Match`, and surfaces `412` as
+  `ManagedRecordChangedError`.
 - **List search, bulk ID resolution, effective-proxy filtering, and collection
   revisions.** Edge v1.0.1 adds `q=`, `ids=`, `applies_to_proxy=`, and
   `pagination.revision` / `if_revision` on list endpoints (see
@@ -525,10 +535,9 @@ in `edge.rejected_images` with its finding and CI run, and add it to
 
 ## Post-1.0.0 Admin API adoption
 
-Optional Edge v1.0.1 Admin API enhancements and contracts follow-ups tracked for
-1.x minor releases (Foundry v1.0.0 already passes full qualification against
-Edge v1.0.1 with its existing bounded collection traversal and Edge-source drift
-checks):
+Optional Edge v1.0.1 Admin API list enhancements tracked for 1.x minor releases
+(Foundry v1.0.0 targets qualification against Edge v1.0.1 with its existing
+bounded collection traversal and Edge-source drift checks):
 
 - **Server-side list search (`q=`), bulk ID resolution (`ids=`),
   `applies_to_proxy=`, and `pagination.revision` / `if_revision`.** Adopt
@@ -536,10 +545,3 @@ checks):
   `src/api/upstreams.ts`, `src/api/consumers.ts`, `src/api/plugins.ts`, and
   `src/api/pagination.ts` (preserving API specs' client-side search until Edge
   ships parity filtering).
-- **Managed TLS atomic precondition.** Replace the managed TLS re-read guard in
-  `replaceManagedRecord` (`src/api/tls.ts`) once Edge exposes an atomic
-  precondition for managed records.
-- **Contracts `plugin-config-sensitivity` vocabulary parity test.** Add a test
-  comparing `PLUGIN_SENSITIVITY` and `KAFKA_SAFE_PRODUCER_PROPERTIES` against
-  `ferrum-contracts`' `plugin-config-sensitivity` vocabulary alongside the
-  existing Edge-source drift check.

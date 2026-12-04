@@ -195,7 +195,7 @@ describe("the supported pairing record", () => {
     // of the default image's binaries with the release assets is claimed.
     assert.equal(release.distribution.default_image_binaries_match_release_assets, null);
     assert.equal(release.distribution.revision_label, null);
-    assert.equal(release.distribution.ghcr_anonymous_access, false);
+    assert.equal(release.distribution.ghcr_anonymous_access, true);
   });
 
   it("never pairs with v0.9.5, which lacks ferrum-edge#5661, or the unpublished v0.9.6", () => {

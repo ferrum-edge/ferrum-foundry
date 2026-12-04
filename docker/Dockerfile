@@ -23,7 +23,7 @@ RUN npm run build \
 # Distroless: no shell, no package manager, and Node as the only executable
 # entrypoint at /nodejs/bin/node. The image's own user is nonroot (65532), set
 # numerically below so Kubernetes `runAsNonRoot` can verify it.
-FROM gcr.io/distroless/nodejs24-debian13:nonroot@sha256:675c532423b908f9e56f9d60a4e62309b63cd2a3175acb90a46b96f7ee68e121
+FROM gcr.io/distroless/nodejs24-debian13:nonroot@sha256:8beef58914f2d015cc01f24e8b004761363b7613163049cb7b751eb475cfe5a7
 
 WORKDIR /app
 

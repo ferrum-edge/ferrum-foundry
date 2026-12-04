@@ -422,12 +422,13 @@ See `docs/concurrent-edits.md`.
   already used", synchronously, so it escapes a trailing `.catch()`. Read error
   bodies with `getApiErrorDetail()` / `extractApiErrorData()`, never by cloning
   the response.
-- Admin API list endpoints accept **`offset` and `limit` only** — no search,
-  filter, or reference query — with one exception: `GET /plugins/config?proxy_id=`
-  (Edge v0.9.7+) lists the proxy-scoped configurations targeting one proxy.
-  `plugins.listConfigsForProxy()` uses it and refuses a response the filter did
-  not narrow. It cannot answer effective policy, which also needs global and
-  proxy-group configurations. See `docs/data-loading.md`.
+- Foundry v1.0.0 queries Admin API list endpoints with **`offset` and `limit`**
+  (plus `GET /plugins/config?proxy_id=`, which `plugins.listConfigsForProxy()`
+  uses and refuses if the response was not narrowed). Edge v1.0.1 also added
+  `q=`, `ids=`, `applies_to_proxy=`, and `pagination.revision` / `if_revision`,
+  which Foundry tracks for 1.x adoption (`docs/compatibility.md`,
+  `docs/data-loading.md`). `proxy_id=` cannot answer effective policy, which
+  also needs global and proxy-group configurations.
 - Keep ordinary navigation bounded: a list page fetches one page, references
   are resolved for the rows on screen (`useUpstreamReferences`), and expensive
   secondary views load when their tab opens. A *summary* that would need a

@@ -800,6 +800,7 @@ export const IF_MATCH_ROUTES = [
   /^\/upstreams\/[^/]+$/,
   /^\/consumers\/[^/]+$/,
   /^\/plugins\/config\/[^/]+$/,
+  /^\/admin\/tls\/(certificates|ca-bundles|crls|ocsp-responses|jwks)\/[^/]+$/,
 ];
 
 // The consumer credential endpoints take the consumer's tag
@@ -1562,6 +1563,8 @@ export const server = createServer(async (req, res) => {
       // In-place rotation: same id, kind and reference; new material metadata.
       const existing = list.find((entry) => entry.id === id);
       if (!existing) return send(404, { error: 'not found' });
+      const refusal = evaluateIfMatch(ifMatch, resourceEtag(`admin/tls/${collection}`, existing));
+      if (refusal) return send(refusal[0], refusal[1]);
       // Only certificate material has a subject and an expiry; Edge's CRL,
       // OCSP and JWKS summaries carry neither.
       const certificateMaterial = collection === 'certificates' || collection === 'ca-bundles';
@@ -1576,8 +1579,11 @@ export const server = createServer(async (req, res) => {
       });
       return send(200, existing);
     }
-    const [status, payload] = crud(list, url, method, id, body, {}, ns);
-    return send(status, payload);
+    const [status, payload, headers] = crud(list, url, method, id, body, {}, ns, undefined, undefined, {
+      kind: `admin/tls/${collection}`,
+      ifMatch,
+    });
+    return send(status, payload, headers);
   }
 
   /* backup / restore / batch */

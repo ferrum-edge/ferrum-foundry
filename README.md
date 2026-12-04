@@ -70,16 +70,17 @@ floors, and tested scale.
 
 The org's shared vocabularies, JSON schemas, and fixtures live in
 [ferrum-edge/ferrum-contracts](https://github.com/ferrum-edge/ferrum-contracts).
-Foundry vendors the `plugin-catalog` and `provisioned-by` vocabularies with
-their vocabulary schemas, plus the implemented service-manifest schema, all
-its valid/invalid fixtures and the canonical invalid-expectations file, under
+Foundry vendors the `plugin-catalog`, `plugin-config-sensitivity`, and
+`provisioned-by` vocabularies with their vocabulary schemas, plus the
+implemented service-manifest schema, all its valid/invalid fixtures and the
+canonical invalid-expectations file, under
 [`contracts/ferrum-contracts/`](contracts/ferrum-contracts/), pinned to
 `contracts-edge-1.0.1` at `fe3d0661d5262fb920fe44c481b73f1bd1c5df7d` in
 [`contracts/ferrum-contracts/PIN`](contracts/ferrum-contracts/PIN). The vendored
-files, Foundry's local plugin names and provisioning markers, and the pin's tie
-to the paired Edge release are checked by
+files, Foundry's local plugin names, sensitivity rules, and provisioning
+markers, and the pin's tie to the paired Edge release are checked by
 [Plugin configuration templates](docs/plugin-defaults.md#shared-plugin-catalog-contract).
-Foundry adopts only the 37 files listed in its pin: it does not vendor the
+Foundry adopts only the 39 files listed in its pin: it does not vendor the
 deployment-snapshot or backend-egress-policy schemas or adopt the native
 deployment profile, and it imports no Alloy diagnostic report. The pin's
 release and qualification evidence are in the

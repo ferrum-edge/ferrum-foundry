@@ -89,9 +89,9 @@ The reviewed producer adds stricter rules, checked after validation:
   `http://127.0.0.1:4318 ` is accepted; the desired configuration keeps the
   value as Alloy writes it. `localhost`, `127.1`,
   `[::ffff:127.0.0.1]` and the uncompressed `[0:0:0:0:0:0:0:1]` are refused.
-  Alloy's own check parses the host as an IP address instead, so it accepts
-  `[0:0:0:0:0:0:0:1]` and refuses leading-zero octets such as `127.001.0.1`;
-  where they differ, Foundry follows Edge, the runtime that drops the exporter.
+  Alloy v0.1.0 also requires literal `[::1]` for IPv6 loopback and refuses
+  leading-zero IPv4 octets such as `127.001.0.1`; where they differ, Foundry
+  follows Edge, the runtime that drops the exporter.
 
 Unknown `schemaMajor` is rejected; the version field is `schema_version` and
 only major 1 is supported.

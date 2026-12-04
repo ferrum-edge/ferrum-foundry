@@ -10,6 +10,10 @@ import {
   PLUGIN_METADATA,
   PLUGIN_PRIORITY,
 } from "../src/lib/pluginConfigDefaults.ts";
+import {
+  KAFKA_SAFE_PRODUCER_PROPERTIES,
+  PLUGIN_SENSITIVITY,
+} from "../src/api/pluginSensitivity.ts";
 
 const PIN_LINE_ERROR_PATTERN = /^PIN line \d+: /;
 const PIN_FORMAT_ERROR_PATTERN = /^PIN /;
@@ -25,6 +29,9 @@ const contractRoot = new URL("../contracts/ferrum-contracts/", import.meta.url);
 const pinText = readFileSync(new URL("PIN", contractRoot), "utf8");
 const pluginCatalog = JSON.parse(
   readFileSync(new URL("vocabularies/plugin-catalog.json", contractRoot), "utf8"),
+);
+const pluginConfigSensitivity = JSON.parse(
+  readFileSync(new URL("vocabularies/plugin-config-sensitivity.json", contractRoot), "utf8"),
 );
 const provisionedBy = JSON.parse(
   readFileSync(new URL("vocabularies/provisioned-by.json", contractRoot), "utf8"),
@@ -89,8 +96,8 @@ function describeSetDrift(actual, expected, label) {
 
 test("vendored Ferrum Contracts files match their PIN digests", () => {
   const files = pinnedFiles();
-  assert.equal(files.size, 37,
-    "PIN must include the reviewed vocabularies, schema, fixtures and invalid expectations");
+  assert.equal(files.size, 39,
+    "PIN must include the reviewed vocabularies, schemas, fixtures and invalid expectations");
   assert.deepEqual([...files.keys()].sort(), vendoredFiles(), "PIN must cover every vendored file");
   for (const [path, expected] of files) {
     const contents = readFileSync(new URL(path, contractRoot));
@@ -213,6 +220,10 @@ test("the published manifest pin retains owner status and complete canonical int
     "09c5a5010b2ea07e52b48540a873c9983fc0947d121c58d5d69fbd06c7b13dfe");
   assert.equal(pinnedFiles().get("vocabularies/plugin-catalog.json"),
     "6bb6576f248ebd533021c5d4c2f6560224e23c1bbb36c129f8a766adf423e73c");
+  assert.equal(pinnedFiles().get("vocabularies/plugin-config-sensitivity.json"),
+    "6339f13e1292ba0934394c329f348b15ab9bbef28fe2469fd158342f85bebadd");
+  assert.equal(pinnedFiles().get("schemas/vocabulary-plugin-config-sensitivity/v1.schema.json"),
+    "b8dc744a1f460a2e84ae37021649089c88f51a4c595f6ee8fd526fe5f4aa1d81");
   assert.equal(pinnedFiles().get("vocabularies/provisioned-by.json"),
     "f11f26009f94388559960c1b2f3aa0c88430d77ddddfde6f89ccb7875bff7710");
   assert.equal(pinnedFiles().get("fixtures/invalid-expectations.json"),
@@ -223,7 +234,7 @@ test("the vocabularies bind the published Edge source without changing attributi
   const compatibility = JSON.parse(
     readFileSync(new URL("../docs/compatibility.json", import.meta.url), "utf8"),
   );
-  for (const vocabulary of [pluginCatalog, provisionedBy]) {
+  for (const vocabulary of [pluginCatalog, pluginConfigSensitivity, provisionedBy]) {
     assert.equal(vocabulary.edge_release, compatibility.edge.release.version);
     for (const source of vocabulary.provenance) {
       assert.equal(source.repo, "ferrum-edge/ferrum-edge");
@@ -312,6 +323,47 @@ test("Foundry's built-in plugin priorities equal the pinned plugin catalog", () 
     { ...PLUGIN_PRIORITY },
     expected,
     "PLUGIN_PRIORITY must list every non-reserved catalog plugin with its catalog priority",
+  );
+});
+
+test("Foundry's plugin sensitivity table and Kafka safe list match the pinned vocabulary", () => {
+  const sensitivityMap = {
+    CertificateSource: "certificate",
+    EndpointPath: "endpoint-path",
+    EndpointUrl: "endpoint",
+    KafkaProducerProperties: "kafka",
+    PrivateKeySource: "private-key",
+    RedisUrl: "redis",
+    Secret: "secret",
+  };
+  const expectedPlugins = Object.fromEntries(
+    pluginConfigSensitivity.plugins.map((entry) => [
+      entry.name,
+      entry.rules.map((rule) => {
+        const mapped = sensitivityMap[rule.sensitivity];
+        assert.ok(mapped, `unknown vocabulary sensitivity class ${rule.sensitivity} on ${entry.name}`);
+        return { path: rule.path, sensitivity: mapped };
+      }),
+    ]),
+  );
+  const actualPlugins = Object.fromEntries(
+    [...PLUGIN_SENSITIVITY.entries()].map(([name, rules]) => [
+      name,
+      rules.map((rule) => ({ path: [...rule.path], sensitivity: rule.sensitivity })),
+    ]),
+  );
+  describeSetDrift(Object.keys(actualPlugins), Object.keys(expectedPlugins), "PLUGIN_SENSITIVITY names");
+  for (const [name, expectedRules] of Object.entries(expectedPlugins)) {
+    assert.deepEqual(
+      actualPlugins[name],
+      expectedRules,
+      `PLUGIN_SENSITIVITY[${name}] differs from vocabularies/plugin-config-sensitivity.json`,
+    );
+  }
+  assert.deepEqual(
+    [...KAFKA_SAFE_PRODUCER_PROPERTIES].sort(),
+    [...pluginConfigSensitivity.kafka_safe_producer_properties].sort(),
+    "KAFKA_SAFE_PRODUCER_PROPERTIES differs from vocabularies/plugin-config-sensitivity.json",
   );
 });
 

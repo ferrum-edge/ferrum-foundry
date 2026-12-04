@@ -27,10 +27,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   verifies `PLUGIN_DEFAULT_PRIORITY`, `EDGE_NAMESPACE_SCOPED_KINDS` and route
   allowlists, and `METRICS_MODES` / `NO_PROXY_STATE_MODES` directly against the
   pinned Ferrum Edge source.
-- **Managed TLS rotation and two-session concurrent edit journey (#756).**
+- **Managed TLS rotation with atomic `If-Match` and two-session concurrent edit
+  journey (#756).** In-place managed TLS rotation (`replaceManagedRecord`) now
+  requires a strong `ETag` from its fresh verification read, sends `If-Match` on
+  `PUT /admin/tls/{collection}/{id}`, and surfaces `412` as
+  `ManagedRecordChangedError`.
 
 ### Security
 
+- Refresh the distroless Node 24 runtime base image digest in `docker/Dockerfile`
+  to pull `libssl3t64` `3.5.10-1~deb13u1` (`CVE-2026-107494`,
+  `CVE-2026-124709`).
 - Clear the BFF's trusted-proxy proof secret (`X-Ferrum-Auth-Secret`) and
   identity headers (`X-Forwarded-User`, `X-Ferrum-Role`, `X-Ferrum-Namespaces`)
   on both `location /oauth2/` and `location = /oauth2/auth` in the deployment
@@ -49,10 +56,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   starter Compose `demo-gateway` and local-run instructions use the new digest,
   and `docs/compatibility.json` records the full 1.0.0 qualification envelope.
 - Re-vendor `contracts/ferrum-contracts/` from the SSH-signed
-  `contracts-edge-1.0.1` tag (`fe3d0661d5262fb920fe44c481b73f1bd1c5df7d`, 37
-  scoped files) so vocabularies bind Edge v1.0.1 (`a2974b9f`), OpenAPI
-  SHA-256 `f8f15740…`, and released Alloy v0.1.0 (`c949978d`), and
-  `POST /api/service-manifest/preview` enforces the canonical
+  `contracts-edge-1.0.1` tag (`fe3d0661d5262fb920fe44c481b73f1bd1c5df7d`, 39
+  scoped files, adding `vocabularies/plugin-config-sensitivity.json` and its
+  schema) so vocabularies bind Edge v1.0.1 (`a2974b9f`), OpenAPI SHA-256
+  `f8f15740…`, and released Alloy v0.1.0 (`c949978d`),
+  `scripts/ferrum-contracts.test.mjs` verifies `PLUGIN_SENSITIVITY` and
+  `KAFKA_SAFE_PRODUCER_PROPERTIES` against the canonical sensitivity vocabulary,
+  and `POST /api/service-manifest/preview` enforces the canonical
   `ferrum-contracts#74` and `ferrum-contracts#82` `service-manifest` v1 schema
   rules across all 31 shared manifest fixtures (5 valid, 26 invalid).
 - Align Edge source parity (`server/proxy-path.ts` exact-path guards for
