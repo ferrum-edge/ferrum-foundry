@@ -2,11 +2,11 @@
 
 Which Ferrum Edge admin API operations Foundry uses, which its BFF forwards
 without using, and which it refuses. The table covers every operation (path and
-method) in Edge's `openapi.yaml` at the pinned release, Ferrum Edge v0.9.21
+method) in Edge's `openapi.yaml` at the pinned release, Ferrum Edge v1.0.1
 (`edge.source_commit` in [`compatibility.json`](compatibility.json)): 75 paths,
-118 operations. See [Supported pairing](compatibility.md) for the pin itself.
+121 operations. See [Supported pairing](compatibility.md) for the pin itself.
 
-<!-- admin-api-coverage source_commit=f9915358c8032214f4034a17c28cdf72d14006c3 spec_sha256=13c21d12d3028c8044ad2f467cbca6425d9bd2f3fce787d6fe7ae78316c21bee paths=75 operations=118 -->
+<!-- admin-api-coverage source_commit=a2974b9f1594de32fec3722612f899946486a8ab spec_sha256=f8f157402d2a01d3085e05e3d0be964ad66c4771616613b1c9804b6eeb8a5adf paths=75 operations=121 -->
 
 ## How to read it
 
@@ -71,8 +71,11 @@ update the marker. A new Edge route is refused to scoped sessions until
 | Method | Path | Foundry | Scoped session | Where or why |
 | --- | --- | --- | --- | --- |
 | `GET` | `/live` | Unused | Allowed | Edge liveness probe. The BFF serves its own `/api/health/live` without calling it. |
+| `HEAD` | `/live` | Unused | Allowed | Edge liveness probe (`HEAD` header-only form). The BFF serves its own `/api/health/live` without calling it. |
 | `GET` | `/health` | UI | Allowed | `src/api/metrics.ts` (Status page, capability snapshot); the BFF readiness probe and settings status also call it (`server/routes/health.ts`, `server/routes/settings.ts`). Scoped answers are reduced to summary fields. |
+| `HEAD` | `/health` | Unused | Allowed | Edge health probe (`HEAD` header-only form). The UI reads `GET /health` for its body. |
 | `GET` | `/status` | Unused | Allowed | Not read by the UI. Scoped answers are reduced to summary fields like `/health`. |
+| `HEAD` | `/status` | Unused | Allowed | Edge status probe (`HEAD` header-only form). Not read by the UI. |
 
 ### Resources
 

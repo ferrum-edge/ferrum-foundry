@@ -23,7 +23,7 @@ import { hostedQualificationFixture } from "./fixtures/hosted-qualification.mjs"
 const RELEASE_ENVIRONMENT_PATTERN = /^ {4}environment: release$/m;
 const FERRUMEDGE_FERRUM_EDGE_SHA256_PATTERN = /^ferrumedge\/ferrum-edge@sha256:[0-9a-f]{64}$/;
 const SEMVER_TAG_PATTERN = /^v\d+\.\d+\.\d+$/;
-const V0_9_21_PATTERN = /v0\.9\.21/;
+const V1_0_1_PATTERN = /v1\.0\.1/;
 const EDGE_COMMIT_5DB1D77A8_PATTERN = /5db1d77a8/;
 const EDGE_ISSUE_409_PATTERN = /#409/;
 const HOSTED_QUALIFICATION_IS_STILL_PENDING_PATTERN = /hosted qualification is still pending/;
@@ -141,21 +141,21 @@ describe("the supported pairing record", () => {
     }
   });
 
-  it("pins the verified v0.9.21 distribution for hosted qualification", () => {
+  it("pins the verified v1.0.1 distribution for hosted qualification", () => {
     const image =
-      "ferrumedge/ferrum-edge@sha256:e6b0e4801609ea928b561494c6c5ed518ba97908d6e2dfcb6dd59998eb4f93be";
-    const sourceCommit = "f9915358c8032214f4034a17c28cdf72d14006c3";
+      "ferrumedge/ferrum-edge@sha256:c86003cf66cf4906e9c9753f6570525c9b5a477b32eeebdf313a1821e9bce631";
+    const sourceCommit = "a2974b9f1594de32fec3722612f899946486a8ab";
     const manifests = {
-      "linux/amd64": "sha256:dff4c3afbb8a4c43939f6dc0628b74f0852de2c5c5fb69dfcb4e0073126e2abf",
-      "linux/arm64": "sha256:f7811d35889f7357c59a04b606451c689857a134937638ddd55e92538a123658",
+      "linux/amd64": "sha256:cb3a77389103ceb12a9ace9ad5e55e55e6061031f977dcccd14fb5090d077977",
+      "linux/arm64": "sha256:55b1bfcbc57159a179ce0edaa2af1ce7e961384e76f962ac5f678c0b18085ebb",
     };
     assert.equal(record.edge.image, image);
     assert.equal(record.edge.source_commit, sourceCommit);
     assert.deepEqual(record.edge.platform_manifests, manifests);
-    assert.match(record.edge.build, V0_9_21_PATTERN);
+    assert.match(record.edge.build, V1_0_1_PATTERN);
 
     const release = record.edge.release;
-    assert.equal(release.version, "v0.9.21");
+    assert.equal(release.version, "v1.0.1");
     assert.equal(release.image, image);
     assert.equal(release.source_commit, sourceCommit);
     assert.deepEqual(release.platform_manifests, manifests);
@@ -167,27 +167,27 @@ describe("the supported pairing record", () => {
     const release = record.edge.release;
     assert.deepEqual(release.binary_sha256, {
       "ferrum-cni-linux-aarch64":
-        "sha256:3c52ccdb8839e72c3952174272762840d18c0aedc209daeca8e3f29e03138527",
+        "sha256:1d9b10eda348a4a1a512de078d4e127df4d93ef569378e9416003160239b5cff",
       "ferrum-cni-linux-x86_64":
-        "sha256:0a5b938dafffa3fa01c792c93a62a5cca3f3aa609338fea9372118e7f3af2c6b",
+        "sha256:37bf0d9a220dd7f00b7c7fbec54cdbf026f44796a2de06582eaeda48e2d36333",
       "ferrum-edge-linux-aarch64":
-        "sha256:30cd924bf51e45e94fed952cbcdcc57bab5e89884e1cc4caca34274488bdab1e",
+        "sha256:cb30b6188962f6f6936fe9bd49be3105110a1d71189119b1ae09b8a5c2a29a28",
       "ferrum-edge-linux-x86_64":
-        "sha256:06fc247a35c49c5be160e947fd8284be4c5f594d331fce71cba1b87b87acce00",
+        "sha256:42864952129a03bb56ad6310cac76f7bc4e7e9ededf16dae439c8ea86c318cd6",
       "ferrum-edge-macos-aarch64":
-        "sha256:0aa4b6a5693a13ccf922d3c2ba54973770dc3db0557ced9cc966261fff81e19c",
+        "sha256:114e31eacf53ec100efd7fa09f43cf7ef1356b02bd027b9b33fcd0b7d34c8653",
       "ferrum-edge-macos-x86_64":
-        "sha256:82828eea71d1b288ea3bc565afe012ad3a899f3f82c3770548f8988e827b2b63",
+        "sha256:cfc7ec29fd92dec88ebf4237bcad9d6cc56019217bdb85f8a3858e393e68354d",
       "ferrum-edge-windows-x86_64.exe":
-        "sha256:af86e7c0bb971284bb986d840ac0beea04716886c978c71aab61d6a9ff1f967e",
+        "sha256:5031eb920d0d0719ae559cf43acd9667b38caa3374fb39baa92aac0b8452e76b",
     });
     assert.deepEqual(release.openapi, {
-      info_version: "0.2.0",
-      sha256: "13c21d12d3028c8044ad2f467cbca6425d9bd2f3fce787d6fe7ae78316c21bee",
+      info_version: "1.0.1",
+      sha256: "f8f157402d2a01d3085e05e3d0be964ad66c4771616613b1c9804b6eeb8a5adf",
     });
     assert.equal(
       release.github_release,
-      "https://github.com/ferrum-edge/ferrum-edge/releases/tag/v0.9.21",
+      "https://github.com/ferrum-edge/ferrum-edge/releases/tag/v1.0.1",
     );
     assert.equal(release.distribution.ci_evidence, record.edge.source_evidence);
     assert.equal(release.distribution.status, "VERIFIED_DISTRIBUTION");
@@ -220,10 +220,12 @@ describe("the supported pairing record", () => {
   });
 
   it("records the Foundry candidate against the verified Edge distribution", () => {
-    assert.equal(record.foundry.version, "0.5.7");
+    assert.equal(record.foundry.version, "1.0.0");
     assert.equal(record.foundry.previous_release, "v0.5.6");
     assert.equal(record.status, "candidate");
-    assert.equal(record.qualification.status, "pending");
+    // The qualification pull request records its hosted qualification on the
+    // candidate before tagging; only that object changes (release-ready).
+    assert.ok(["pending", "qualified"].includes(record.qualification.status));
     const pkg = JSON.parse(repoFile("package.json"));
     const lock = JSON.parse(repoFile("package-lock.json"));
     // The release workflow requires the tag, package.json, and the record to agree.
@@ -269,6 +271,8 @@ describe("the supported pairing record", () => {
     );
     assert.deepEqual(record.tested.browsers, [
       `Chromium bundled with @playwright/test ${locked} (Desktop Chrome profile)`,
+      `Firefox bundled with @playwright/test ${locked} (Desktop Firefox profile)`,
+      `WebKit bundled with @playwright/test ${locked} (Desktop Safari profile)`,
     ]);
     // The Qualification target cell of the Tested support table's Browser row.
     const doc = repoFile("docs/compatibility.md");
@@ -304,6 +308,59 @@ describe("the supported pairing record", () => {
           "Pinned Gateway Contract (capability parity, read-only half)",
         ],
       },
+      {
+        mode: "database",
+        database: "postgresql",
+        admin_writes: "enabled",
+        evidence: [
+          "Gateway Modes (postgres)",
+        ],
+      },
+      {
+        mode: "database",
+        database: "mysql",
+        admin_writes: "enabled",
+        evidence: [
+          "Gateway Modes (mysql)",
+        ],
+      },
+      {
+        mode: "database",
+        database: "mongodb",
+        admin_writes: "enabled",
+        evidence: [
+          "Gateway Modes (mongodb)",
+        ],
+      },
+      {
+        mode: "cp",
+        database: "sqlite",
+        admin_writes: "enabled",
+        evidence: [
+          "Gateway Modes (cp-dp)",
+        ],
+      },
+      {
+        mode: "file",
+        admin_writes: "read-only",
+        evidence: [
+          "Gateway Modes (file)",
+        ],
+      },
+      {
+        mode: "dp",
+        admin_writes: "read-only",
+        evidence: [
+          "Gateway Modes (cp-dp)",
+        ],
+      },
+      {
+        mode: "mesh",
+        admin_writes: "read-only",
+        evidence: [
+          "Gateway Modes (mesh)",
+        ],
+      },
     ]);
     assert.deepEqual(record.tested.roles, ["viewer", "operator", "admin"]);
     assert.equal(record.tested.auth_mode, "trusted-proxy");
@@ -314,14 +371,14 @@ describe("the supported pairing record", () => {
     assert.deepEqual(record.tested.container_platforms, ["linux/amd64", "linux/arm64"]);
     assert.deepEqual(record.tested.bff_node, ["22", "24"]);
     assert.deepEqual(record.tested.scale, {
-      real_gateway: "demo seed and contract fixtures: tens of resources per namespace, two namespaces",
+      real_gateway:
+        "1,000 proxies and 1,000 upstreams in one namespace through the BFF (server/routes/scale.gateway.test.ts), plus demo seed and contract fixtures (tens of resources per namespace, two namespaces)",
       synthetic_request_budget:
         "500 and 50,000 records per collection (request counts and bytes only, src/api/dataLoadingBudget.test.ts)",
     });
     assert.deepEqual(record.best_effort, [
-      "database mode on PostgreSQL or MySQL",
-      "cp (control plane) mode",
-      "other Chromium-based browsers, Firefox, and Safari",
+      "other Chromium-based browsers, and Firefox and Safari releases other than the engines Playwright bundles",
+      "a mesh data plane that receives its slice from a control plane (native, xDS, or Kubernetes protocol) rather than a local mesh document",
       "Kubernetes and other deployments that reproduce the documented trusted-proxy contract",
       "static-token authentication (development only)",
     ]);

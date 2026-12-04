@@ -49,17 +49,19 @@ works the same way against a live Ferrum Edge gateway.
 
 ## Supported Ferrum Edge version
 
-The current candidate pairing is **Foundry v0.5.7 / Ferrum Edge v0.9.21**
-(#728), pinned by digest in `docs/compatibility.json`; hosted qualification and
+The current candidate pairing is **Foundry v1.0.0 / Ferrum Edge v1.0.1**,
+pinned by digest in `docs/compatibility.json`; hosted qualification and
 Foundry publication are pending. Pre-1.0 published pairings (most recently
 [v0.5.6](https://github.com/ferrum-edge/ferrum-foundry/blob/211192e61476a21204e5ee93e089d4af1ce454ec/docs/release-notes/v0.5.6.compatibility.json))
 are archived at commit
 [`211192e6`](https://github.com/ferrum-edge/ferrum-foundry/tree/211192e61476a21204e5ee93e089d4af1ce454ec/docs/release-notes);
 see the [pairing record](docs/compatibility.md#history).
 
-The qualification envelope stays `database` mode on SQLite (writable and
-`FERRUM_ADMIN_READ_ONLY`), the trusted-proxy starter, Chromium, and
-`linux/amd64` and `linux/arm64`. Other Ferrum Edge releases, gateway modes, and
+The 1.0.0 qualification envelope covers `database` mode on SQLite (writable and
+`FERRUM_ADMIN_READ_ONLY`), PostgreSQL, MySQL, and MongoDB, plus `file`, `cp` +
+`dp`, and `mesh` gateway modes, the trusted-proxy starter and Starter
+Production Profile, Chromium, Firefox, and WebKit, and `linux/amd64` and
+`linux/arm64`. Other Ferrum Edge releases, gateway modes (`node_agent`), and
 browsers remain best-effort or not qualified.
 [Supported pairing](docs/compatibility.md) records the requirements, Node
 floors, and tested scale.
@@ -72,7 +74,7 @@ Foundry vendors the `plugin-catalog` and `provisioned-by` vocabularies with
 their vocabulary schemas, plus the implemented service-manifest schema, all
 its valid/invalid fixtures and the canonical invalid-expectations file, under
 [`contracts/ferrum-contracts/`](contracts/ferrum-contracts/), pinned to
-`contracts-edge-0.9.21` at `92d8da5be93ea1ece9f47729b1f7aa10ae8a7c3f` in
+`contracts-edge-1.0.1` at `fe3d0661d5262fb920fe44c481b73f1bd1c5df7d` in
 [`contracts/ferrum-contracts/PIN`](contracts/ferrum-contracts/PIN). The vendored
 files, Foundry's local plugin names and provisioning markers, and the pin's tie
 to the paired Edge release are checked by

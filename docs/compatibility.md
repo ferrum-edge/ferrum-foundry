@@ -5,10 +5,10 @@ with that image says nothing about any other Edge build, older or newer.
 [`compatibility.json`](compatibility.json) is the machine-readable current
 pairing record, and CI reads the gateway image from it.
 
-**Record version 2, status: candidate; qualification: pending.** The unreleased
-Foundry v0.5.7 candidate pins published Edge v0.9.21, the latest Edge release
-(#728), and vendors canonical `contracts-edge-0.9.21` (#723). Pre-1.0 pairings
-and their final publication records are archived at commit
+**Record version 2, status: candidate; qualification: pending.** The Foundry
+v1.0.0 candidate pins published Ferrum Edge v1.0.1 and vendors canonical
+`contracts-edge-1.0.1`. Pre-1.0 pairings and their final publication records are
+archived at commit
 [`211192e6`](https://github.com/ferrum-edge/ferrum-foundry/tree/211192e61476a21204e5ee93e089d4af1ce454ec/docs/release-notes);
 see [History](#history).
 
@@ -16,33 +16,34 @@ see [History](#history).
 
 | | Foundry | Ferrum Edge |
 | --- | --- | --- |
-| Version | v0.5.7 (candidate); previous release v0.5.6 | [Ferrum Edge v0.9.21](https://github.com/ferrum-edge/ferrum-edge/releases/tag/v0.9.21) |
-| Source commit | *release step* | `f9915358c8032214f4034a17c28cdf72d14006c3`, immutable `v0.9.21` tag target |
-| Image | *release step* | `ferrumedge/ferrum-edge@sha256:e6b0e4801609ea928b561494c6c5ed518ba97908d6e2dfcb6dd59998eb4f93be` |
-| Platforms | `linux/amd64`, `linux/arm64` (*release step*) | `linux/amd64` `sha256:dff4c3afbb8a4c43939f6dc0628b74f0852de2c5c5fb69dfcb4e0073126e2abf`; `linux/arm64` `sha256:f7811d35889f7357c59a04b606451c689857a134937638ddd55e92538a123658` |
-| Qualification | Pending | [Edge release run 44972356983](https://github.com/ferrum-edge/ferrum-edge/actions/runs/44972356983) (attempt 2); distribution evidence only |
-| Publication | *release step* | GitHub release 454250773, published 2026-11-22 06:29:03 UTC |
+| Version | v1.0.0 (candidate); previous release v0.5.6 | [Ferrum Edge v1.0.1](https://github.com/ferrum-edge/ferrum-edge/releases/tag/v1.0.1) |
+| Source commit | *release step* | `a2974b9f1594de32fec3722612f899946486a8ab`, immutable `v1.0.1` tag target |
+| Image | *release step* | `ferrumedge/ferrum-edge@sha256:c86003cf66cf4906e9c9753f6570525c9b5a477b32eeebdf313a1821e9bce631` |
+| Platforms | `linux/amd64`, `linux/arm64` (*release step*) | `linux/amd64` `sha256:cb3a77389103ceb12a9ace9ad5e55e55e6061031f977dcccd14fb5090d077977`; `linux/arm64` `sha256:55b1bfcbc57159a179ce0edaa2af1ce7e961384e76f962ac5f678c0b18085ebb` |
+| Qualification | Pending | [Edge release run 47410697525](https://github.com/ferrum-edge/ferrum-edge/actions/runs/47410697525) (attempt 2); distribution evidence only |
+| Publication | *release step* | GitHub release 469798939, published 2026-12-04 22:42:08 UTC |
 
-Edge v0.9.21 ships non-admin TLS-material and trigger-operand redaction, exact
-`[REDACTED]` placeholder reservation on plugin writes, consumer credential
-`If-Match` preconditions, external-identity trigger predicates, and further
-config-admission cleanups. The changes Foundry reacts to are in
-[Admin API changes in v0.9.21](#admin-api-changes-in-v0921).
+Ferrum Edge v1.0.1 is the paired GA Edge release. It adds `HEAD` probes on
+`/live`, `/health`, and `/status`, narrows `namespace_scoped_resource_kind`
+guards for `/config/export` and `/gateway-trust/status` to exact paths, adds
+Admin API list search/filtering and collection revisions, and retains non-admin
+TLS-material and trigger-operand redaction, exact `[REDACTED]` reservation,
+consumer credential `If-Match` preconditions, external-identity trigger
+predicates, and cleartext egress enforcement. The changes Foundry reacts to are
+in [Admin API changes in v1.0.1](#admin-api-changes-in-v101).
 
 ## The CI pin
 
-Every gateway-backed gate reads `edge.image`, the published v0.9.21 default
-multi-architecture index above. Edge release `454250773` was published at
-2026-11-22 06:29:03 UTC from tag commit
-`f9915358c8032214f4034a17c28cdf72d14006c3`. Release run `44972356983` (attempt
-2) completed 19 of 20 jobs successfully, including all platform builds, default
-and eBPF manifests, signing, attestation, GitHub release creation, and both
-release gates (Linux GNU ABI and image attestation); its `Anonymous image pull
-smoke` job failed on `SQLite volume smoke` (expecting UID/GID `65532:65532`,
-observing `65532`). Both Docker Hub tags `0.9.21` and `v0.9.21` (and GHCR
-`v0.9.21`) resolve to the recorded index digest and two platform manifests.
-`edge.release.binary_sha256` records the seven published binary hashes; each
-equals its GitHub API asset digest and the release notes checksum table.
+Every gateway-backed gate reads `edge.image`, the published v1.0.1 default
+multi-architecture index above. Edge release `469798939` was published at
+2026-12-04 22:42:08 UTC from tag commit
+`a2974b9f1594de32fec3722612f899946486a8ab`. Release run `47410697525` (attempt
+2) completed all 20 of 20 jobs successfully, including all platform builds,
+default and eBPF manifests, signing, attestation, GitHub release creation,
+anonymous image pull smoke, and release gates. Both Docker Hub tags `1.0.1` and
+`v1.0.1` (and GHCR `v1.0.1`) resolve to the recorded index digest and two
+platform manifests. `edge.release.binary_sha256` records the seven published
+binary hashes; each equals its GitHub API asset digest.
 
 The image layers were not downloaded for this move, so
 `distribution.default_image_binaries_match_release_assets` is `null`: no byte
@@ -55,56 +56,52 @@ ran locally for this preparation.
 Anonymous GHCR access is not claimed. Published Edge configs have no revision
 label. Source identity rests on the immutable release tag and the release
 run's attestation gate; no local cryptographic verification is claimed. The
-`0.9.21-ebpf` and `0.9.21-ebpf-tools` variants are published but outside the
-v0.5.7 qualification target.
+`v1.0.1-ebpf` and `1.0.1-ebpf-tools` variants are published but outside the
+v1.0.0 qualification target.
 
 The raw canonical OpenAPI at the immutable Edge source has SHA-256
-`13c21d12d3028c8044ad2f467cbca6425d9bd2f3fce787d6fe7ae78316c21bee`.
-Its `info.version: 0.2.0` is schema metadata, not either product's version.
+`f8f157402d2a01d3085e05e3d0be964ad66c4771616613b1c9804b6eeb8a5adf`, with
+`info.version: 1.0.1`.
 
 ## Qualification evidence
 
-1. **Canonical contracts re-vendored (`contracts-edge-0.9.21`, #723).**
+1. **Canonical contracts re-vendored (`contracts-edge-1.0.1`).**
    Signed tag
-   [contracts-edge-0.9.21](https://github.com/ferrum-edge/ferrum-contracts/tree/92d8da5be93ea1ece9f47729b1f7aa10ae8a7c3f)
-   (`92d8da5be93ea1ece9f47729b1f7aa10ae8a7c3f`, 37 scoped files) is vendored
-   byte-exact in `contracts/ferrum-contracts/PIN`. Edge v0.9.21 retains all
+   [contracts-edge-1.0.1](https://github.com/ferrum-edge/ferrum-contracts/tree/fe3d0661d5262fb920fe44c481b73f1bd1c5df7d)
+   (`fe3d0661d5262fb920fe44c481b73f1bd1c5df7d`, 37 scoped files) is vendored
+   byte-exact in `contracts/ferrum-contracts/PIN`. Edge v1.0.1 retains all
    82 plugins, priorities (`PLUGIN_PRIORITY`), stream protocols
    (`src/lib/pluginProtocols.ts`), and `provisioned-by` attribution while
-   binding vocabulary provenance to Edge v0.9.21 (`f9915358`) and shipping
-   the `ferrum-contracts#74`/`#82` `service-manifest` v1 schema rules and all
-   31 shared manifest fixtures (5 valid, 26 invalid).
-   `scripts/ferrum-contracts.test.mjs` maps `contracts-edge-0.9.21` to
-   `["v0.9.21"]` and binds the vocabularies directly to `docs/compatibility.json`.
-2. **Guided schema static review complete.** At
-   `f9915358c8032214f4034a17c28cdf72d14006c3`, `KeyAuthConfig`, `CorsConfig`,
-   and `PrometheusMetricsConfig` are byte-identical to `e4a606a0`.
-   `RateLimitingConfig` removes the redundant `default:` keyword on
-   `redis_key_prefix` while keeping the same prose default;
-   `RateLimitingRuleConfig` updates the unmodelled `consumers` description to
-   state mapped Consumer username matching only (GHSA-rxwj-x6c6-f4j5). Neither
-   changes any guided descriptor. `PLUGIN_SCHEMA_SPEC.ref` and the two digests
-   move to `f9915358`. `SubsetTrafficPolicy` is byte-identical to `e4a606a0`,
-   and `SUBSET_TRAFFIC_POLICY_SOURCE` moves to `f9915358`.
+   binding vocabulary provenance and OpenAPI SHA-256 to Edge v1.0.1
+   (`a2974b9f`) and updating `service-manifest` v1 provenance to released
+   Alloy v0.1.0 (`c949978d`).
+   `scripts/ferrum-contracts.test.mjs` maps `contracts-edge-1.0.1` to
+   `["v1.0.1"]` and binds the vocabularies directly to `docs/compatibility.json`.
+2. **Guided schema and subset traffic-policy static review complete.** At
+   `a2974b9f1594de32fec3722612f899946486a8ab`, all five guided schema components
+   (`KeyAuthConfig`, `RateLimitingConfig`, `RateLimitingRuleConfig`,
+   `CorsConfig`, and `PrometheusMetricsConfig`) and `SubsetTrafficPolicy`'s
+   nine server-owned fields are byte-identical to `f9915358` (v0.9.21).
+   `PLUGIN_SCHEMA_SPEC.ref` (`info.version: 1.0.1`) and
+   `SUBSET_TRAFFIC_POLICY_SOURCE` move to `a2974b9f`.
    [Plugin schemas](plugin-schemas.md#review-history) records the review.
-3. **Sensitivity source re-read (#728).** `plugin_config_projection.rs` changed
-   (Git blob `d50b0d53b7a4ace7454a25a7e8034b4a8ea5c1a8` to
-   `5f96f581ead10e8c777fc088fda10ffe89c96b6d`). Sixteen plugins gain rules:
-   `request_termination`, `transaction_debugger`, `ai_semantic_firewall`,
-   `waf`, `openapi_validator`, `ai_tool_governor`, `mcp_gateway`, `opa`,
-   `mesh_route_dispatch`, `request_mirror`, `mtls_auth`, `soap_ws_security`,
-   `udp_logging`, `mesh_authz`, plus `redis_url` on `jwks_auth`, `hmac_auth`,
-   and `soap_ws_security`. Foundry's table follows rule for rule and
-   `PLUGIN_SENSITIVITY_SOURCE` names `f9915358`. Trigger predicate lists
-   (`TRIGGER_CLIENT_FIELD_PREDICATES`, `TRIGGER_VISIBLE_PREDICATES`, including
-   `external_identity` and `external_identity_authority`) and
-   `PluginTriggerMatch` match v0.9.21.
-4. **Hosted pairing qualification pending.** Every gate must run and pass on
-   the candidate source before v0.5.7 is tagged: Qualification Source, Quality
-   Gate on Node 22 and 24, Pinned Gateway Contract (including writable and
-   read-only capability parity), Deployment Starter, Starter Production
-   Profile, Critical Journeys, and both Container Gates. Prior v0.5.6 evidence
-   cannot qualify this pin.
+3. **Sensitivity and Edge source parity re-read.** `PLUGIN_SENSITIVITY`
+   (82 plugins), `PLUGIN_DEFAULT_PRIORITY`, and `METRICS_MODES` /
+   `NO_PROXY_STATE_MODES` are unchanged from v0.9.21 and move their provenance
+   commits to `a2974b9f`. `server/proxy-path.ts` updates
+   `EDGE_NAMESPACE_SCOPED_KINDS` to match Edge v1.0.1's exact-path guards for
+   `/config/export` and `/gateway-trust/status` (allowlist digest
+   `54c76ecf58faa1bf0206d6c1e411e9b28094701e7afffceb5e34d952bb2c9a2b`), and
+   `docs/admin-api-coverage.md` classifies all 121 operations across 75 paths
+   (adding `HEAD /live`, `HEAD /health`, and `HEAD /status`).
+4. **Hosted pairing qualification pending.** Every job in `QUALIFICATION_JOBS`
+   must run and pass on the candidate source before v1.0.0 is tagged:
+   Qualification Source, Quality Gate (Node 22 and Node 24), Pinned Gateway
+   Contract (including writable and read-only capability parity), Deployment
+   Starter, Starter Production Profile, Critical Journeys (Chromium, Firefox,
+   and WebKit), Gateway Modes (`file`, `cp-dp`, `mesh`, `postgres`, `mysql`,
+   and `mongodb`), and both Container Gates (`linux/amd64` and `linux/arm64`).
+   Prior v0.5.6 evidence cannot qualify this pin.
 5. **Foundry publication pending.** *release step* after qualification passes.
 
 The database profiles, Node floors and `viewer` / `operator` / `admin` tiers are
@@ -171,36 +168,25 @@ the expected set, closing the race between Foundry's membership listing and the
 write; see
 [plugin membership](plugin-membership.md#scope-changes-and-proxy-scoped-plugins).
 
-### Admin API changes in v0.9.21
+### Admin API changes in v1.0.1
 
-Edge v0.9.21 (published 2026-11-22 UTC) follows v0.9.20 directly. The changes
-on surfaces Foundry writes or reads are:
+Edge v1.0.1 (published 2026-12-04 UTC) is the paired GA Edge release. On top of
+the v0.9.21 baseline (non-admin TLS-material, destination-path, and
+trigger-operand redaction, exact `[REDACTED]` reservation, consumer credential
+`If-Match` preconditions, external-identity trigger predicates, cleartext egress
+enforcement, and database mTLS DNS admission fence reporting), the changes on
+surfaces Foundry tracks are:
 
-- **Non-admin TLS-material, destination-path, and trigger-operand redaction**
-  (ferrum-edge#7054, #7060). Non-admin reads withhold stored backend TLS
-  private keys, inline TLS private-key material and certificate-plus-key
-  bundles, non-trivial destination paths (`request_mirror` `mirror_path`,
-  `mesh_route_dispatch` `rules.*.rewrite.uri`), and plugin trigger `header`,
-  `query`, and `cookie` comparison operands, and non-admin plugin-config writes
-  reserve the exact `[REDACTED]` literal in any string. Foundry's
-  `PLUGIN_SENSITIVITY` table syncs all 16 updated plugins (`#728`), and
-  `scripts/gateway-contract-smoke.mjs` asserts that the pinned gateway refuses
-  the reserved `[REDACTED]` literal in `otel_tracing`'s `service_name`.
-- **Consumer credential `If-Match` preconditions** (ferrum-edge#7393). Indexed
-  credential deletes now evaluate `If-Match` against the consumer `ETag`,
-  returning `412` on staleness instead of `400`.
-- **External-identity trigger predicates** (ferrum-edge#7417).
-  `PluginTriggerMatch` gains `external_identity` and
-  `external_identity_authority`, already modelled in `src/api/types.ts` and
-  `TRIGGER_VISIBLE_PREDICATES` (#737).
-- **Removed unused/deprecated fields.** `pool_max_requests_per_connection` on
-  proxies (#7218) and `discovery.hide_denied_items` on `mcp_gateway` (#7136)
-  are rejected as unknown keys; Foundry already omits/strips both (#712).
-- **`request_mirror` cleartext egress** (GHSA-gcwp-xp94-4pcv, #6659). Cleartext
-  `http` targets off loopback require `allow_plaintext: true`; Foundry's
-  template already points at `127.0.0.1`.
-- **Database mTLS DNS admission fence.** Detailed `/health` may report
-  `database.mtls_dns_admission_fence`, surfaced on the Status page (#734).
+- **Health `HEAD` probes.** `openapi.yaml` adds `HEAD /live`, `HEAD /health`,
+  and `HEAD /status` (121 operations across 75 paths), classified in
+  [Admin API coverage](admin-api-coverage.md).
+- **Exact-path namespace route guards.** `namespace_scoped_resource_kind`
+  narrows `config` to exact `["config", "export"]` and `gateway-trust` to exact
+  `["gateway-trust", "status"]`; `server/proxy-path.ts` matches both guards.
+- **List search, bulk ID resolution, effective-proxy filtering, and collection
+  revisions.** Edge v1.0.1 adds `q=`, `ids=`, `applies_to_proxy=`, and
+  `pagination.revision` / `if_revision` on list endpoints (see
+  [Post-1.0.0 Admin API adoption](#post-100-admin-api-adoption)).
 
 ## Evaluated and rejected
 
@@ -253,7 +239,7 @@ locks, which the Critical Journeys install (v0.5.5 ran 1.63.0), and
 The database backend, control plane, read-only gateway mode and other browser
 engine rows are new for 1.0.0 and gate it (`QUALIFICATION_JOBS` in
 `scripts/hosted-qualification.mjs`); no earlier release was qualified on them.
-The machine-readable `tested` record gains them in the 1.0.0 release PR.
+The machine-readable `tested` record in `docs/compatibility.json` records them.
 "Every page read through the BFF" is `server/routes/page-reads.gateway.test.ts`.
 Each list, proxy-detail filtered read (`/plugins/config?proxy_id=…`, verifying
 the seeded proxy-bound plugin in database mode and an empty page for an absent
@@ -537,87 +523,23 @@ If the candidate fails, restore the previous `edge.image`, record the candidate
 in `edge.rejected_images` with its finding and CI run, and add it to
 [Evaluated and rejected](#evaluated-and-rejected).
 
-## The 1.0.0 release pull request
+## Post-1.0.0 Admin API adoption
 
-Work that waits only on an upstream release, recorded here so the pull
-requests that pin Edge 1.0.0, re-pin ferrum-contracts and prepare Foundry
-1.0.0 carry it out instead of rediscovering it. Each item is code, not a
-known limitation; none may be dropped from those pull requests.
+Optional Edge v1.0.1 Admin API enhancements and contracts follow-ups tracked for
+1.x minor releases (Foundry v1.0.0 already passes full qualification against
+Edge v1.0.1 with its existing bounded collection traversal and Edge-source drift
+checks):
 
-**The Edge 1.0.0 pin.** Edge is adding four Admin API capabilities. Foundry
-adopts each one in the pin pull request, at these call sites:
-
-- **`q=` list search.** Searching a list page today loads the whole
-  collection and filters it in the browser (`filterAndPage` in
-  `src/lib/collectionSearch.ts`) on `src/routes/proxies/index.tsx`,
-  `src/routes/upstreams/index.tsx`, `src/routes/consumers/index.tsx`,
-  `src/routes/plugins/index.tsx` and `src/routes/api-specs/index.tsx`, each
-  switching from its one-page hook to the whole-collection one (`useProxies` /
-  `useAllProxies` in `src/hooks/useProxies.ts`, and the same pairs in
-  `useUpstreams.ts`, `useConsumers.ts`, `usePlugins.ts` and `useApiSpecs.ts`).
-  For the future Edge 1.0 re-pin (Edge PR #7546 `b020a5f`, proposed and not
-  yet released), `q=` applies only to proxies, consumers, upstreams and plugin
-  configs (`list` in `src/api/proxies.ts`, `consumers.ts` and `upstreams.ts`,
-  `listConfigs` in `plugins.ts`), keeping paging server-side. Keep API specs
-  (`src/api/apiSpecs.ts`, `src/routes/api-specs/index.tsx`) on the existing
-  title / spec ID / proxy ID / tag matcher and separate `items`/`next_offset`
-  traversal until a parity filter ships (`title_contains` alone does not
-  preserve it). Preserve proxy `backend_host` and plugin `proxy_id` lookups
-  where server `q=` support differs, or require a deliberate, documented and
-  tested intentional change before switching to server `q=`. Account for and
-  test whitespace and ASCII-vs-Unicode differences against client filtering.
-- **`applies_to_proxy=`.** Effective policy needs every global, proxy-scoped
-  and proxy-group configuration that can reach one proxy, so it reads the whole
-  plugin collection (`useAllPluginConfigs` → `plugins.listAllConfigs` in
-  `src/hooks/usePlugins.ts` and `src/api/plugins.ts`) for
-  `analyzeProxyPolicy` on `src/routes/proxies/$proxyId.tsx` and for each proxy
-  on `src/routes/consumers/$consumerId.tsx`. Read the proxy's configurations
-  with `applies_to_proxy=` instead (extend `plugins.listConfigsForProxy` and
-  `useProxyPluginConfigs`, which today send `proxy_id=`), keep refusing a
-  response the filter did not narrow, and keep `buildPluginAttachmentIndex`'s
-  scope merge as the check on what Edge returns. The proxy list's per-row
-  policy summary (`src/routes/proxies/index.tsx`, `useBoundedPluginConfigs`)
-  stays on the bounded collection read.
-- **A collection revision in `pagination`.** `collectBoundedPages` in
-  `src/api/pagination.ts` assembles a complete collection from pages read at
-  different moments. In the proposed Edge PR #7546 (`b020a5f`, not yet
-  released), collection revision support applies only to proxies, consumers,
-  upstreams and plugin configs (`collectAllPages` and their `listAll` callers
-  inherit it; API specs keep their separate `items`/`next_offset` traversal).
-  Scope stable non-empty revision checks and `if_revision` to those supported
-  endpoints: send the first page's revision on subsequent pages and verify each
-  page matches it to detect revision changes, doing a bounded restart or
-  showing unknown on revision conflict. Standalone MongoDB writes the resource
-  and change record separately, so a page can briefly reflect a write before
-  its revision changes (replica sets support the strict revision guarantee).
-- **`ids=`.** Rows on screen resolve their references one request per id:
-  `useUpstreamReferences` → `upstreams.getReference`
-  (`src/hooks/useUpstreams.ts`, `src/api/upstreams.ts`) and
-  `useProxyReferences` → `proxies.getReference` (`src/hooks/useProxies.ts`,
-  `src/api/proxies.ts`). Resolve them with one `ids=` read per page of rows.
-
-In the same pull request: classify the operations the new `openapi.yaml`
-adds in [Admin API coverage](admin-api-coverage.md) and move its marker
-(Edge `main` already serves `HEAD` on `/live`, `/health` and `/status`);
-bring the [Edge source parity](#edge-source-parity) tables in line (Edge
-`main` narrows `config` to exactly `/config/export` and `gateway-trust` to
-exactly `/gateway-trust/status` in `namespace_scoped_resource_kind`); and
-replace the managed TLS re-read guard in `replaceManagedRecord`
-(`src/api/tls.ts`) with the atomic precondition Edge provides for managed
-records.
-
-**The ferrum-contracts re-pin.** Add a parity test of both exports of
-`src/api/pluginSensitivity.ts` against the contracts
-`plugin-config-sensitivity` vocabulary (ferrum-contracts#96): `PLUGIN_SENSITIVITY`
-against its per-plugin rule table, and `KAFKA_SAFE_PRODUCER_PROPERTIES` (which
-decides the producer property values left readable) against its Kafka safe
-property list. Keep the existing Edge-source drift check beside it.
-
-**The Foundry 1.0.0 release.** The release pull request records the
-envelope the Gateway Modes and Critical Journeys engine jobs qualify (the
-`tested` record and the qualification note in `compatibility.json`, which
-names every job in `QUALIFICATION_JOBS`), then follows the four-step
-sequence: the release pull request (record `candidate`, qualification
-pending), a qualification-only pull request recording `main`'s push run, the
-owner's `v1.0.0` tag, and the record pull request (status `released`, the
-immutable `v1.0.0.compatibility.json`, the starter digest).
+- **Server-side list search (`q=`), bulk ID resolution (`ids=`),
+  `applies_to_proxy=`, and `pagination.revision` / `if_revision`.** Adopt
+  Edge v1.0.1's server-side list parameters across `src/api/proxies.ts`,
+  `src/api/upstreams.ts`, `src/api/consumers.ts`, `src/api/plugins.ts`, and
+  `src/api/pagination.ts` (preserving API specs' client-side search until Edge
+  ships parity filtering).
+- **Managed TLS atomic precondition.** Replace the managed TLS re-read guard in
+  `replaceManagedRecord` (`src/api/tls.ts`) once Edge exposes an atomic
+  precondition for managed records.
+- **Contracts `plugin-config-sensitivity` vocabulary parity test.** Add a test
+  comparing `PLUGIN_SENSITIVITY` and `KAFKA_SAFE_PRODUCER_PROPERTIES` against
+  `ferrum-contracts`' `plugin-config-sensitivity` vocabulary alongside the
+  existing Edge-source drift check.

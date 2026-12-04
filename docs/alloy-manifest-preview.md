@@ -18,8 +18,8 @@ switches clear the draft and result and abort an outstanding preview.
 ## Contract and provenance
 
 The canonical pin is `contracts/ferrum-contracts/PIN`: immutable tag
-[`contracts-edge-0.9.21`](https://github.com/ferrum-edge/ferrum-contracts/tree/92d8da5be93ea1ece9f47729b1f7aa10ae8a7c3f)
-at `92d8da5be93ea1ece9f47729b1f7aa10ae8a7c3f`. The adopted files are the existing
+[`contracts-edge-1.0.1`](https://github.com/ferrum-edge/ferrum-contracts/tree/fe3d0661d5262fb920fe44c481b73f1bd1c5df7d)
+at `fe3d0661d5262fb920fe44c481b73f1bd1c5df7d`. The adopted files are the existing
 plugin/provisioning vocabularies and schemas, plus the service-manifest schema
 and every shared valid/invalid manifest fixture, including agents, plus the
 canonical invalid-expectations file. Each exact published file has a SHA-256 in
@@ -39,11 +39,10 @@ review is producer evidence. The OTLP endpoint rule follows Ferrum Edge `main`
 contains both the reviewed producer commit and the schema owner commit below.
 Foundry has not re-reviewed the producer at that tag.
 
-The published schema separately records its owner, Alloy
-`81cbb410d34ff5fba1f3d54cfd2e7ebccaed397e`: shared status **EXISTING**, with
-`x-contract.status: implemented`. Its owner `availability` field still reads
-`unreleased`; that is the vendored `contracts-edge-0.9.21` metadata, written
-before Alloy v0.1.0 was published, and Foundry never edits vendored bytes. The
+The published schema records its released owner, Alloy v0.1.0
+(`c949978d7e90be33bac6a16e23744bcdd4ee3924`, with `qualified_owner_commit`
+`81cbb410d34ff5fba1f3d54cfd2e7ebccaed397e`): shared status **EXISTING**, with
+`x-contract.status: implemented` and `availability: released`. The
 schema remains a transcription of owner code, with post-default and
 cross-field limitations stated in its provenance. It does not establish a
 Foundry diagnostic importer.
@@ -97,7 +96,7 @@ The reviewed producer adds stricter rules, checked after validation:
 Unknown `schemaMajor` is rejected; the version field is `schema_version` and
 only major 1 is supported.
 
-The pinned `contracts-edge-0.9.21` schema and fixtures include the cleartext
+The pinned `contracts-edge-1.0.1` schema and fixtures include the cleartext
 rule (ferrum-contracts#82): `orders-api.json` and the repaired
 `client-cert-without-key.json` use `https://otel-collector:4318/v1/traces`, and
 `otel-endpoint-cleartext-non-loopback.json` covers the refused cleartext case.

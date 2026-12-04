@@ -87,10 +87,10 @@ deployment's `FERRUM_ADMIN_URL`, within this decision:
   codes; a gateway body never reaches the browser. A miss stays a miss (`404`,
   with the owning replica when Edge names one), a refusal stays a denial.
 
-The published `contracts-edge-0.9.21` metadata marks the shared manifest and
+The published `contracts-edge-1.0.1` metadata marks the shared manifest and
 diagnostic report EXISTING/implemented after root's accepted owner/consumer
-qualification. Foundry adopts the exact manifest schema and fixtures, with
-owner-unreleased availability and historical descriptions retained. Alloy crate
+qualification, with Alloy v0.1.0 (`c949978d`) recorded as the released owner.
+Foundry adopts the exact manifest schema and fixtures. Alloy crate
 publication and coordinated adoption were separate decisions, tracked by
 issue 27 until it closed.
 Normal resource editor saves are separately approved operations with the

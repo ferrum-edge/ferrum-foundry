@@ -3,7 +3,7 @@
   "record_version": 2,
   "status": "candidate",
   "foundry": {
-    "version": "0.5.7",
+    "version": "1.0.0",
     "previous_release": "v0.5.6",
     "source_commit": null,
     "image": null,
@@ -21,50 +21,50 @@
     "run_attempt": null
   },
   "edge": {
-    "image": "ferrumedge/ferrum-edge@sha256:e6b0e4801609ea928b561494c6c5ed518ba97908d6e2dfcb6dd59998eb4f93be",
-    "build": "published release v0.9.21; verified distribution at f9915358c8032214f4034a17c28cdf72d14006c3. Foundry v0.5.7 candidate qualification and publication are pending; prior release evidence does not qualify this pairing",
-    "source_commit": "f9915358c8032214f4034a17c28cdf72d14006c3",
-    "source_evidence": "https://github.com/ferrum-edge/ferrum-edge/actions/runs/44972356983",
+    "image": "ferrumedge/ferrum-edge@sha256:c86003cf66cf4906e9c9753f6570525c9b5a477b32eeebdf313a1821e9bce631",
+    "build": "published release v1.0.1; verified distribution at a2974b9f1594de32fec3722612f899946486a8ab. Foundry v1.0.0 candidate qualification and publication are pending; prior release evidence does not qualify this pairing",
+    "source_commit": "a2974b9f1594de32fec3722612f899946486a8ab",
+    "source_evidence": "https://github.com/ferrum-edge/ferrum-edge/actions/runs/47410697525",
     "platform_manifests": {
-      "linux/amd64": "sha256:dff4c3afbb8a4c43939f6dc0628b74f0852de2c5c5fb69dfcb4e0073126e2abf",
-      "linux/arm64": "sha256:f7811d35889f7357c59a04b606451c689857a134937638ddd55e92538a123658"
+      "linux/amd64": "sha256:cb3a77389103ceb12a9ace9ad5e55e55e6061031f977dcccd14fb5090d077977",
+      "linux/arm64": "sha256:55b1bfcbc57159a179ce0edaa2af1ce7e961384e76f962ac5f678c0b18085ebb"
     },
     "release": {
-      "version": "v0.9.21",
-      "github_release": "https://github.com/ferrum-edge/ferrum-edge/releases/tag/v0.9.21",
-      "source_commit": "f9915358c8032214f4034a17c28cdf72d14006c3",
-      "image": "ferrumedge/ferrum-edge@sha256:e6b0e4801609ea928b561494c6c5ed518ba97908d6e2dfcb6dd59998eb4f93be",
+      "version": "v1.0.1",
+      "github_release": "https://github.com/ferrum-edge/ferrum-edge/releases/tag/v1.0.1",
+      "source_commit": "a2974b9f1594de32fec3722612f899946486a8ab",
+      "image": "ferrumedge/ferrum-edge@sha256:c86003cf66cf4906e9c9753f6570525c9b5a477b32eeebdf313a1821e9bce631",
       "platform_manifests": {
-        "linux/amd64": "sha256:dff4c3afbb8a4c43939f6dc0628b74f0852de2c5c5fb69dfcb4e0073126e2abf",
-        "linux/arm64": "sha256:f7811d35889f7357c59a04b606451c689857a134937638ddd55e92538a123658"
+        "linux/amd64": "sha256:cb3a77389103ceb12a9ace9ad5e55e55e6061031f977dcccd14fb5090d077977",
+        "linux/arm64": "sha256:55b1bfcbc57159a179ce0edaa2af1ce7e961384e76f962ac5f678c0b18085ebb"
       },
       "requirements": [
         "It retains ferrum-edge#5661 conditional writes, ferrum-edge#4611 proxy association, and namespace-qualified resource identity (ferrum-edge 5db1d77a8, aligned in #409). The qualification checks these contracts against the published release.",
-        "GET /proxies/{id}/mcp/tools remains a viewer-readable, namespace-scoped MCP catalog read; viewer-key namespace ceilings apply to every namespace route and deny global routes outside the documented allowlist. Capability parity includes the new read route.",
+        "GET /proxies/{id}/mcp/tools remains a viewer-readable, namespace-scoped MCP catalog read; viewer-key namespace ceilings apply to every namespace route and deny global routes outside the documented allowlist. Capability parity includes the read route.",
         "Operator reads of upstreams mask the Consul ACL token, and operator reads of plugin configs mask secrets, credential-bearing endpoint URL components, TLS private-key material, destination paths, and trigger header/query/cookie operands, with redaction placeholders. A POST or PUT of a proxy, upstream, or plugin config that echoes a placeholder at a masked field (or the reserved [REDACTED] literal in a non-admin plugin config) is refused with 400 before update merging (ferrum-edge#5925, #7054, #7060), so for upstreams and plugin configs a placeholder is not a round-trip marker; admin-only consumer credential entries still round-trip [REDACTED]. Admin reads are raw and never refused. Foundry's editors block such a save, for a non-admin role and only at the sites Edge masks, until each field is re-entered or cleared.",
-        "Ferrum Edge v0.9.21 (published 2026-11-22) is the latest Edge release. It adds non-admin TLS-material and trigger-operand redaction and exact [REDACTED] reservation (ferrum-edge#7054, #7060), consumer credential If-Match preconditions (ferrum-edge#7393), external_identity and external_identity_authority trigger predicates (ferrum-edge#7417), removes pool_max_requests_per_connection (#7218) and mcp_gateway discovery.hide_denied_items (#7136), and enforces cleartext non-loopback refusal on request_mirror (#6659). Its publication is not a claim that all upstream security issues are fixed.",
-        "Plugin-config PUT and DELETE require the expected_proxy_ids association precondition (ferrum-edge-git-forge-ops#569, ferrum-edge#6744, first published in v0.9.19); Foundry's membership plan already sends it, and a write that would detach a proxy outside the expected set is refused with 412. An admin token's ns claim always bounds its authority (ferrum-edge#6093): Foundry's BFF namespace route ceiling already matches it, and scoped /health and /status answer the tenant tier, which projectHealthSummary reduces. Gateway material references remain default-deny for namespace-claimed operators (ferrum-edge#6092 residual). Consumer credential floors and uniqueness checks from v0.9.19+ remain enforced, and indexed credential delete now honors If-Match against the consumer ETag (ferrum-edge#7393).",
-        "Foundry v0.5.7 retains guarded-write policy #542, first shipped in v0.5.2 (#544): guarded replacement and deletion refuse an initial fresh verification read without one nonempty quoted visible-ASCII strong ETag, before any PUT/DELETE. Explicit unguarded calls, low-level helpers and plugin membership plans keep their semantics, and the post-412 untagged refusal is unchanged. The paired release issues strong item ETags, so qualification must show every guarded editor write still succeeds against it.",
-        "Static guided-schema review at f9915358c8032214f4034a17c28cdf72d14006c3: KeyAuthConfig, CorsConfig and PrometheusMetricsConfig are byte-identical to e4a606a00352674daaef08636e3e359e6c48ba18. RateLimitingConfig removes the redundant default keyword on redis_key_prefix while retaining the same prose default (digest d378b0338ce52c2664bb9bc968e42adb344a08db59b46966ba5255f0498da5f4). RateLimitingRuleConfig updates the unmodelled consumers field description to state mapped Consumer username matching only (digest d173852f113c1823ee6231478cea929e2c915c77b778ff4abc8015dec1e270b0). PLUGIN_SCHEMA_SPEC.ref moves to f9915358c8032214f4034a17c28cdf72d14006c3. SubsetTrafficPolicy is byte-identical to e4a606a00352674daaef08636e3e359e6c48ba18 and SUBSET_TRAFFIC_POLICY_SOURCE moves to f9915358c8032214f4034a17c28cdf72d14006c3. The sensitivity source changes (Git blob d50b0d53b7a4ace7454a25a7e8034b4a8ea5c1a8 to 5f96f581ead10e8c777fc088fda10ffe89c96b6d): 16 plugins gain rules (request_termination, transaction_debugger, ai_semantic_firewall, waf, openapi_validator, ai_tool_governor, mcp_gateway, opa, mesh_route_dispatch, request_mirror, mtls_auth, soap_ws_security, udp_logging, mesh_authz, plus redis_url on jwks_auth, hmac_auth, and soap_ws_security), and Foundry's table and PLUGIN_SENSITIVITY_SOURCE follow at f9915358c8032214f4034a17c28cdf72d14006c3.",
-        "Vendored contracts are re-vendored from signed tag contracts-edge-0.9.21 at 92d8da5be93ea1ece9f47729b1f7aa10ae8a7c3f in ferrum-edge/ferrum-contracts (37 scoped files, #723). Edge v0.9.21 retains the same 82 built-in plugins, priorities, stream protocol matrix, and provisioned-by attribution as v0.9.20, while updating the plugin-catalog provenance to v0.9.21 and bringing the ferrum-contracts#74/#82 service-manifest v1 schema rules and all 31 shared manifest fixtures (5 valid, 26 invalid).",
-        "Qualification is pending. The full qualification must be re-run with edge.image moved to that release, and every job is green on the main push run, before any Foundry release is published: Qualification Source, Quality Gate on Node 22 and 24, Pinned Gateway Contract (including capability parity, writable and read-only), Deployment Starter, Starter Production Profile, Critical Journeys, Container Gate (amd64), and Container Gate (arm64)."
+        "Ferrum Edge v1.0.1 (published 2026-12-04) is the paired GA Edge release. It adds HEAD probes on /live, /health, and /status, narrows namespace_scoped_resource_kind for config export and gateway-trust status to exact paths, adds Admin API list search/filtering and collection revisions, and retains non-admin redaction, consumer credential If-Match preconditions (ferrum-edge#7393), external-identity trigger predicates (ferrum-edge#7417), and cleartext egress enforcement. Its publication is not a claim that all upstream issues are fixed.",
+        "Plugin-config PUT and DELETE require the expected_proxy_ids association precondition (ferrum-edge-git-forge-ops#569, ferrum-edge#6744); Foundry's membership plan sends it, and a write that would detach a proxy outside the expected set is refused with 412. An admin token's ns claim always bounds its authority (ferrum-edge#6093): Foundry's BFF namespace route ceiling matches it, and scoped /health and /status answer the tenant tier, which projectHealthSummary reduces. Gateway material references remain default-deny for namespace-claimed operators. Consumer credential floors, uniqueness checks, and indexed credential If-Match preconditions remain enforced.",
+        "Foundry v1.0.0 retains guarded-write policy #542: guarded replacement and deletion refuse an initial fresh verification read without one nonempty quoted visible-ASCII strong ETag, before any PUT/DELETE. Explicit unguarded calls, low-level helpers and plugin membership plans keep their semantics, and the post-412 untagged refusal is unchanged. The paired release issues strong item ETags, so qualification must show every guarded editor write succeeds against it.",
+        "Static review at a2974b9f1594de32fec3722612f899946486a8ab: KeyAuthConfig, RateLimitingConfig, RateLimitingRuleConfig, CorsConfig, and PrometheusMetricsConfig are byte-identical to v0.9.21 (f9915358c8032214f4034a17c28cdf72d14006c3), and PLUGIN_SCHEMA_SPEC.ref moves to a2974b9f1594de32fec3722612f899946486a8ab (info.version 1.0.1). SubsetTrafficPolicy server-owned fields and PLUGIN_SENSITIVITY (82 plugins) are unchanged from v0.9.21 and move their provenance commits to a2974b9f1594de32fec3722612f899946486a8ab. Edge source parity updates server/proxy-path.ts to match Edge v1.0.1's exact-path guards for /config/export and /gateway-trust/status (allowlist digest 54c76ecf58faa1bf0206d6c1e411e9b28094701e7afffceb5e34d952bb2c9a2b), and docs/admin-api-coverage.md classifies all 121 operations across 75 paths (adding HEAD /live, HEAD /health, and HEAD /status).",
+        "Vendored contracts are re-vendored from signed tag contracts-edge-1.0.1 at fe3d0661d5262fb920fe44c481b73f1bd1c5df7d in ferrum-edge/ferrum-contracts (37 scoped files). Edge v1.0.1 retains all 82 built-in plugins, priorities, stream protocol matrix, and provisioned-by attribution while binding vocabulary provenance and OpenAPI SHA-256 to Edge v1.0.1 (a2974b9f1594de32fec3722612f899946486a8ab) and updating service-manifest v1 provenance to released Alloy v0.1.0 (c949978d7e90be33bac6a16e23744bcdd4ee3924).",
+        "Qualification is pending. The full qualification must be re-run with edge.image moved to v1.0.1, and every job in QUALIFICATION_JOBS must be green on the main push run, before Foundry v1.0.0 is tagged: Qualification Source, Quality Gate (Node 22), Quality Gate (Node 24), Pinned Gateway Contract (including capability parity, writable and read-only), Deployment Starter, Starter Production Profile, Critical Journeys (Chromium, Firefox, WebKit), Gateway Modes (file, cp-dp, mesh, postgres, mysql, mongodb), Container Gate (linux/amd64), and Container Gate (linux/arm64)."
       ],
       "binary_sha256": {
-        "ferrum-cni-linux-aarch64": "sha256:3c52ccdb8839e72c3952174272762840d18c0aedc209daeca8e3f29e03138527",
-        "ferrum-cni-linux-x86_64": "sha256:0a5b938dafffa3fa01c792c93a62a5cca3f3aa609338fea9372118e7f3af2c6b",
-        "ferrum-edge-linux-aarch64": "sha256:30cd924bf51e45e94fed952cbcdcc57bab5e89884e1cc4caca34274488bdab1e",
-        "ferrum-edge-linux-x86_64": "sha256:06fc247a35c49c5be160e947fd8284be4c5f594d331fce71cba1b87b87acce00",
-        "ferrum-edge-macos-aarch64": "sha256:0aa4b6a5693a13ccf922d3c2ba54973770dc3db0557ced9cc966261fff81e19c",
-        "ferrum-edge-macos-x86_64": "sha256:82828eea71d1b288ea3bc565afe012ad3a899f3f82c3770548f8988e827b2b63",
-        "ferrum-edge-windows-x86_64.exe": "sha256:af86e7c0bb971284bb986d840ac0beea04716886c978c71aab61d6a9ff1f967e"
+        "ferrum-cni-linux-aarch64": "sha256:1d9b10eda348a4a1a512de078d4e127df4d93ef569378e9416003160239b5cff",
+        "ferrum-cni-linux-x86_64": "sha256:37bf0d9a220dd7f00b7c7fbec54cdbf026f44796a2de06582eaeda48e2d36333",
+        "ferrum-edge-linux-aarch64": "sha256:cb30b6188962f6f6936fe9bd49be3105110a1d71189119b1ae09b8a5c2a29a28",
+        "ferrum-edge-linux-x86_64": "sha256:42864952129a03bb56ad6310cac76f7bc4e7e9ededf16dae439c8ea86c318cd6",
+        "ferrum-edge-macos-aarch64": "sha256:114e31eacf53ec100efd7fa09f43cf7ef1356b02bd027b9b33fcd0b7d34c8653",
+        "ferrum-edge-macos-x86_64": "sha256:cfc7ec29fd92dec88ebf4237bcad9d6cc56019217bdb85f8a3858e393e68354d",
+        "ferrum-edge-windows-x86_64.exe": "sha256:5031eb920d0d0719ae559cf43acd9667b38caa3374fb39baa92aac0b8452e76b"
       },
       "openapi": {
-        "info_version": "0.2.0",
-        "sha256": "13c21d12d3028c8044ad2f467cbca6425d9bd2f3fce787d6fe7ae78316c21bee"
+        "info_version": "1.0.1",
+        "sha256": "f8f157402d2a01d3085e05e3d0be964ad66c4771616613b1c9804b6eeb8a5adf"
       },
       "distribution": {
         "status": "VERIFIED_DISTRIBUTION",
-        "ci_evidence": "https://github.com/ferrum-edge/ferrum-edge/actions/runs/44972356983",
+        "ci_evidence": "https://github.com/ferrum-edge/ferrum-edge/actions/runs/47410697525",
         "default_image_binaries_match_release_assets": null,
         "revision_label": null,
         "ghcr_anonymous_access": false
@@ -93,6 +93,59 @@
         "evidence": [
           "Pinned Gateway Contract (capability parity, read-only half)"
         ]
+      },
+      {
+        "mode": "database",
+        "database": "postgresql",
+        "admin_writes": "enabled",
+        "evidence": [
+          "Gateway Modes (postgres)"
+        ]
+      },
+      {
+        "mode": "database",
+        "database": "mysql",
+        "admin_writes": "enabled",
+        "evidence": [
+          "Gateway Modes (mysql)"
+        ]
+      },
+      {
+        "mode": "database",
+        "database": "mongodb",
+        "admin_writes": "enabled",
+        "evidence": [
+          "Gateway Modes (mongodb)"
+        ]
+      },
+      {
+        "mode": "cp",
+        "database": "sqlite",
+        "admin_writes": "enabled",
+        "evidence": [
+          "Gateway Modes (cp-dp)"
+        ]
+      },
+      {
+        "mode": "file",
+        "admin_writes": "read-only",
+        "evidence": [
+          "Gateway Modes (file)"
+        ]
+      },
+      {
+        "mode": "dp",
+        "admin_writes": "read-only",
+        "evidence": [
+          "Gateway Modes (cp-dp)"
+        ]
+      },
+      {
+        "mode": "mesh",
+        "admin_writes": "read-only",
+        "evidence": [
+          "Gateway Modes (mesh)"
+        ]
       }
     ],
     "roles": [
@@ -103,7 +156,9 @@
     "auth_mode": "trusted-proxy",
     "deployment": "deploy/starter: Compose, nginx identity proxy with the shared group-to-role policy, production image",
     "browsers": [
-      "Chromium bundled with @playwright/test 1.65.1 (Desktop Chrome profile)"
+      "Chromium bundled with @playwright/test 1.65.1 (Desktop Chrome profile)",
+      "Firefox bundled with @playwright/test 1.65.1 (Desktop Firefox profile)",
+      "WebKit bundled with @playwright/test 1.65.1 (Desktop Safari profile)"
     ],
     "container_platforms": [
       "linux/amd64",
@@ -114,40 +169,39 @@
       "24"
     ],
     "scale": {
-      "real_gateway": "demo seed and contract fixtures: tens of resources per namespace, two namespaces",
+      "real_gateway": "1,000 proxies and 1,000 upstreams in one namespace through the BFF (server/routes/scale.gateway.test.ts), plus demo seed and contract fixtures (tens of resources per namespace, two namespaces)",
       "synthetic_request_budget": "500 and 50,000 records per collection (request counts and bytes only, src/api/dataLoadingBudget.test.ts)"
     }
   },
   "best_effort": [
-    "database mode on PostgreSQL or MySQL",
-    "cp (control plane) mode",
-    "other Chromium-based browsers, Firefox, and Safari",
+    "other Chromium-based browsers, and Firefox and Safari releases other than the engines Playwright bundles",
+    "a mesh data plane that receives its slice from a control plane (native, xDS, or Kubernetes protocol) rather than a local mesh document",
     "Kubernetes and other deployments that reproduce the documented trusted-proxy contract",
     "static-token authentication (development only)"
   ],
   "not_qualified": [
-    "file, dp, mesh, and node_agent gateway modes (modelled read-only in the UI, not run in CI)",
-    "any Ferrum Edge release other than v0.9.21 (edge.release) for this release",
-    "any Ferrum Edge image other than edge.image for this qualification, including the 0.9.21-ebpf and 0.9.21-ebpf-tools variants",
-    "browser latency and more than one concurrent operator at scale"
+    "node_agent gateway mode (modelled read-only without proxy state in the UI, not run in CI)",
+    "any Ferrum Edge release other than v1.0.1 (edge.release) for this release",
+    "any Ferrum Edge image other than edge.image for this qualification, including the v1.0.1-ebpf and 1.0.1-ebpf-tools variants",
+    "browser latency, more than one concurrent operator at scale, and anything above the tested scale"
   ],
   "edge_dependencies": [
     {
       "change": "ferrum-edge#5661",
       "what": "strong ETag on resource reads and If-Match on PUT/DELETE of proxies, upstreams, consumers, and plugin configs; a malformed If-Match, or one on a route that does not evaluate it, is 400",
-      "status": "first released in Ferrum Edge v0.9.7; retained in Ferrum Edge v0.9.8, v0.9.9, v0.9.10, v0.9.11, v0.9.12, v0.9.13, v0.9.14, v0.9.15, v0.9.17, v0.9.19, v0.9.20, and v0.9.21",
+      "status": "first released in Ferrum Edge v0.9.7; retained in Ferrum Edge v0.9.8, v0.9.9, v0.9.10, v0.9.11, v0.9.12, v0.9.13, v0.9.14, v0.9.15, v0.9.17, v0.9.19, v0.9.20, v0.9.21, and v1.0.1",
       "effect_on_pinned_edge": "Foundry's write guard sends If-Match with the ETag of its verification read, so a writer that commits between that read and the write is refused with 412; the gateway contract asserts the 412s and the 400s"
     },
     {
       "change": "ferrum-edge#5726",
       "what": "optional proxy_id filter on GET /plugins/config (exact match, paginated over the filtered set, invalid value is 400)",
-      "status": "first released in Ferrum Edge v0.9.7; retained in Ferrum Edge v0.9.8, v0.9.9, v0.9.10, v0.9.11, v0.9.12, v0.9.13, v0.9.14, v0.9.15, v0.9.17, v0.9.19, v0.9.20, and v0.9.21",
+      "status": "first released in Ferrum Edge v0.9.7; retained in Ferrum Edge v0.9.8, v0.9.9, v0.9.10, v0.9.11, v0.9.12, v0.9.13, v0.9.14, v0.9.15, v0.9.17, v0.9.19, v0.9.20, v0.9.21, and v1.0.1",
       "effect_on_pinned_edge": "a proxy's Plugins tab lists the proxy-scoped configurations targeting it from the filtered collection instead of the whole namespace; a response the filter did not narrow is refused rather than shown"
     },
     {
       "change": "ferrum-edge#6744",
       "what": "PUT and DELETE of /plugins/config/{id} require the expected_proxy_ids association precondition (an empty value expects none; absent or malformed is 400); a write that would detach a referencing proxy outside that set is refused with 412, atomically with the write (ferrum-edge-git-forge-ops#569)",
-      "status": "tagged in Ferrum Edge v0.9.18, which was not published; released in Ferrum Edge v0.9.19, v0.9.20, and v0.9.21",
+      "status": "tagged in Ferrum Edge v0.9.18, which was not published; released in Ferrum Edge v0.9.19, v0.9.20, v0.9.21, and v1.0.1",
       "effect_on_pinned_edge": "Foundry's membership plan sends the proxies its own reads showed referencing the configuration, so a proxy another writer attached after that read is refused with 412 instead of being silently detached"
     }
   ]

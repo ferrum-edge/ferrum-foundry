@@ -72,6 +72,7 @@ const CONTRACTS_TAG_EDGE_VERSIONS = {
   // contracts-edge-0.9.17 or contracts-edge-0.9.19.
   "contracts-edge-0.9.20": ["v0.9.20"],
   "contracts-edge-0.9.21": ["v0.9.21"],
+  "contracts-edge-1.0.1": ["v1.0.1"],
 };
 
 function describeSetDrift(actual, expected, label) {
@@ -195,8 +196,8 @@ test("the PIN parser refuses every line that does not match its position", () =>
 });
 
 test("the published manifest pin retains owner status and complete canonical integrity", () => {
-  assert.equal(pin.tag, "contracts-edge-0.9.21");
-  assert.equal(pin.commit, "92d8da5be93ea1ece9f47729b1f7aa10ae8a7c3f");
+  assert.equal(pin.tag, "contracts-edge-1.0.1");
+  assert.equal(pin.commit, "fe3d0661d5262fb920fe44c481b73f1bd1c5df7d");
   const schema = JSON.parse(readFileSync(
     new URL("schemas/service-manifest/v1.schema.json", contractRoot), "utf8",
   ));
@@ -204,18 +205,18 @@ test("the published manifest pin retains owner status and complete canonical int
   assert.match(schema["x-contract"].shared_status, EXISTING_SHARED_V1_PATTERN);
   assert.equal(schema["x-contract"].owner, "ferrum-edge/ferrum-alloy");
   assert.equal(schema["x-contract"].provenance[0].commit,
-    "81cbb410d34ff5fba1f3d54cfd2e7ebccaed397e");
-  assert.equal(schema["x-contract"].provenance[0].availability, "unreleased");
+    "c949978d7e90be33bac6a16e23744bcdd4ee3924");
+  assert.equal(schema["x-contract"].provenance[0].availability, "released");
   assert.equal(schema["x-contract"].coordinated_release.qualified_owner_commit,
     "81cbb410d34ff5fba1f3d54cfd2e7ebccaed397e");
   assert.equal(pinnedFiles().get("schemas/service-manifest/v1.schema.json"),
-    "21f83f6c3572dde3b5406b63ea74952ca564b37aa1fcf2ee4742e8a9e94e46e6");
+    "09c5a5010b2ea07e52b48540a873c9983fc0947d121c58d5d69fbd06c7b13dfe");
   assert.equal(pinnedFiles().get("vocabularies/plugin-catalog.json"),
-    "0b5890162e0510f8eb6e7968fa584278e8f58ffe5695f61420f7ff4b992ea8e1");
+    "6bb6576f248ebd533021c5d4c2f6560224e23c1bbb36c129f8a766adf423e73c");
   assert.equal(pinnedFiles().get("vocabularies/provisioned-by.json"),
-    "2640f3b8bb26632a55b8414dd7f73d3e38cf124addb8aad6c3d9620a9648f53e");
+    "f11f26009f94388559960c1b2f3aa0c88430d77ddddfde6f89ccb7875bff7710");
   assert.equal(pinnedFiles().get("fixtures/invalid-expectations.json"),
-    "38310950957a208c4f4986d1d3f8c4a7ff80ccdfd66950dcb0cefdcb882721aa");
+    "13cab5e0bedae36bcd94e8565a6a80f8d1076565d2156d88dfa2f6d7fe9162f5");
 });
 
 test("the vocabularies bind the published Edge source without changing attribution semantics", () => {
@@ -229,7 +230,11 @@ test("the vocabularies bind the published Edge source without changing attributi
       assert.equal(source.ref, compatibility.edge.release.version);
       assert.equal(source.commit, compatibility.edge.source_commit);
     }
-    assert.equal(Object.hasOwn(vocabulary, "main_branch_delta"), false);
+    if (Object.hasOwn(vocabulary, "main_branch_delta")) {
+      assert.equal(vocabulary.main_branch_delta.repo, "ferrum-edge/ferrum-edge");
+      assert.equal(vocabulary.main_branch_delta.ref, "main");
+      assert.equal(vocabulary.main_branch_delta.commit, compatibility.edge.source_commit);
+    }
   }
   assert.equal(pluginCatalog.config_schema_document.commit, compatibility.edge.source_commit);
   assert.equal(pluginCatalog.config_schema_document.sha256, compatibility.edge.release.openapi.sha256);

@@ -91,9 +91,9 @@ node scripts/demo-traffic-client.mjs mixed
 ### Running the gateway locally
 
 Run the Ferrum Edge image CI pins, by digest, so local results match CI. It is
-the published Ferrum Edge v0.9.21 release selected for the Foundry v0.5.7
-candidate; hosted pairing qualification is pending. The published Foundry
-v0.5.6 / Edge v0.9.20 pairing and earlier pairings remain in history.
+the published Ferrum Edge v1.0.1 release selected for the Foundry v1.0.0
+candidate; hosted pairing qualification is pending. Pre-1.0 pairings remain in
+history.
 `edge.image` in `docs/compatibility.json` is the single source: CI reads it
 (`node scripts/supported-pairing.mjs edge-image`), and
 `scripts/supported-pairing.test.mjs` fails if the starter, this command, or any
@@ -112,7 +112,7 @@ docker run --rm -d --name ferrum-edge \
   -e FERRUM_ADMIN_BIND_ADDRESS=0.0.0.0 \
   -e FERRUM_ALLOW_INSECURE_ADMIN_HTTP=true \
   -p 127.0.0.1:9000:9000 -p 127.0.0.1:8000:8000 \
-  ferrumedge/ferrum-edge@sha256:e6b0e4801609ea928b561494c6c5ed518ba97908d6e2dfcb6dd59998eb4f93be run -m database -v
+  ferrumedge/ferrum-edge@sha256:c86003cf66cf4906e9c9753f6570525c9b5a477b32eeebdf313a1821e9bce631 run -m database -v
 ```
 
 The plaintext admin bind above is a local-development exception; Docker's port

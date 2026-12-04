@@ -37,7 +37,7 @@ export const NAMESPACE_SCOPED_ROUTES: ReadonlyArray<readonly [string, RegExp]> =
   ['DELETE', /^\/consumers\/[^/]+\/credentials\/[^/]+\/[^/]+\/?$/],
   ['GET', /^\/api-specs\/by-proxy\/[^/]+\/?$/],
   ['GET', /^\/proxies\/[^/]+\/mcp\/tools\/?$/],
-  ['GET', /^\/gateway-trust\/status\/?$/],
+  ['GET', /^\/gateway-trust\/status$/],
   ['GET', /^\/audit\/?$/],
   ['POST', /^\/restore\/?$/],
   ['GET', /^\/backup\/?$/],
@@ -58,8 +58,8 @@ export const NAMESPACE_SCOPED_ROUTES: ReadonlyArray<readonly [string, RegExp]> =
 export const EDGE_NAMESPACE_ROUTE_SOURCE = {
   repository: 'ferrum-edge/ferrum-edge',
   path: 'src/admin/mod.rs',
-  release: 'v0.9.21',
-  commit: 'f9915358c8032214f4034a17c28cdf72d14006c3',
+  release: 'v1.0.1',
+  commit: 'a2974b9f1594de32fec3722612f899946486a8ab',
   // The classifier whole (not only its match arms, so an early return or a
   // changed result fails too), its wrapper, and the two `ns`-claim allowlists.
   allowlistFunctions: [
@@ -68,14 +68,17 @@ export const EDGE_NAMESPACE_ROUTE_SOURCE = {
     'ceiling_global_route_is_allowed',
     'ns_claim_global_route_is_allowed',
   ],
-  allowlistDigest: '3ace92f83d7a9ba34b4936a7b264ed2750e309b4b37b04080b93225356a3abb2',
+  allowlistDigest: '54c76ecf58faa1bf0206d6c1e411e9b28094701e7afffceb5e34d952bb2c9a2b',
 } as const;
 
 /** Each match guard Edge uses, as Rust text without whitespace, and what it tests. */
 const EDGE_KIND_GUARDS = {
   'segments.len()==1': (segments: readonly string[]) => segments.length === 1,
   'segments.len()>1': (segments: readonly string[]) => segments.length > 1,
-  'segments.get(1)==Some(&"export")': (segments: readonly string[]) => segments[1] === 'export',
+  'segments==["config","export"]': (segments: readonly string[]) =>
+    segments.length === 2 && segments[0] === 'config' && segments[1] === 'export',
+  'segments==["gateway-trust","status"]': (segments: readonly string[]) =>
+    segments.length === 2 && segments[0] === 'gateway-trust' && segments[1] === 'status',
 } as const;
 
 export interface EdgeNamespaceScopedKind {
@@ -109,11 +112,11 @@ export const EDGE_NAMESPACE_SCOPED_KINDS: readonly EdgeNamespaceScopedKind[] = [
   { segment: 'backup', guard: null, kind: 'backup', exposed: true },
   { segment: 'deployment-snapshot', guard: null, kind: 'deployment-snapshot', exposed: false },
   { segment: 'backend-egress-policy', guard: 'segments.len()==1', kind: 'backend-egress-policy', exposed: false },
-  { segment: 'config', guard: 'segments.get(1)==Some(&"export")', kind: 'config-export', exposed: false },
+  { segment: 'config', guard: 'segments==["config","export"]', kind: 'config-export', exposed: false },
   { segment: 'restore', guard: null, kind: 'restore', exposed: true },
   { segment: 'audit', guard: null, kind: 'audit', exposed: true },
   { segment: 'gateway-trust-bundles', guard: null, kind: 'gateway-trust-bundles', exposed: true },
-  { segment: 'gateway-trust', guard: null, kind: 'gateway-trust', exposed: true },
+  { segment: 'gateway-trust', guard: 'segments==["gateway-trust","status"]', kind: 'gateway-trust', exposed: true },
   { segment: 'plugins', guard: 'segments.len()>1', kind: 'plugins', exposed: true },
 ];
 

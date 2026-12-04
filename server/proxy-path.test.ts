@@ -31,6 +31,7 @@ describe('canonical proxy targets', () => {
     ['GET', '/api/proxy/api-specs/by-proxy/orders'],
     ['GET', '/api/proxy/proxies/agents/mcp/tools'],
     ['GET', '/api/proxy/gateway-trust-bundles'],
+    ['GET', '/api/proxy/gateway-trust/status'],
     ['GET', '/api/proxy/audit'],
     ['GET', '/api/proxy/backup'],
   ])('allows known namespace-scoped route class %s %s', (method, url) => {
@@ -116,6 +117,8 @@ describe('canonical proxy targets', () => {
     ['GET', '/api/proxy/backend-egress-policy'],
     ['GET', '/api/proxy/config/export'],
     ['GET', '/api/proxy/config/export/'],
+    ['GET', '/api/proxy/gateway-trust/status/'],
+    ['GET', '/api/proxy/gateway-trust/other'],
     ['POST', '/api/proxy/batch'],
     ['GET', '/api/proxy/diagnostics/v1/refs/fd1_00'],
     ['POST', '/api/proxy/plugins'],
