@@ -14,11 +14,11 @@
     ]
   },
   "qualification": {
-    "status": "pending",
-    "ci_evidence": null,
-    "source_commit": null,
-    "tested_commit": null,
-    "run_attempt": null
+    "status": "qualified",
+    "ci_evidence": "https://github.com/ferrum-edge/ferrum-foundry/actions/runs/47456785305",
+    "source_commit": "2c59f7575d8332e77bcdb36d03ce67e027419e2b",
+    "tested_commit": "2c59f7575d8332e77bcdb36d03ce67e027419e2b",
+    "run_attempt": 1
   },
   "edge": {
     "image": "ferrumedge/ferrum-edge@sha256:c86003cf66cf4906e9c9753f6570525c9b5a477b32eeebdf313a1821e9bce631",
