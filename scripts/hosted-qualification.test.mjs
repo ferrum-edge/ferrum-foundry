@@ -83,6 +83,7 @@ function splitWorkflowJobs(workflow) {
         `inline job mapping is not allowed in qualification workflow: ${line}`,
       );
       if (currentId !== null) blocks.set(currentId, currentLines.join("\n"));
+      assert.ok(!blocks.has(match[3]), `duplicate job id: ${match[3]}`);
       currentId = match[3];
       currentLines = [];
     } else if (currentId !== null) {
@@ -223,6 +224,10 @@ function expandWorkflowJobNames(workflow) {
       expanded = [name];
     }
     for (const expandedName of expanded) {
+      assert.ok(
+        !expandedToJob.has(expandedName),
+        `duplicate workflow job name: ${expandedName}`,
+      );
       expandedToJob.set(expandedName, { id, block });
     }
   }
@@ -467,13 +472,25 @@ describe("pre-publication qualification gates", () => {
     const withoutArm64Container =
       workflow.slice(0, containerStart)
       + workflow.slice(containerStart, dockerStart).replace(
-        "          - platform: linux/arm64\n",
+        "          - platform: linux/arm64\n            arch_dir: arm64\n",
         "",
       )
       + workflow.slice(dockerStart);
+    assert.notEqual(withoutArm64Container, workflow);
     assert.throws(
       () => assertCiQualificationGates(withoutArm64Container),
       /Container Gate \(linux\/arm64\)/,
+    );
+
+    // A duplicate job display name cannot mask a conditional required job.
+    const withDuplicateJobName = workflow.replace(
+      "  gateway-contract:\n",
+      "  gateway-contract-shadow:\n    name: Pinned Gateway Contract\n    runs-on: ubuntu-26.04\n    steps:\n      - run: echo shadow\n\n  gateway-contract:\n",
+    );
+    assert.notEqual(withDuplicateJobName, workflow);
+    assert.throws(
+      () => assertCiQualificationGates(withDuplicateJobName),
+      /duplicate workflow job name: Pinned Gateway Contract/,
     );
 
     // Shell text inside the same job's `run:` block cannot impersonate a missing matrix leg.
