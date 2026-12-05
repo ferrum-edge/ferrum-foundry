@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The starter demo can be signed in to from a browser (#777).** Getting
+  started says to open `http://127.0.0.1:8088`, but the demo identity stub only
+  accepted an `X-Demo-Identity` request header, which a browser cannot add, so
+  the page stopped at a plain-text note on `/oauth2/start`. That page now lists
+  the demo identities (admin, operator, viewer, unmapped); choosing one stores
+  it in an `HttpOnly`, `SameSite=Strict` cookie that the stub reads when no
+  header is sent, and `/oauth2/sign_out` clears it. The header still takes
+  precedence for curl and CI. Getting started and the starter README say which
+  identity to choose, and a journey covers the browser sign-in and sign-out.
+
 ## [1.0.0] - 2026-12-04
 
 ### Added

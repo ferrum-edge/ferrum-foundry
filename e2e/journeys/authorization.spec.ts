@@ -21,6 +21,7 @@ const PROXY_CONFIGURATION_IS_READ_ONLY_PATTERN = /proxy configuration is read-on
 const CANCEL_PATTERN = /^cancel$/i;
 const CANNOT_CREATE_EDIT_OR_DELETE_PATTERN = /cannot create, edit, or delete proxies/i;
 const PROXIES_PATTERN = /\/proxies(\?.*)?$/;
+const DEMO_SIGN_IN_PATTERN = /\/oauth2\/start(\?.*)?$/;
 
 const ADMIN_ROUTE = "/api/proxy/proxies?offset=0&limit=1";
 
@@ -41,6 +42,34 @@ test.describe("authorization through the identity proxy", () => {
       headers: { [IDENTITY_HEADER]: "not-a-known-identity" },
     });
     expect(session.status()).toBe(401);
+  });
+
+  test("a browser without the demo header signs in on the stub's sign-in page", async ({
+    browser,
+  }) => {
+    // A browser cannot add X-Demo-Identity, and getting started tells a new
+    // user to open the demo URL (#777). The stub's sign-in page keeps the
+    // chosen identity in a cookie; sign-out forgets it.
+    const context = await browser.newContext({ baseURL: FOUNDRY_URL });
+    try {
+      const page = await context.newPage();
+      await page.goto("/proxies");
+      await expect(page).toHaveURL(DEMO_SIGN_IN_PATTERN);
+      await page.getByRole("button", { name: "viewer", exact: true }).click();
+      await expect(page.getByRole("heading", { name: "Proxies", exact: true })).toBeVisible();
+      const session = await page.request.get("/api/auth/session");
+      expect(session.status()).toBe(200);
+      expect(((await session.json()) as { principal: { role: string } }).principal.role).toBe(
+        "viewer",
+      );
+
+      await page.goto("/oauth2/sign_out");
+      await expect(page).toHaveURL(DEMO_SIGN_IN_PATTERN);
+      const signedOut = await page.request.get("/api/auth/session", { maxRedirects: 0 });
+      expect(signedOut.status()).toBe(401);
+    } finally {
+      await context.close();
+    }
   });
 
   test("a user authenticated at the IdP but in no Ferrum group is refused", async ({
