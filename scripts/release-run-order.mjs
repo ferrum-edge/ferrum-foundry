@@ -361,10 +361,27 @@ export async function fetchReleaseRuns({
       if (depth >= MAX_WINDOW_SPLIT_DEPTH || endMs - startMs < 2000) {
         throw new Error('GitHub Actions returned more release runs than supported');
       }
+      const parentVisibleIds = new Set();
+      for (const run of firstBody.workflow_runs) {
+        validateRun(run);
+        parentVisibleIds.add(run.id);
+      }
       const midMs = Math.floor((startMs + endMs) / 2000) * 1000;
       const older = await fetchWindow(startMs, midMs, false, depth + 1);
       const newer = await fetchWindow(midMs + 1000, endMs, openEnded, depth + 1);
-      return [...older, ...newer];
+      const combined = [...older, ...newer];
+      const combinedIds = new Set(combined.map((run) => run.id));
+      if (
+        combined.length !== combinedIds.size
+        || combinedIds.size !== firstBody.total_count
+        || [...parentVisibleIds].some((id) => !combinedIds.has(id))
+      ) {
+        throw new TransientReleaseRunOrderError(
+          'GitHub Actions response is incomplete',
+          'INCOMPLETE_RESPONSE',
+        );
+      }
+      return combined;
     }
 
     const expectedTotal = firstBody.total_count;

@@ -350,6 +350,58 @@ test('fetchReleaseRuns handles >1,000 completed push runs by filtering and split
 
   assert.equal(payload.total_count, 1100);
   assert.deepEqual(blockingReleaseRuns(payload, 1100, 1100, WORKFLOW_PATH), []);
+
+  // If split child windows drop a blocker that was visible in the parent response
+  // (or disagree with the parent total_count), fail as transient incomplete so the poll retries.
+  const runsWithBlocker = runs.map((run, index) => (
+    index === 1098 ? { ...run, status: 'waiting' } : run
+  ));
+  await assert.rejects(
+    fetchReleaseRuns({
+      repository: 'ferrum-edge/ferrum-foundry',
+      workflowPath: WORKFLOW_PATH,
+      token: 'secret-token',
+      now: () => nowMs,
+      fetchImpl: async (url) => {
+        const parsed = new URL(url);
+        const created = parsed.searchParams.get('created');
+        const page = Number(parsed.searchParams.get('page'));
+        const isInitial = created === '>=2026-10-01';
+        let matching;
+        if (isInitial) {
+          matching = runsWithBlocker;
+        } else {
+          // Drop the waiting blocker (id 1099) from child windows.
+          const withoutBlocker = runsWithBlocker.filter((run) => run.id !== 1099);
+          if (created.startsWith('>=')) {
+            const lowerMs = Date.parse(created.slice(2));
+            matching = withoutBlocker.filter((run) => run.createdMs >= lowerMs);
+          } else {
+            const [startStr, endStr] = created.split('..');
+            const startMs = Date.parse(startStr);
+            const endMs = Date.parse(endStr);
+            matching = withoutBlocker.filter((run) => run.createdMs >= startMs && run.createdMs <= endMs);
+          }
+        }
+        const slice = matching
+          .slice((page - 1) * 100, page * 100)
+          .map(({ id, run_number, status, path }) => ({ id, run_number, status, path }));
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({
+            total_count: matching.length,
+            workflow_runs: slice,
+          }),
+        };
+      },
+    }),
+    (error) => {
+      assert.ok(error instanceof TransientReleaseRunOrderError);
+      assert.match(error.message, INCOMPLETE_PATTERN);
+      return true;
+    },
+  );
 });
 
 test('fetchReleaseRuns marks incomplete pages, rate limits, and transient HTTP/transport errors as retryable', async () => {

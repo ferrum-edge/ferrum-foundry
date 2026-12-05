@@ -74,6 +74,11 @@ function splitWorkflowJobs(workflow) {
     if (indent === jobIndent) {
       const match = YAML_KEY_LINE_PATTERN.exec(line);
       assert.ok(match, `unrecognized job header: ${line}`);
+      assert.equal(
+        stripYamlComment(match[4]),
+        "",
+        `inline job mapping is not allowed in qualification workflow: ${line}`,
+      );
       if (currentId !== null) blocks.set(currentId, currentLines.join("\n"));
       currentId = match[3];
       currentLines = [];
@@ -466,6 +471,16 @@ describe("pre-publication qualification gates", () => {
     assert.throws(
       () => assertCiQualificationGates(reindentedImage),
       /prerequisite job image-preflight must not be conditional/,
+    );
+
+    // Inline flow-style YAML job mappings cannot hide conditions on the job header line.
+    const inlineImageJob =
+      workflow.slice(0, imageStart)
+      + "\n  image: { if: github.ref == 'refs/heads/main', runs-on: ubuntu-26.04, steps: [] }\n"
+      + workflow.slice(starterStart);
+    assert.throws(
+      () => assertCiQualificationGates(inlineImageJob),
+      /inline job mapping is not allowed/,
     );
   });
 
