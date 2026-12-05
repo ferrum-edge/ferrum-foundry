@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **Getting started step 9 matches what the demo shows (#778).** It pointed
+  at Dashboard and Metrics, which no starter identity can open because every
+  one is namespace-scoped, and at the Audit Log for "the changes you just
+  made", which stayed empty because the demo gateway left Edge's mutation audit
+  off. The demo gateway now sets `FERRUM_ADMIN_AUDIT_ENABLED=true` (spool under
+  `/tmp`), so the walkthrough's creates and updates appear in the Audit Log,
+  and step 9 points at the pages a scoped identity has and says that Dashboard,
+  Metrics and the audit collection status need an unrestricted admin.
+
 ## [1.0.0] - 2026-12-04
 
 ### Added

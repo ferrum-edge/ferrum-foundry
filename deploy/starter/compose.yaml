@@ -196,6 +196,11 @@ services:
       # Stamp X-Ferrum-Diagnostic-Ref on gateway error responses, so the
       # Status page lookup has something to resolve: off, errors, or all.
       FERRUM_DIAGNOSTIC_REFS: ${FERRUM_DIAGNOSTIC_REFS:-off}
+      # Record admin mutations, so the walkthrough's changes appear in the
+      # Audit Log (Edge leaves mutation audit off by default). The spool sits
+      # beside the throwaway database and goes with the container.
+      FERRUM_ADMIN_AUDIT_ENABLED: "true"
+      FERRUM_ADMIN_AUDIT_SPOOL_DIR: /tmp/ferrum-audit-spool
     ports:
       # The data plane, so the walkthrough can make a real request through it.
       - "127.0.0.1:${FERRUM_DEMO_PROXY_PORT:-8000}:8000"

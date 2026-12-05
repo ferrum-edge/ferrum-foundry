@@ -273,12 +273,24 @@ origin; nothing else changes.
 
 ## 9. Check what the gateway reports
 
-In the UI: **Dashboard** for connection and health, **Metrics** for live
-traffic, **Audit** for the record of the changes you just made.
+In the UI: **Proxies**, **Upstreams**, **Plugins**, and **Consumers** show what
+you created, **Health** shows Foundry's connection to the gateway, and
+**Audit Log** shows the record of the changes you just made: one row per
+create or update, with the actor and outcome. The demo gateway turns
+mutation audit on (`FERRUM_ADMIN_AUDIT_ENABLED=true`); Ferrum Edge leaves it
+off by default.
+
+Every starter identity, the demo **admin** included, is scoped to the
+`ferrum-foundry-demo` namespace, so the fleet-wide **Dashboard** and
+**Metrics** pages are not in its navigation, and Health and the Audit Log show
+the audit pipeline's collection status as *Unknown*. Those need an
+unrestricted admin identity; see
+[every starter identity is scoped](../deploy/starter/README.md#still-yours-to-decide).
 
 **No audit rows does not mean no changes.** Audit collection can be disabled
 on the gateway, so Foundry reports collection status separately from the row
-count. Check the status before trusting an empty list.
+count. On your own gateway, check that status as an unrestricted admin before
+trusting an empty list.
 
 ## 10. Tear down
 
