@@ -155,7 +155,13 @@ export function formatBlockingRuns(blockers) {
   return blockers.map((run) => `${run.runNumber}:${run.id}:${run.status}`).join(',');
 }
 
-export function blockingReleaseRuns(payload, currentRunNumber, currentRunId, workflowPath) {
+export function blockingReleaseRuns(
+  payload,
+  currentRunNumber,
+  currentRunId,
+  workflowPath,
+  { requireCurrentRun = false } = {},
+) {
   if (!payload || !Array.isArray(payload.workflow_runs)) {
     throw new Error('GitHub Actions response does not contain workflow_runs');
   }
@@ -189,6 +195,16 @@ export function blockingReleaseRuns(payload, currentRunNumber, currentRunId, wor
     || run.status.length === 0
   ))) {
     throw new Error('GitHub Actions response contains an invalid release run');
+  }
+
+  if (
+    requireCurrentRun
+    && !relevantRuns.some((run) => run.id === currentRunId && run.run_number === currentRunNumber)
+  ) {
+    throw new TransientReleaseRunOrderError(
+      'GitHub Actions response is missing the current release run',
+      'INCOMPLETE_RESPONSE',
+    );
   }
 
   const blockersById = new Map(relevantRuns
@@ -483,7 +499,9 @@ export async function waitForEarlierReleaseRuns({
     for (let transientAttempt = 0; ; transientAttempt += 1) {
       try {
         const payload = await readRuns();
-        blockers = blockingReleaseRuns(payload, currentRunNumber, currentRunId, workflowPath);
+        blockers = blockingReleaseRuns(payload, currentRunNumber, currentRunId, workflowPath, {
+          requireCurrentRun: true,
+        });
         break;
       } catch (error) {
         if (!isTransientReleaseRunOrderError(error) || transientAttempt >= maxTransientRetries) {

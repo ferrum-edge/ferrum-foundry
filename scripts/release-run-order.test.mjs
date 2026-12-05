@@ -23,6 +23,7 @@ const UNREADABLE_JSON_PATTERN = /unreadable JSON/;
 const TOO_MANY_RUNS_PATTERN = /more release runs than supported/;
 const UNEXPECTED_WORKFLOW_PATTERN = /unexpected workflow/;
 const EXCEEDS_WAIT_BUDGET_PATTERN = /exceeds maximum wait budget/;
+const MISSING_CURRENT_RUN_PATTERN = /missing the current release run/;
 
 const WORKFLOW_PATH = '.github/workflows/release.yml';
 
@@ -229,6 +230,50 @@ test('waitForEarlierReleaseRuns fails closed immediately on fatal errors without
   assert.deepEqual(sleeps, []);
 });
 
+test('waitForEarlierReleaseRuns retries when the listing omits the current release run', async () => {
+  const snapshots = [
+    { total_count: 0, workflow_runs: [] },
+    {
+      total_count: 1,
+      workflow_runs: [{ id: 60, run_number: 6, status: 'in_progress', path: WORKFLOW_PATH }],
+    },
+  ];
+  let reads = 0;
+  const sleeps = [];
+
+  const result = await waitForEarlierReleaseRuns({
+    readRuns: async () => snapshots[reads++],
+    currentRunNumber: 6,
+    currentRunId: 60,
+    workflowPath: WORKFLOW_PATH,
+    maxAttempts: 3,
+    maxTransientRetries: 2,
+    retryBaseDelayMs: 1000,
+    retryMaxDelayMs: 5000,
+    sleep: async (ms) => { sleeps.push(ms); },
+    log: () => {},
+  });
+
+  assert.deepEqual(result, { attempts: 1, blockers: [] });
+  assert.equal(reads, 2);
+  assert.deepEqual(sleeps, [1000]);
+
+  await assert.rejects(
+    waitForEarlierReleaseRuns({
+      readRuns: async () => ({ total_count: 0, workflow_runs: [] }),
+      currentRunNumber: 6,
+      currentRunId: 60,
+      workflowPath: WORKFLOW_PATH,
+      maxAttempts: 2,
+      maxTransientRetries: 1,
+      retryBaseDelayMs: 100,
+      sleep: async () => {},
+      log: () => {},
+    }),
+    MISSING_CURRENT_RUN_PATTERN,
+  );
+});
+
 test('waitForEarlierReleaseRuns times out after maxAttempts without sleeping past the last attempt', async () => {
   const sleeps = [];
   let reads = 0;
@@ -238,8 +283,11 @@ test('waitForEarlierReleaseRuns times out after maxAttempts without sleeping pas
       readRuns: async () => {
         reads += 1;
         return {
-          total_count: 1,
-          workflow_runs: [{ id: 50, run_number: 5, status: 'in_progress', path: WORKFLOW_PATH }],
+          total_count: 2,
+          workflow_runs: [
+            { id: 50, run_number: 5, status: 'in_progress', path: WORKFLOW_PATH },
+            { id: 60, run_number: 6, status: 'in_progress', path: WORKFLOW_PATH },
+          ],
         };
       },
       currentRunNumber: 6,

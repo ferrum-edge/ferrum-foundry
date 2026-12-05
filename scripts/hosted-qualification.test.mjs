@@ -9,8 +9,11 @@ import {
 
 const LEADING_SPACES_PATTERN = /^ */;
 const WORKFLOW_CALL_PATTERN = /^ {2}workflow_call:$/m;
-const ANY_IF_OR_CONTINUE_PATTERN = /^\s+(?:-\s+)?['"]?(?:if|continue-on-error)['"]?\s*:/m;
-const MATRIX_EXCLUDE_PATTERN = /^\s+['"]?exclude['"]?\s*:/m;
+const ANY_IF_OR_CONTINUE_PATTERN = /(?:^|[\s,{]|-\s+)['"]?(?:if|continue-on-error)['"]?\s*:/m;
+const MATRIX_EXCLUDE_PATTERN = /(?:^|[\s,{])['"]?exclude['"]?\s*:/m;
+const BLOCK_SCALAR_HEADER_PATTERN = /^(\s*)(?:-\s+)?['"]?[A-Za-z0-9_-]+['"]?\s*:\s*[|>][+-]?\s*(?:#.*)?$/;
+const INLINE_RUN_STEP_PATTERN = /^\s*(?:-\s+)?['"]?run['"]?\s*:/;
+const GH_EXPRESSION_PATTERN = /\$\{\{[\s\S]*?\}\}/g;
 const NODE_MATRIX_PATTERN = /^\s+- node: (\S+)$/gm;
 const PLATFORM_MATRIX_PATTERN = /^\s+- platform: (\S+)$/gm;
 const MODE_MATRIX_PATTERN = /^\s+mode: \[([^\]]+)\]$/m;
@@ -199,15 +202,77 @@ function expandWorkflowJobNames(workflow) {
   return expandedToJob;
 }
 
+function structuralYamlLines(block) {
+  const result = [];
+  let inBlockScalar = false;
+  let blockScalarIndent = 0;
+  for (const line of block.split("\n")) {
+    const trimmed = line.trim();
+    const indent = LEADING_SPACES_PATTERN.exec(line)[0].length;
+    if (inBlockScalar) {
+      if (trimmed !== "" && indent <= blockScalarIndent) {
+        inBlockScalar = false;
+      } else {
+        continue;
+      }
+    }
+    if (trimmed === "" || trimmed.startsWith("#")) continue;
+    const scalarMatch = BLOCK_SCALAR_HEADER_PATTERN.exec(line);
+    if (scalarMatch) {
+      inBlockScalar = true;
+      blockScalarIndent = scalarMatch[1].length;
+      result.push(line);
+      continue;
+    }
+    if (INLINE_RUN_STEP_PATTERN.test(line)) {
+      // Strip the inline run script value so shell braces are not mistaken for YAML flow mappings.
+      result.push(line.slice(0, line.indexOf(":") + 1));
+      continue;
+    }
+    result.push(line);
+  }
+  return result;
+}
+
+function stripQuotedScalars(text) {
+  let out = "";
+  let quote = null;
+  for (let index = 0; index < text.length; index += 1) {
+    const ch = text[index];
+    if (quote) {
+      if (ch === quote) quote = null;
+      else if (quote === '"' && ch === "\\") index += 1;
+    } else if (ch === "'" || ch === '"') {
+      quote = ch;
+    } else {
+      out += ch;
+    }
+  }
+  return out;
+}
+
+function assertNoFlowMappings(block, jobLabel) {
+  for (const line of structuralYamlLines(block)) {
+    const uncommented = stripYamlComment(line);
+    const withoutExpressions = uncommented.replace(GH_EXPRESSION_PATTERN, "");
+    const unquoted = stripQuotedScalars(withoutExpressions);
+    assert.ok(
+      !unquoted.includes("{") && !unquoted.includes("}"),
+      `${jobLabel} must not use flow-style YAML mappings: ${line}`,
+    );
+  }
+}
+
 function assertCiQualificationGates(workflow) {
   assert.match(workflow, WORKFLOW_CALL_PATTERN, "ci.yml must be callable from release.yml");
   const jobBlocks = splitWorkflowJobs(workflow);
   const qualificationSource = jobBlocks.get("qualification-source");
   assert.ok(qualificationSource, "qualification-source job is missing from .github/workflows/ci.yml");
+  assertNoFlowMappings(qualificationSource, "qualification-source");
   const sourceName = getJobScalarProperty(qualificationSource, "name") ?? "";
   assert.ok(sourceName.startsWith("Qualification Source ("), "Qualification Source name is missing");
   assert.doesNotMatch(
-    qualificationSource,
+    structuralYamlLines(qualificationSource).join("\n"),
     ANY_IF_OR_CONTINUE_PATTERN,
     "Qualification Source and its steps must not be conditional or continue-on-error",
   );
@@ -218,13 +283,14 @@ function assertCiQualificationGates(workflow) {
   for (const job of QUALIFICATION_JOBS) {
     const entry = expandedToJob.get(job);
     assert.ok(entry, `${job} is not a job in .github/workflows/ci.yml`);
+    assertNoFlowMappings(entry.block, job);
     assert.equal(
       hasJobLevelConditionOrContinue(entry.block),
       false,
       `${job} must not be conditional or continue-on-error on workflow_call`,
     );
     assert.doesNotMatch(
-      entry.block,
+      structuralYamlLines(entry.block).join("\n"),
       MATRIX_EXCLUDE_PATTERN,
       `${job} must not exclude matrix legs`,
     );
@@ -238,10 +304,12 @@ function assertCiQualificationGates(workflow) {
     const jobId = queue.pop();
     const block = jobBlocks.get(jobId);
     assert.ok(block, `required prerequisite job ${jobId} is missing from .github/workflows/ci.yml`);
+    assertNoFlowMappings(block, jobId);
     for (const dep of parseJobNeeds(block)) {
       if (requiredJobIds.has(dep)) continue;
       const depBlock = jobBlocks.get(dep);
       assert.ok(depBlock, `prerequisite job ${dep} (needed by ${jobId}) is missing from ci.yml`);
+      assertNoFlowMappings(depBlock, `prerequisite job ${dep}`);
       assert.equal(
         hasJobLevelConditionOrContinue(depBlock),
         false,
@@ -276,6 +344,7 @@ function assertReleaseWorkflowGates(releaseWorkflow) {
     ["docker-manifest", manifest],
     ["create-release", createRelease],
   ]) {
+    assertNoFlowMappings(block, name);
     assert.equal(
       hasJobLevelConditionOrContinue(block),
       false,
@@ -490,7 +559,27 @@ describe("pre-publication qualification gates", () => {
       + workflow.slice(starterStart);
     assert.throws(
       () => assertCiQualificationGates(nextLineFlowImageJob),
-      /unrecognized job property line/,
+      /unrecognized job property line|flow-style YAML mappings/,
+    );
+
+    // Nested flow-style matrix or step mappings cannot hide excludes or conditions.
+    const flowMatrixExclude = workflow.replace(
+      "      matrix:\n        browser: [firefox, webkit]\n",
+      "      matrix: { browser: [firefox, webkit], exclude: [{ browser: webkit }] }\n",
+    );
+    assert.notEqual(flowMatrixExclude, workflow);
+    assert.throws(
+      () => assertCiQualificationGates(flowMatrixExclude),
+      /flow-style YAML mappings|must not exclude matrix legs|is not a job/,
+    );
+    const flowSourceStep = workflow.replace(
+      "      - name: Bind the checkout to the hosted workflow source\n",
+      "      - { name: Bind, if: github.ref == 'refs/heads/main', run: 'true' }\n      - name: Bind the checkout to the hosted workflow source\n",
+    );
+    assert.notEqual(flowSourceStep, workflow);
+    assert.throws(
+      () => assertCiQualificationGates(flowSourceStep),
+      /flow-style YAML mappings/,
     );
   });
 
