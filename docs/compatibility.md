@@ -535,12 +535,19 @@ in `edge.rejected_images` with its finding and CI run, and add it to
 
 ## Post-1.0.0 Admin API adoption
 
-Optional Edge v1.0.1 Admin API list enhancements tracked for 1.x minor releases
-(Foundry v1.0.0 targets qualification against Edge v1.0.1 with its existing
-bounded collection traversal and Edge-source drift checks):
+**Explicit v1.0.0 scope decision:** An earlier pre-1.0 checklist proposed
+adopting Edge's four new Admin API list parameters (`q=`, `ids=`,
+`applies_to_proxy=`, and `pagination.revision` / `if_revision`) inside the
+1.0.0 pin pull request. For v1.0.0 GA, Foundry deliberately keeps its verified,
+qualified `offset`/`limit` traversal and defers those four list-query
+optimizations to 1.x minor releases so v1.0.0 ships without rewriting list
+hooks during the GA release bump (while adopting Edge v1.0.1's `HEAD` health
+operations, exact-path namespace route guards, atomic `If-Match` managed TLS
+precondition, and `plugin-config-sensitivity` vocabulary parity in v1.0.0):
 
-- **Server-side list search (`q=`), bulk ID resolution (`ids=`),
-  `applies_to_proxy=`, and `pagination.revision` / `if_revision`.** Adopt
+- **Server-side list search (`q=`), bulk ID resolution (`ids=`), and
+  `pagination.revision` / `if_revision` (proxies, consumers, upstreams, and
+  plugin configs), plus `applies_to_proxy=` (`GET /plugins/config`).** Adopt
   Edge v1.0.1's server-side list parameters across `src/api/proxies.ts`,
   `src/api/upstreams.ts`, `src/api/consumers.ts`, `src/api/plugins.ts`, and
   `src/api/pagination.ts` (preserving API specs' client-side search until Edge

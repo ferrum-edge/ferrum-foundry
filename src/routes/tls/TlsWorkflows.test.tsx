@@ -753,6 +753,8 @@ describe("managed TLS material", () => {
     collections.certificates = [stored];
     mutate.mockImplementation(async (request) => {
       expect(request.headers.get("If-Match")).toBe('"managed-tls-etag-1"');
+      // Another operator rotated and renamed the record between read and PUT.
+      collections.certificates = [{ ...stored, name: "Edge Certificate v2", updated_at: "2026-09-03T00:00:00Z" }];
       return Response.json(
         { error: "managed TLS record 'edge-cert' has changed since the supplied If-Match entity-tag was issued" },
         { status: 412 },
@@ -763,10 +765,18 @@ describe("managed TLS material", () => {
     await openRotation("certificate");
     await fill(getByRole(dialog(), "textbox", { name: "Certificate (PEM)" }), certPem);
     await fill(getByRole(dialog(), "textbox", { name: "Private Key (PEM)" }), keyPem);
+    const readsBefore = listReads("certificates");
     await click("Rotate", dialog());
     await settle(() => expect(dialog().textContent).toContain("changed after you opened Rotate"));
     expect(writes()).toHaveLength(1);
     expect(popup).not.toHaveBeenCalled();
+    // The list refreshes so closing and reopening Rotate starts from the current record.
+    await settle(() => expect(listReads("certificates")).toBeGreaterThan(readsBefore));
+    await click("Close", dialog());
+    await settle(() => expect(panel().textContent).toContain("Edge Certificate v2"));
+    const rotate = getByRole(panel(), "button", { name: "Rotate certificate Edge Certificate v2" });
+    await act(async () => rotate.click());
+    expect(inputByLabel(dialog(), "Name").value).toBe("Edge Certificate v2");
   });
 
   it("refuses a rotation before PUT when the verification read carries no strong ETag", async () => {

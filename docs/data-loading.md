@@ -210,10 +210,11 @@ namespace they started in, so a switch cannot abandon a rollback halfway.
 
 ## Post-1.0.0 adoption of Edge v1.0.1 list capabilities
 
-Ferrum Edge v1.0.1 ships `q=`, `ids=`, `applies_to_proxy=`, and
-`pagination.revision` / `if_revision` on proxies, consumers, upstreams, and
-plugin configs. Foundry v1.0.0 keeps its verified `offset`/`limit` traversal
-and tracks adopting those parameters in 1.x minor releases:
+Ferrum Edge v1.0.1 ships `q=`, `ids=`, and `pagination.revision` / `if_revision`
+on proxies, consumers, upstreams, and plugin configs, plus `applies_to_proxy=`
+on `GET /plugins/config`. Foundry v1.0.0 keeps its verified `offset`/`limit`
+traversal and deliberately defers adopting those parameters to 1.x minor
+releases (see `docs/compatibility.md`):
 
 - **Server-side search (`q=`).** Search terms on list pages currently traverse
   the collection (cancellably, abandoned when the term changes); 1.x adoption

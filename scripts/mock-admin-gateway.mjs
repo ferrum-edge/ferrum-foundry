@@ -1583,7 +1583,7 @@ export const server = createServer(async (req, res) => {
       kind: `admin/tls/${collection}`,
       ifMatch,
     });
-    return send(status, payload, headers);
+    return send(status, payload, 'application/json', headers);
   }
 
   /* backup / restore / batch */

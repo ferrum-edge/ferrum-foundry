@@ -360,6 +360,7 @@ function ManagedRecordsTab({ config }: { config: ManagedTabConfig }) {
       forgetSubmissions();
     } catch (err) {
       if (err instanceof ManagedRecordChangedError) {
+        void queryClient.invalidateQueries({ queryKey: ["tls", "managed", config.collection] });
         setDialogNotice(
           "This record changed after you opened Rotate, so nothing was written: rotating " +
             "would have overwritten a concurrent update. Close this dialog and " +

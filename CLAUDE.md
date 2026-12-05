@@ -309,7 +309,8 @@ See `docs/concurrent-edits.md`.
   plugin membership plans keep their semantics. Never use them to bypass a
   refused editor write. An untagged re-read after a `412` was already refused.
 - Send `If-Match` only on `PUT`/`DELETE` of the four resource item paths
-  (proxies, upstreams, consumers, plugin configs) and on the indexed
+  (proxies, upstreams, consumers, plugin configs), on managed TLS item `PUT`
+  rotations (`replaceManagedRecord`, Edge v1.0.1+), and on the indexed
   credential delete, and only a strong tag from a read. Anywhere else, or a
   malformed or empty value, is a `400`.
 - The indexed credential delete (`consumers.deleteCredentialByIndex`) carries
