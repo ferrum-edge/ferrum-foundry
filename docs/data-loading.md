@@ -208,23 +208,28 @@ Membership plans (`src/lib/pluginMembership.ts`) deliberately pass **no**
 signal. A plan's listing, preflight, apply, and rollback must finish in the
 namespace they started in, so a switch cannot abandon a rollback halfway.
 
-## Still blocked on `ferrum-edge`
+## Post-1.0.0 adoption of Edge v1.0.1 list capabilities
 
-- **Server-side search.** There is no search or filter parameter, so a search
-  term on a list page traverses the collection (cancellably, and abandoned when
-  the term changes). Capping that traversal would return wrong results, so a
-  bounded search needs an upstream API.
-- **Bounded effective-policy queries.** `?proxy_id=` answers "which
-  proxy-scoped configurations target proxy X", not "which configurations apply
-  to it". Global and proxy-group configurations would need a scope filter the
-  admin API does not have. Until then, the complete traversal keeps the
-  authorization answer truthful.
-- **Snapshot-consistent traversal.** Offset pages carry no collection
-  revision, so an equal-cardinality change during a traversal can only be
-  detected when it repeats a record. A revision or snapshot cursor on the list
-  routes would let a complete traversal prove it saw one coherent collection.
-- **Bulk reference resolution.** An `ids=` filter on `GET /upstreams` would
-  replace up to twenty per-row reads with one request.
+Ferrum Edge v1.0.1 ships `q=`, `ids=`, and `pagination.revision` / `if_revision`
+on proxies, consumers, upstreams, and plugin configs, plus `applies_to_proxy=`
+on `GET /plugins/config`. Foundry v1.0.0 keeps its verified `offset`/`limit`
+traversal and deliberately defers adopting those parameters to 1.x minor
+releases (see `docs/compatibility.md`):
+
+- **Server-side search (`q=`).** Search terms on list pages currently traverse
+  the collection (cancellably, abandoned when the term changes); 1.x adoption
+  will delegate proxy, consumer, upstream, and plugin-config search to `q=`
+  while preserving API specs' client-side search until Edge ships parity
+  filtering.
+- **Bounded effective-policy queries (`applies_to_proxy=`).** `?proxy_id=`
+  answers only proxy-scoped configurations targeting proxy X; 1.x adoption will
+  switch detail effective-policy reads to `applies_to_proxy=`.
+- **Snapshot-consistent traversal (`pagination.revision` / `if_revision`).**
+  Complete traversals currently rely on bounded offset paging; 1.x adoption
+  will pass `if_revision` across pages to detect equal-cardinality changes.
+- **Bulk reference resolution (`ids=`).** On-screen proxy and upstream
+  references currently issue one read per ID; 1.x adoption will batch them with
+  `ids=`.
 
 ## Coverage
 

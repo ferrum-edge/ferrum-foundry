@@ -308,6 +308,9 @@ describe("Foundry's Edge source transcriptions", () => {
     assert.equal(edgeNamespaceScopedKind("/plugins"), undefined);
     assert.equal(edgeNamespaceScopedKind("/plugins/")?.kind, "plugins");
     assert.equal(edgeNamespaceScopedKind("/config/apply-status"), undefined);
+    assert.equal(edgeNamespaceScopedKind("/config/export/"), undefined);
+    assert.equal(edgeNamespaceScopedKind("/gateway-trust/status/"), undefined);
+    assert.equal(edgeNamespaceScopedKind("/gateway-trust/other"), undefined);
   });
 
   it("name every gateway mode, and the placeholder modes among them", () => {

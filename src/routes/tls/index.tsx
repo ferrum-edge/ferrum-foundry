@@ -5,7 +5,7 @@
 /* ------------------------------------------------------------------ */
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type Query } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/Tabs";
 import { Card } from "@/components/ui/Card";
@@ -51,6 +51,7 @@ import {
   useValidateTlsMaterial,
 } from "@/hooks/useTls";
 import { classifyUnobservedOutcome, MutationOutcomeUnknownError } from '@/api/mutationOutcome';
+import { GuardVerificationError } from "@/api/conditionalWrite";
 import {
   acmeOrderInProgress,
   AcmeFinalizationUnknownError,
@@ -252,6 +253,21 @@ const MANAGED_TABS: ManagedTabConfig[] = [
   },
 ];
 
+// Conflicted managed-TLS rotations are keyed by the live TanStack Query
+// instance rather than mounted tab state or queryHash: the guard survives tab
+// remounts while that cached page stays alive, and expires automatically if
+// the query is evicted and replaced by a fresh Query instance.
+const staleManagedRotations = new WeakMap<Query, Map<string, number>>();
+
+function getStaleManagedRotations(query: Query): Map<string, number> {
+  let map = staleManagedRotations.get(query);
+  if (!map) {
+    map = new Map<string, number>();
+    staleManagedRotations.set(query, map);
+  }
+  return map;
+}
+
 function ManagedRecordsTab({ config }: { config: ManagedTabConfig }) {
   const formId = useId();
   const { toast } = useToast();
@@ -275,7 +291,23 @@ function ManagedRecordsTab({ config }: { config: ManagedTabConfig }) {
   // A write whose answer was lost, or a rotation refused because the record
   // changed: reported inside the dialog, which then offers no second submit.
   const [dialogNotice, setDialogNotice] = useState<string | null>(null);
+  const listQueryKey = ["tls", "managed", config.collection, { offset, limit: TLS_PAGE_SIZE }] as const;
+  const [, setStaleRevision] = useState(0);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const writing = createRecord.isPending || rotateRecord.isPending;
+
+  const listQuery = queryClient.getQueryCache().find({ queryKey: listQueryKey, exact: true });
+  const isRotateAwaitingRefresh = (id: string) => {
+    if (!listQuery) return false;
+    const staleCount = staleManagedRotations.get(listQuery)?.get(id);
+    return staleCount !== undefined && staleCount === listQuery.state.dataUpdateCount;
+  };
 
   const records = data?.data ?? [];
   const setField = (key: string, value: string) => {
@@ -312,6 +344,7 @@ function ManagedRecordsTab({ config }: { config: ManagedTabConfig }) {
   };
 
   const openRotate = (target: ManagedTlsRecord) => {
+    if (isRotateAwaitingRefresh(target.id)) return;
     setRotateTarget(target);
     setForm({ name: target.name ?? "" });
     setFieldErrors({});
@@ -359,11 +392,44 @@ function ManagedRecordsTab({ config }: { config: ManagedTabConfig }) {
       forgetSubmissions();
     } catch (err) {
       if (err instanceof ManagedRecordChangedError) {
+        if (rotateTarget) {
+          const staleId = rotateTarget.id;
+          const snapshots: Array<[Query, number]> = [];
+          for (const query of queryClient.getQueryCache().findAll({ queryKey: ["tls", "managed", config.collection] })) {
+            const count = query.state.dataUpdateCount;
+            getStaleManagedRotations(query).set(staleId, count);
+            snapshots.push([query, count]);
+          }
+          setStaleRevision((revision) => revision + 1);
+          void queryClient
+            .invalidateQueries({ queryKey: ["tls", "managed", config.collection] })
+            .finally(() => {
+              let cleared = false;
+              for (const [query, count] of snapshots) {
+                if (query.state.dataUpdateCount !== count) {
+                  const map = staleManagedRotations.get(query);
+                  if (map?.get(staleId) === count) {
+                    map.delete(staleId);
+                    cleared = true;
+                  }
+                }
+              }
+              if (cleared && mountedRef.current) {
+                setStaleRevision((revision) => revision + 1);
+              }
+            });
+        } else {
+          void queryClient.invalidateQueries({ queryKey: ["tls", "managed", config.collection] });
+        }
         setDialogNotice(
-          "This record changed after you opened Rotate, so nothing was sent: rotating " +
-            "would have replaced its newer name or description. Close this dialog and " +
+          "This record changed after you opened Rotate, so nothing was written: rotating " +
+            "would have overwritten a concurrent update. Close this dialog and " +
             "open Rotate again to start from its current version.",
         );
+        return;
+      }
+      if (err instanceof GuardVerificationError) {
+        setDialogNotice(err.message);
         return;
       }
       if (err instanceof ManagedRecordUnverifiableError) {
@@ -452,10 +518,14 @@ function ManagedRecordsTab({ config }: { config: ManagedTabConfig }) {
                 <Button
                   variant="secondary"
                   size="sm"
-                  disabled={!canWrite.allowed}
+                  disabled={!canWrite.allowed || isRotateAwaitingRefresh(record.id)}
                   onClick={() => openRotate(record)}
                   aria-label={`Rotate ${config.recordLabel} ${record.name || record.id}`}
-                  title={`Rotate ${config.recordLabel} ${record.name || record.id}`}
+                  title={isRotateAwaitingRefresh(record.id)
+                    ? (page.isFetching
+                      ? `Refreshing ${config.recordLabel} ${record.name || record.id}`
+                      : `Reload ${config.title} before rotating ${record.name || record.id}`)
+                    : `Rotate ${config.recordLabel} ${record.name || record.id}`}
                 >
                   Rotate
                 </Button>

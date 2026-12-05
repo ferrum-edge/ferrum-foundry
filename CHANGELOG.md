@@ -7,8 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-04
+
+### Added
+
+- **Expanded 1.0.0 qualification envelope (#759, #758).** Hosted CI now
+  qualifies `database` mode on SQLite, PostgreSQL, MySQL, and MongoDB, plus
+  `file`, `cp` + `dp`, and `mesh` gateway modes, Firefox and WebKit browser
+  journeys alongside Chromium, and 1,000-proxy / 1,000-upstream BFF scale reads
+  (`server/routes/scale.gateway.test.ts`).
+- **Diagnostic reference lookup (#757, ADR 0001).** Status page lookup resolves
+  gateway `X-Ferrum-Diagnostic-Ref` references through a dedicated, bounded BFF
+  route (`GET /api/diagnostics/lookup`) using per-lookup `diagnostics:read`
+  tokens restricted to roles explicitly listed in `FERRUM_DIAGNOSTICS_ROLES`
+  (empty by default).
+- **Effective policy and Edge source parity (#760).** Proxy and Consumer views
+  compute effective authentication and access-control policy using Edge's
+  verified default plugin chain order, and `npm run check:edge-source-parity`
+  verifies `PLUGIN_DEFAULT_PRIORITY`, `EDGE_NAMESPACE_SCOPED_KINDS` and route
+  allowlists, and `METRICS_MODES` / `NO_PROXY_STATE_MODES` directly against the
+  pinned Ferrum Edge source.
+- **Managed TLS rotation with atomic `If-Match` and two-session concurrent edit
+  journey (#756).** In-place managed TLS rotation (`replaceManagedRecord`) now
+  requires a strong `ETag` from its fresh verification read, sends `If-Match` on
+  `PUT /admin/tls/{collection}/{id}`, and surfaces `412` as
+  `ManagedRecordChangedError`.
+
 ### Security
 
+- Temporarily switch the runtime stage in `docker/Dockerfile` from
+  `gcr.io/distroless/nodejs24-debian13:nonroot` (whose latest upstream digest
+  still ships `libssl3t64` `3.5.9-1~deb13u1`) to digest-pinned
+  `node:24-trixie-slim` with pinned Debian 13 upgrades
+  (`libssl3t64=3.5.10-1~deb13u1`, `openssl-provider-legacy=3.5.10-1~deb13u1`,
+  `libzstd1=1.5.7+dfsg-1+deb13u1`) to clear `CVE-2026-107494`,
+  `CVE-2026-124709`, and `CVE-2026-124851`. Node package managers (`npm`,
+  `npx`, `corepack`, `yarn`) are removed, Node is exposed at `/nodejs/bin/node`
+  as the entrypoint, and the container runs as numeric `65532:65532` (a shell
+  and `apt`/`dpkg` remain until returning to distroless).
 - Clear the BFF's trusted-proxy proof secret (`X-Ferrum-Auth-Secret`) and
   identity headers (`X-Forwarded-User`, `X-Ferrum-Role`, `X-Ferrum-Namespaces`)
   on both `location /oauth2/` and `location = /oauth2/auth` in the deployment
@@ -21,49 +57,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Pin published Ferrum Edge v1.0.1 (`a2974b9f`, index `sha256:c86003cf…`,
+  `linux/amd64` `sha256:cb3a7738…`, `linux/arm64` `sha256:55b1bfcb…`) for
+  Foundry v1.0.0. Package and lockfile root versions move to `1.0.0`, the
+  starter Compose `demo-gateway` and local-run instructions use the new digest,
+  and `docs/compatibility.json` records the full 1.0.0 qualification envelope.
+- Re-vendor `contracts/ferrum-contracts/` from the SSH-signed
+  `contracts-edge-1.0.1` tag (`fe3d0661d5262fb920fe44c481b73f1bd1c5df7d`, 39
+  scoped files, adding `vocabularies/plugin-config-sensitivity.json` and its
+  schema) so vocabularies bind Edge v1.0.1 (`a2974b9f`), OpenAPI SHA-256
+  `f8f15740…`, and released Alloy v0.1.0 (`c949978d`),
+  `scripts/ferrum-contracts.test.mjs` verifies `PLUGIN_SENSITIVITY` and
+  `KAFKA_SAFE_PRODUCER_PROPERTIES` against the canonical sensitivity vocabulary,
+  and `POST /api/service-manifest/preview` enforces the canonical
+  `ferrum-contracts#74` and `ferrum-contracts#82` `service-manifest` v1 schema
+  rules across all 31 shared manifest fixtures (5 valid, 26 invalid).
+- Align Edge source parity (`server/proxy-path.ts` exact-path guards for
+  `/config/export` and `/gateway-trust/status`, allowlist digest `54c76ecf…`),
+  `docs/admin-api-coverage.md` (121 operations across 75 paths, adding
+  `HEAD /live`, `HEAD /health`, and `HEAD /status`), guided plugin schemas
+  (`PLUGIN_SCHEMA_SPEC.ref` at `a2974b9f`, `info.version: 1.0.1`),
+  `SubsetTrafficPolicy` (`SUBSET_TRAFFIC_POLICY_SOURCE`), and
+  `PLUGIN_SENSITIVITY` (82 plugins, including the 16 plugins updated since
+  v0.9.20 in #728) with Ferrum Edge v1.0.1.
 - Align Cluster and TLS Management views with Ferrum Edge's Admin API contract:
   handle nullable `control_plane` in data-plane `GET /cluster` responses
   (including stale refresh wording when a refresh fails), add the `"recovered"`
   TLS event outcome with green badge styling and filter option, and move the
   TLS events `outcome` filter into URL search state so changing outcome from
   page 2+ resets `offset=0` atomically in one navigation.
-- Pin published Ferrum Edge v0.9.21 (`f9915358`, index `sha256:e6b0e480…`,
-  `linux/amd64` `sha256:dff4c3af…`, `linux/arm64` `sha256:f7811d35…`) for the
-  unreleased Foundry v0.5.7 candidate (#728). Package and lockfile root
-  versions move to `0.5.7`, the starter Compose `demo-gateway` and local-run
-  instructions use the new digest, and the published v0.5.6 / Edge v0.9.20
-  record stays immutable. Edge v0.9.21 retains the same 82 plugins, priorities,
-  stream protocol matrix, and `provisioned-by` attribution, backed by
-  re-vendored `contracts-edge-0.9.21` (#723).
-- Sync `PLUGIN_SENSITIVITY` and `PLUGIN_SENSITIVITY_SOURCE` to Ferrum Edge
-  v0.9.21 (`f9915358`, #728): add the 14 plugin deltas named in #728
-  (`request_termination`, `transaction_debugger`, `ai_semantic_firewall`,
-  `waf`, `openapi_validator`, `ai_tool_governor`, `mcp_gateway`, `opa`,
-  `mesh_route_dispatch`, `request_mirror`, `mtls_auth`, `soap_ws_security`,
-  `udp_logging`, `mesh_authz`) plus `redis_url` on `jwks_auth`, `hmac_auth`,
-  and `soap_ws_security` added in v0.9.21. Pre-save placeholder checks and
-  failed-write redaction now classify `endpoint-path`, `certificate`, and
-  `private-key` sites directly from the pinned table.
-- Re-review guided plugin schemas (`PLUGIN_SCHEMA_SPEC.ref` and the updated
-  `RateLimitingConfig` / `RateLimitingRuleConfig` digests) and
-  `SubsetTrafficPolicy` (`SUBSET_TRAFFIC_POLICY_SOURCE`) at Edge v0.9.21
-  (`f9915358`); no guided descriptor or server-owned subset field list changed.
-
-### Fixed
-
-- Re-vendor `contracts/ferrum-contracts/` from the SSH-signed
-  `contracts-edge-0.9.21` tag (`92d8da5be93ea1ece9f47729b1f7aa10ae8a7c3f`, 37
-  scoped files) so `POST /api/service-manifest/preview` enforces the canonical
-  `ferrum-contracts#74` and `ferrum-contracts#82` `service-manifest` v1 schema
-  rules directly: `api.public_path` ≤ 500, `api.service_base_path` ≤ 2,049,
-  `upstream.host` ≤ 255 code points, `health.path` ≤ 2,048,
-  `health.interval_seconds` ≤ 3,600, `health.timeout_ms` and `timeouts.*`
-  ≤ 86,400,000, control-character rules on paths and `upstream.host`, and the
-  `gateway.otel_endpoint` cleartext loopback IP-literal rule (#723). Remove the
-  temporary cleartext-OTLP fixture rewrite overlay #735 carried for the older
-  `contracts-edge-0.9.20` fixtures and cover all 31 shared manifest fixtures
-  (5 valid, 26 invalid) with single-defect repairs through the registered BFF
-  route.
+- Drop pre-1.0 compatibility shims and historical 0.x release notes (#770).
 
 ## [0.5.6] - 2026-11-21
 
@@ -1781,7 +1804,8 @@ First public release of Ferrum Foundry.
 - Release channels are monotonic: tags are validated and ancestry-checked before registry access, prereleases never advance stable tags, and promotion runs through a fail-closed FIFO queue (#155).
 - Scheduled live branch deletion replaced with dry-run planning plus a separately approved, exact-SHA-revalidated deletion path (#155).
 
-[Unreleased]: https://github.com/ferrum-edge/ferrum-foundry/compare/v0.5.6...HEAD
+[Unreleased]: https://github.com/ferrum-edge/ferrum-foundry/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/ferrum-edge/ferrum-foundry/compare/v0.5.6...v1.0.0
 [0.5.6]: https://github.com/ferrum-edge/ferrum-foundry/compare/v0.5.5...v0.5.6
 [0.5.5]: https://github.com/ferrum-edge/ferrum-foundry/compare/v0.5.4...v0.5.5
 [0.5.4]: https://github.com/ferrum-edge/ferrum-foundry/compare/v0.5.3...v0.5.4

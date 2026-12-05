@@ -91,9 +91,9 @@ node scripts/demo-traffic-client.mjs mixed
 ### Running the gateway locally
 
 Run the Ferrum Edge image CI pins, by digest, so local results match CI. It is
-the published Ferrum Edge v0.9.21 release selected for the Foundry v0.5.7
-candidate; hosted pairing qualification is pending. The published Foundry
-v0.5.6 / Edge v0.9.20 pairing and earlier pairings remain in history.
+the published Ferrum Edge v1.0.1 release selected for the Foundry v1.0.0
+candidate; hosted pairing qualification is pending. Pre-1.0 pairings remain in
+history.
 `edge.image` in `docs/compatibility.json` is the single source: CI reads it
 (`node scripts/supported-pairing.mjs edge-image`), and
 `scripts/supported-pairing.test.mjs` fails if the starter, this command, or any
@@ -112,7 +112,7 @@ docker run --rm -d --name ferrum-edge \
   -e FERRUM_ADMIN_BIND_ADDRESS=0.0.0.0 \
   -e FERRUM_ALLOW_INSECURE_ADMIN_HTTP=true \
   -p 127.0.0.1:9000:9000 -p 127.0.0.1:8000:8000 \
-  ferrumedge/ferrum-edge@sha256:e6b0e4801609ea928b561494c6c5ed518ba97908d6e2dfcb6dd59998eb4f93be run -m database -v
+  ferrumedge/ferrum-edge@sha256:c86003cf66cf4906e9c9753f6570525c9b5a477b32eeebdf313a1821e9bce631 run -m database -v
 ```
 
 The plaintext admin bind above is a local-development exception; Docker's port
@@ -308,10 +308,15 @@ See `docs/concurrent-edits.md`.
   calls use `replaceFromRead` and retain their fallback; low-level helpers and
   plugin membership plans keep their semantics. Never use them to bypass a
   refused editor write. An untagged re-read after a `412` was already refused.
-- Send `If-Match` only on `PUT`/`DELETE` of the four resource item paths
-  (proxies, upstreams, consumers, plugin configs) and on the indexed
-  credential delete, and only a strong tag from a read. Anywhere else, or a
-  malformed or empty value, is a `400`.
+- Foundry sends `If-Match` on `PUT`/`DELETE` of the four resource item paths
+  (proxies, upstreams, consumers, plugin configs), on managed TLS item `PUT`
+  rotations (`replaceManagedRecord`, Edge v1.0.1+), and on the indexed
+  credential delete, and only with a strong tag from a fresh read. Edge v1.0.1
+  also accepts `If-Match` on managed TLS and ACME certificate `PUT`/`DELETE`
+  and `allow_overwrite` `POST` writes, per-type credential mutations, and
+  `POST /restore`, and returns `400` on mutating routes without precondition
+  support or for malformed or empty `If-Match` headers on routes that evaluate
+  them.
 - The indexed credential delete (`consumers.deleteCredentialByIndex`) carries
   the consumer `ETag` of the read the operator selected the index from
   (`consumerEtag`, kept on the rendered consumer by `shareTaggedRead`). A
@@ -422,12 +427,13 @@ See `docs/concurrent-edits.md`.
   already used", synchronously, so it escapes a trailing `.catch()`. Read error
   bodies with `getApiErrorDetail()` / `extractApiErrorData()`, never by cloning
   the response.
-- Admin API list endpoints accept **`offset` and `limit` only** — no search,
-  filter, or reference query — with one exception: `GET /plugins/config?proxy_id=`
-  (Edge v0.9.7+) lists the proxy-scoped configurations targeting one proxy.
-  `plugins.listConfigsForProxy()` uses it and refuses a response the filter did
-  not narrow. It cannot answer effective policy, which also needs global and
-  proxy-group configurations. See `docs/data-loading.md`.
+- Foundry v1.0.0 queries Admin API list endpoints with **`offset` and `limit`**
+  (plus `GET /plugins/config?proxy_id=`, which `plugins.listConfigsForProxy()`
+  uses and refuses if the response was not narrowed). Edge v1.0.1 also added
+  `q=`, `ids=`, `applies_to_proxy=`, and `pagination.revision` / `if_revision`,
+  which Foundry tracks for 1.x adoption (`docs/compatibility.md`,
+  `docs/data-loading.md`). `proxy_id=` cannot answer effective policy, which
+  also needs global and proxy-group configurations.
 - Keep ordinary navigation bounded: a list page fetches one page, references
   are resolved for the rows on screen (`useUpstreamReferences`), and expensive
   secondary views load when their tab opens. A *summary* that would need a

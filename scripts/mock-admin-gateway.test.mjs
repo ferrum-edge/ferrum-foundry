@@ -960,6 +960,31 @@ test("an indexed revoke under another namespace neither reads nor mutates the co
     const after = await (await call("GET", "/consumers/consumer-mobile-app", "ferrum")).json();
     assert.equal(after.credentials.keyauth.length, 2, "the ferrum consumer is untouched");
     assert.equal((await call("GET", "/consumers/consumer-mobile-app", "ferrum")).headers.get("etag"), tag);
+
+    // Managed TLS item reads return a strong ETag and PUT honors If-Match.
+    const listResp = await fetch(`${base}/admin/tls/certificates`);
+    assert.equal(listResp.status, 200);
+    const listJson = await listResp.json();
+    const certId = listJson.data[0].id;
+    const itemResp = await fetch(`${base}/admin/tls/certificates/${certId}`);
+    assert.equal(itemResp.status, 200);
+    const certEtag = itemResp.headers.get("etag");
+    assert.ok(certEtag && certEtag.startsWith('"'), "managed TLS GET returns a strong ETag");
+    const itemJson = await itemResp.json();
+    assert.equal(itemJson.id, certId);
+    const stalePut = await fetch(`${base}/admin/tls/certificates/${certId}`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", "if-match": '"stale-etag"' },
+      body: JSON.stringify({ name: "Rotated" }),
+    });
+    assert.equal(stalePut.status, 412);
+    const okPut = await fetch(`${base}/admin/tls/certificates/${certId}`, {
+      method: "PUT",
+      headers: { "content-type": "application/json", "if-match": certEtag },
+      body: JSON.stringify({ name: "Rotated" }),
+    });
+    assert.equal(okPut.status, 200);
+    assert.equal((await okPut.json()).name, "Rotated");
   } finally {
     if (child.exitCode === null && child.signalCode === null) {
       const exited = once(child, "exit");

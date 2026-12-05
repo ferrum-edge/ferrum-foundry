@@ -2,7 +2,8 @@
 /*  Ferrum Foundry – TLS management API (types + endpoints)           */
 /* ------------------------------------------------------------------ */
 
-import { FLEET_GLOBAL, REDACT_ERRORS, SILENT_ERRORS, proxyApi } from "./client";
+import { FLEET_GLOBAL, HANDLED_STATUSES, REDACT_ERRORS, SILENT_ERRORS, proxyApi } from "./client";
+import { GuardVerificationError, isPreconditionFailed, strongEtag } from "./conditionalWrite";
 import type { PaginatedResponse, PaginationParams } from "./types";
 import {
   ACME_MAX_WAIT_MS,
@@ -474,7 +475,7 @@ export type ManagedRecordBasis = Pick<ManagedTlsRecord, "updated_at" | "name" | 
  */
 export class ManagedRecordChangedError extends Error {
   constructor(readonly id: string) {
-    super(`Managed TLS record ${id} changed after the rotation was opened; nothing was sent`);
+    super(`Managed TLS record ${id} changed after the rotation was opened; nothing was written`);
     this.name = "ManagedRecordChangedError";
   }
 }
@@ -487,16 +488,26 @@ export class ManagedRecordUnverifiableError extends Error {
   }
 }
 
+async function readManagedRecordTagged(
+  collection: ManagedTlsCollection,
+  id: string,
+): Promise<{ readonly value: ManagedTlsRecord; readonly etag: string | null }> {
+  const response = await proxyApi.get(
+    `admin/tls/${pathSegment(collection)}/${pathSegment(id)}`,
+    {
+      context: FLEET_GLOBAL_SILENT_CONTEXT,
+      retry: 0,
+    },
+  );
+  const value = await response.json<ManagedTlsRecord>();
+  return { value, etag: strongEtag(response.headers.get("etag")) };
+}
+
 export async function getManagedRecord(
   collection: ManagedTlsCollection,
   id: string,
 ): Promise<ManagedTlsRecord> {
-  return proxyApi
-    .get(`admin/tls/${pathSegment(collection)}/${pathSegment(id)}`, {
-      context: FLEET_GLOBAL_SILENT_CONTEXT,
-      retry: 0,
-    })
-    .json<ManagedTlsRecord>();
+  return (await readManagedRecordTagged(collection, id)).value;
 }
 
 /**
@@ -506,11 +517,13 @@ export async function getManagedRecord(
  * configuration cannot be deleted, so replacing it is how its material
  * changes.
  *
- * Edge replaces the whole record and offers no conditional write for the
- * managed TLS store, so the record is re-read first and the rotation refused
- * (`ManagedRecordChangedError`) when it no longer matches `basis`, the version
- * the operator opened. A change landing between that read and the `PUT`
- * cannot be detected.
+ * The record is re-read fresh to verify it still matches `basis` (the version
+ * the operator opened) and to obtain its strong `ETag` (Edge v1.0.1+
+ * conditional managed TLS writes). If no strong `ETag` is present, rotation
+ * fails closed with `GuardVerificationError` before sending any `PUT`. The
+ * `PUT` sends `If-Match` so a concurrent write landing between the verification
+ * read and the replacement is refused atomically with `412` and reported as
+ * `ManagedRecordChangedError`.
  */
 export async function replaceManagedRecord(
   collection: ManagedTlsCollection,
@@ -519,8 +532,9 @@ export async function replaceManagedRecord(
   basis: ManagedRecordBasis,
 ): Promise<ManagedTlsRecord> {
   let current: ManagedTlsRecord;
+  let etag: string | null;
   try {
-    current = await getManagedRecord(collection, id);
+    ({ value: current, etag } = await readManagedRecordTagged(collection, id));
   } catch (error) {
     throw new ManagedRecordUnverifiableError(id, error);
   }
@@ -531,16 +545,27 @@ export async function replaceManagedRecord(
   ) {
     throw new ManagedRecordChangedError(id);
   }
-  return withRedactedFailure(secretValues(data), () =>
-    proxyApi
-      .put(`admin/tls/${pathSegment(collection)}/${pathSegment(id)}`, {
-        json: data,
-        // Never replayed: a lost answer is reported as an unknown outcome.
-        retry: 0,
-        context: FLEET_GLOBAL_SILENT_CONTEXT,
-      })
-      .json<ManagedTlsRecord>(),
-  );
+  if (etag === null) {
+    throw new GuardVerificationError("save");
+  }
+  try {
+    return await withRedactedFailure(secretValues(data), () =>
+      proxyApi
+        .put(`admin/tls/${pathSegment(collection)}/${pathSegment(id)}`, {
+          json: data,
+          headers: { "If-Match": etag },
+          // Never replayed: a lost answer is reported as an unknown outcome.
+          retry: 0,
+          context: { ...FLEET_GLOBAL_SILENT_CONTEXT, [HANDLED_STATUSES]: [412] },
+        })
+        .json<ManagedTlsRecord>(),
+    );
+  } catch (error) {
+    if (isPreconditionFailed(error)) {
+      throw new ManagedRecordChangedError(id);
+    }
+    throw error;
+  }
 }
 
 export async function removeManagedRecord(

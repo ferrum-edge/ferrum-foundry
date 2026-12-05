@@ -100,13 +100,14 @@ the org's central contract store, in
 [`contracts/ferrum-contracts/PIN`](../contracts/ferrum-contracts/PIN).
 The pinned files and the local plugin names and provisioning markers are checked
 by `scripts/ferrum-contracts.test.mjs` in the normal contract test suite.
-The canonical pin is published `contracts-edge-0.9.21` at
-`92d8da5be93ea1ece9f47729b1f7aa10ae8a7c3f`, mapped to Edge v0.9.21. Besides the
-plugin catalog, the provisioning vocabulary and their vocabulary schemas, the
-pin includes the implemented service-manifest schema, every shared manifest
-fixture and the canonical invalid-expectations file for the
+The canonical pin is published `contracts-edge-1.0.1` at
+`fe3d0661d5262fb920fe44c481b73f1bd1c5df7d`, mapped to Edge v1.0.1. Besides the
+plugin catalog, the plugin-config sensitivity vocabulary, the provisioning
+vocabulary and their vocabulary schemas, the pin includes the implemented
+service-manifest schema, every shared manifest fixture and the canonical
+invalid-expectations file for the
 [Alloy preview consumer](alloy-manifest-preview.md). Every adopted file is
-byte-identical to the canonical commit. Foundry's 37-file scope includes no
+byte-identical to the canonical commit. Foundry's 39-file scope includes no
 deployment, egress-policy, diagnostic or header schemas or profile
 implementation. Release and qualification evidence is in
 [the compatibility record](compatibility.md).
@@ -127,8 +128,8 @@ refused with `400`. It also refuses a cleartext endpoint off loopback for `opa`,
 `serverless_function`, `otel_tracing`, `workload_metrics`, and `request_mirror`
 unless the plugin sets `allow_plaintext: true`, so the `opa` template names an
 `https://` OPA host and `request_mirror` points at `127.0.0.1`. The contract
-gate above verifies every template against the pinned Edge v0.9.21 image
-(`contracts-edge-0.9.21`).
+gate above verifies every template against the pinned Edge v1.0.1 image
+(`contracts-edge-1.0.1`).
 
 To bump the pin, choose a `contracts-edge-*` release, download the adopted
 vocabulary and schema files from that tag into the same paths, resolve the tag

@@ -55,6 +55,8 @@ let collections: Record<string, unknown[]>;
 let requests: Request[];
 let failReads: boolean;
 let readFailureStatus: number;
+let managedItemEtag: string | null;
+let holdCollectionRead: (() => Promise<void>) | null;
 const mutate = vi.fn<(request: Request) => Promise<Response>>();
 const popup = vi.fn();
 
@@ -67,6 +69,8 @@ beforeEach(() => {
   requests = [];
   failReads = false;
   readFailureStatus = 500;
+  managedItemEtag = '"managed-tls-etag-1"';
+  holdCollectionRead = null;
   mutate.mockReset();
   mutate.mockImplementation(async () => { throw new Error("Unexpected TLS mutation"); });
   popup.mockClear();
@@ -89,7 +93,9 @@ beforeEach(() => {
     const item = MANAGED_ITEM_PATTERN.exec(path);
     if (item) {
       const found = (collections[item[1]] as ManagedTlsRecord[]).find((entry) => entry.id === item[2]);
-      return found ? Response.json(found) : Response.json({ error: "not found" }, { status: 404 });
+      if (!found) return Response.json({ error: "not found" }, { status: 404 });
+      const headers = managedItemEtag ? { etag: managedItemEtag } : undefined;
+      return Response.json(found, headers ? { headers } : undefined);
     }
     if (!(path in collections)) throw new Error(`Unexpected TLS read: ${path}`);
     if (path === "events") {
@@ -108,6 +114,7 @@ beforeEach(() => {
       "certificates", "ca-bundles", "crls", "ocsp-responses", "jwks",
       "acme/certificates", "acme/orders", "acme/accounts",
     ].includes(path)) {
+      if (holdCollectionRead) await holdCollectionRead();
       const url = new URL(request.url);
       const offset = Number(url.searchParams.get("offset") ?? 0);
       const limit = Number(url.searchParams.get("limit") ?? 250);
@@ -702,6 +709,7 @@ describe("managed TLS material", () => {
     expect(itemReads).toHaveLength(1);
     expect(writes()).toHaveLength(1);
     expect(writes()[0].method).toBe("PUT");
+    expect(writes()[0].headers.get("If-Match")).toBe('"managed-tls-etag-1"');
     expect(new URL(writes()[0].url).pathname).toBe(`/api/proxy/admin/tls/${collection}/edge-cert`);
     expect(writes()[0].headers.has("X-Ferrum-Namespace")).toBe(false);
     expect(await writes()[0].json()).toEqual({
@@ -741,6 +749,117 @@ describe("managed TLS material", () => {
     await click("Close", dialog());
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     await settle(() => expect(cachedSubmissions(keyPem)).toEqual([]));
+  });
+
+  it("refuses a rotation atomically when the gateway answers 412 on If-Match", async () => {
+    const stored = managedRecord("certificates", "certificate");
+    collections.certificates = [stored];
+    let releaseRefresh: (() => void) | undefined;
+    mutate.mockImplementation(async (request) => {
+      expect(request.headers.get("If-Match")).toBe('"managed-tls-etag-1"');
+      // Another operator rotated and renamed the record between read and PUT.
+      collections.certificates = [{ ...stored, name: "Edge Certificate v2", updated_at: "2026-09-03T00:00:00Z" }];
+      holdCollectionRead = () => new Promise<void>((resolve) => {
+        releaseRefresh = () => {
+          holdCollectionRead = null;
+          resolve();
+        };
+      });
+      return Response.json(
+        { error: "managed TLS record 'edge-cert' has changed since the supplied If-Match entity-tag was issued" },
+        { status: 412 },
+      );
+    });
+    await mount("Certificates");
+    await settle(() => expect(panel().textContent).toContain(stored.source_uri));
+    await openRotation("certificate");
+    await fill(getByRole(dialog(), "textbox", { name: "Certificate (PEM)" }), certPem);
+    await fill(getByRole(dialog(), "textbox", { name: "Private Key (PEM)" }), keyPem);
+    const readsBefore = listReads("certificates");
+    await click("Rotate", dialog());
+    await settle(() => expect(dialog().textContent).toContain("changed after you opened Rotate"));
+    expect(writes()).toHaveLength(1);
+    expect(popup).not.toHaveBeenCalled();
+    // Wait until the post-conflict list refresh is in flight, then close before it resolves.
+    await settle(() => {
+      expect(listReads("certificates")).toBeGreaterThan(readsBefore);
+      expect(releaseRefresh).toBeDefined();
+    });
+    await click("Close", dialog());
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    // Rotate stays disabled while the cached row is still stale, even across tab remounts.
+    const staleRotate = getByRole(panel(), "button", { name: "Rotate certificate Edge Certificate" });
+    expect(staleRotate.disabled).toBe(true);
+    await act(async () => staleRotate.click());
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await selectTab("Inventory");
+    await selectTab("Certificates");
+    const remountedStaleRotate = getByRole(panel(), "button", { name: "Rotate certificate Edge Certificate" });
+    expect(remountedStaleRotate.disabled).toBe(true);
+    await act(async () => remountedStaleRotate.click());
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    // Once the list refresh finishes, Rotate re-enables seeded with the current record.
+    await act(async () => releaseRefresh!());
+    await settle(() => expect(panel().textContent).toContain("Edge Certificate v2"));
+    const rotate = getByRole(panel(), "button", { name: "Rotate certificate Edge Certificate v2" });
+    expect(rotate.disabled).toBe(false);
+    await act(async () => rotate.click());
+    expect(inputByLabel(dialog(), "Name").value).toBe("Edge Certificate v2");
+  });
+
+  it("re-enables Rotate when a failed conflict refresh is evicted and reloaded cleanly", async () => {
+    const stored = managedRecord("certificates", "certificate");
+    collections.certificates = [stored];
+    mutate.mockImplementation(async () => {
+      collections.certificates = [{ ...stored, name: "Edge Certificate v2", updated_at: "2026-09-03T00:00:00Z" }];
+      readFailureStatus = 404;
+      failReads = true;
+      return Response.json(
+        { error: "managed TLS record 'edge-cert' has changed since the supplied If-Match entity-tag was issued" },
+        { status: 412 },
+      );
+    });
+    await mount("Certificates");
+    await settle(() => expect(panel().textContent).toContain(stored.source_uri));
+    await openRotation("certificate");
+    await fill(getByRole(dialog(), "textbox", { name: "Certificate (PEM)" }), certPem);
+    await fill(getByRole(dialog(), "textbox", { name: "Private Key (PEM)" }), keyPem);
+    await click("Rotate", dialog());
+    await settle(() => expect(dialog().textContent).toContain("changed after you opened Rotate"));
+    await click("Close", dialog());
+    // The conflict refresh failed, so Rotate stays disabled on the stale cached row.
+    await settle(() => expect(panel().textContent).toContain("Managed Certificates could not refresh"));
+    expect(getByRole(panel(), "button", { name: "Rotate certificate Edge Certificate" }).disabled).toBe(true);
+    // Switch away, evict the failed query instance from the cache, restore reads, and return.
+    await selectTab("Inventory");
+    ui.client.removeQueries({ queryKey: ["tls", "managed", "certificates"] });
+    failReads = false;
+    await selectTab("Certificates");
+    await settle(() => expect(panel().textContent).toContain("Edge Certificate v2"));
+    const reloadedQuery = ui.client.getQueryCache().find({
+      queryKey: ["tls", "managed", "certificates", { offset: 0, limit: 20 }],
+      exact: true,
+    });
+    expect(reloadedQuery?.state.dataUpdateCount).toBe(1);
+    const rotate = getByRole(panel(), "button", { name: "Rotate certificate Edge Certificate v2" });
+    expect(rotate.disabled).toBe(false);
+    await act(async () => rotate.click());
+    expect(inputByLabel(dialog(), "Name").value).toBe("Edge Certificate v2");
+  });
+
+  it("refuses a rotation before PUT when the verification read carries no strong ETag", async () => {
+    const stored = managedRecord("certificates", "certificate");
+    collections.certificates = [stored];
+    managedItemEtag = null;
+    await mount("Certificates");
+    await settle(() => expect(panel().textContent).toContain(stored.source_uri));
+    await openRotation("certificate");
+    await fill(getByRole(dialog(), "textbox", { name: "Certificate (PEM)" }), certPem);
+    await fill(getByRole(dialog(), "textbox", { name: "Private Key (PEM)" }), keyPem);
+    await click("Rotate", dialog());
+    await settle(() => expect(dialog().textContent).toContain("usable strong ETag"));
+    expect(writes()).toHaveLength(0);
+    expect(popup).not.toHaveBeenCalled();
   });
 
   it("keeps the dialog, and any next draft, while a rotation is in flight", async () => {

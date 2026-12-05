@@ -2,7 +2,9 @@
 
 # Keep the build and runtime on the same active LTS Node.js major (24 until
 # Node 26 enters LTS). Both multi-platform base indexes are digest-pinned so
-# release provenance identifies exact inputs; move both majors together.
+# release provenance identifies the base images (until distroless publishes a
+# fixed OpenSSL, the runtime also fetches pinned Debian 13 package versions at
+# build time); move both majors together.
 FROM node:24-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS builder
 WORKDIR /app
 
@@ -20,10 +22,40 @@ RUN npm run build \
   && npm prune --omit=dev \
   && npm cache clean --force
 
-# Distroless: no shell, no package manager, and Node as the only executable
-# entrypoint at /nodejs/bin/node. The image's own user is nonroot (65532), set
-# numerically below so Kubernetes `runAsNonRoot` can verify it.
-FROM gcr.io/distroless/nodejs24-debian13:nonroot@sha256:675c532423b908f9e56f9d60a4e62309b63cd2a3175acb90a46b96f7ee68e121
+# Temporarily run on digest-pinned node:24-trixie-slim instead of
+# gcr.io/distroless/nodejs24-debian13:nonroot until upstream publishes a digest
+# whose libssl3t64 carries 3.5.10-1~deb13u1 (CVE-2026-107494, CVE-2026-124709).
+# Node package managers are removed, and the process runs as numeric UID/GID
+# 65532 with Node itself at /nodejs/bin/node as the entrypoint. It is not
+# distroless: a shell and apt/dpkg remain until returning to distroless.
+FROM node:24-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143
+
+# - Upgrade only the fixed Debian 13 packages, pinned by exact version so the
+#   build fails loudly on drift.
+# - Remove npm, npx, corepack, and yarn: the runtime never installs Node
+#   packages, and npm's bundled dependencies carry their own scanner findings.
+# - Link /nodejs/bin/node to the image's Node so the entrypoint, HEALTHCHECK,
+#   and starter demo-backend probe match distroless images.
+# - Create the distroless-equivalent numeric nonroot user (65532:65532) so
+#   Kubernetes `runAsNonRoot` can verify it.
+RUN apt-get update \
+  && apt-get install --no-install-recommends --only-upgrade --yes \
+    libssl3t64=3.5.10-1~deb13u1 \
+    openssl-provider-legacy=3.5.10-1~deb13u1 \
+    libzstd1=1.5.7+dfsg-1+deb13u1 \
+  && rm -rf /var/lib/apt/lists/* \
+  && rm -rf /usr/local/lib/node_modules /usr/local/include/node /usr/local/share/doc/node \
+    /opt/yarn-v* \
+  && rm -f /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+    /usr/local/bin/yarn /usr/local/bin/yarnpkg /usr/local/bin/docker-entrypoint.sh \
+  && for tool in npm npx corepack yarn yarnpkg; do \
+    if command -v "$tool" >/dev/null; then echo "$tool is still installed" >&2; exit 1; fi; \
+  done \
+  && mkdir -p /nodejs/bin \
+  && ln -s /usr/local/bin/node /nodejs/bin/node \
+  && groupadd --system --gid 65532 nonroot \
+  && useradd --system --uid 65532 --gid nonroot --no-log-init \
+    --home-dir /home/nonroot --create-home --shell /usr/sbin/nologin nonroot
 
 WORKDIR /app
 

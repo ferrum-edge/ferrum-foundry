@@ -14,8 +14,8 @@ request.
 For a walkthrough that ends in an authenticated request through the data
 plane, see [`docs/getting-started.md`](../../docs/getting-started.md).
 
-**Candidate pairing.** The demo profile pins published Edge v0.9.21 for the
-Foundry v0.5.7 candidate; hosted qualification and Foundry publication are
+**Candidate pairing.** The demo profile pins published Edge v1.0.1 for the
+Foundry v1.0.0 candidate; hosted qualification and Foundry publication are
 pending. The latest published pairing remains **Foundry v0.5.6 / Edge v0.9.20**
 ([v0.5.6 record](https://github.com/ferrum-edge/ferrum-foundry/blob/211192e61476a21204e5ee93e089d4af1ce454ec/docs/release-notes/v0.5.6.compatibility.json),
 source `05df8c6cee1718fdd54fc923f2b2d7cf33490398`, hosted
@@ -60,8 +60,14 @@ config grows its own copy.
 
 ## Demo
 
+Until Foundry v1.0.0 is published, build the local candidate image at the
+repository root and pass `FOUNDRY_IMAGE` to `bootstrap-demo.sh` so `.env`
+persists the **Foundry v1.0.0 / Edge v1.0.1** pairing across Compose runs
+rather than falling back to the default `v0.5.6` Foundry image:
+
 ```bash
-./bootstrap-demo.sh
+(cd ../.. && docker build -f docker/Dockerfile -t ferrum-foundry:v1.0.0-local .)
+FOUNDRY_IMAGE=ferrum-foundry:v1.0.0-local ./bootstrap-demo.sh
 docker compose --profile demo up -d
 
 (cd ../.. && npm ci)   # once per checkout: the dependencies the preflight imports
