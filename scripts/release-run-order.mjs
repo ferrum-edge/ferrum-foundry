@@ -1,14 +1,6 @@
 import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-export const ACTIVE_RELEASE_RUN_STATUSES = [
-  'requested',
-  'pending',
-  'queued',
-  'waiting',
-  'in_progress',
-];
-
 const REPOSITORY_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const WORKFLOW_PATH_PATTERN = /^\.github\/workflows\/([A-Za-z0-9_.-]+\.ya?ml)$/;
 const INTEGER_SECONDS_PATTERN = /^\d+$/;
@@ -31,7 +23,7 @@ const IMF_MONTHS = {
 const RATE_LIMIT_MESSAGE_PATTERN = /rate limit/i;
 const TRANSIENT_HTTP_STATUSES = new Set([500, 502, 503, 504]);
 const PER_PAGE = 100;
-const MAX_PAGES_PER_STATUS = 10;
+const MAX_PAGES = 10;
 const DEFAULT_TIMEOUT_MS = 15_000;
 const DEFAULT_MAX_ATTEMPTS = 90;
 const DEFAULT_WAIT_DELAY_MS = 120_000;
@@ -190,6 +182,7 @@ export function blockingReleaseRuns(payload, currentRunNumber, currentRunId, wor
     || !Number.isSafeInteger(run.run_number)
     || run.run_number <= 0
     || typeof run.status !== 'string'
+    || run.status.length === 0
   ))) {
     throw new Error('GitHub Actions response contains an invalid release run');
   }
@@ -207,7 +200,12 @@ export function blockingReleaseRuns(payload, currentRunNumber, currentRunId, wor
     .map((run) => ({ id: run.id, runNumber: run.run_number, status: run.status }));
 }
 
-export async function fetchActiveReleaseRuns({
+/**
+ * Reads push runs for the release workflow in a single status-unfiltered listing
+ * so a run transitioning between active states (for example `in_progress` to
+ * `waiting` across environment gates) can never slip between per-status queries.
+ */
+export async function fetchReleaseRuns({
   repository,
   workflowPath,
   token,
@@ -227,157 +225,144 @@ export async function fetchActiveReleaseRuns({
   }
 
   const workflowFile = workflowMatch[1];
-  let totalCount = 0;
+  let expectedTotal = 0;
   const workflowRuns = [];
+  const seenIds = new Set();
 
-  for (const runStatus of ACTIVE_RELEASE_RUN_STATUSES) {
-    let expectedTotal = 0;
-    const statusRuns = [];
-    const seenIds = new Set();
-
-    for (let page = 1; page <= MAX_PAGES_PER_STATUS; page += 1) {
-      const url = `https://api.github.com/repos/${repository}/actions/workflows/${workflowFile}/runs`
-        + `?event=push&status=${runStatus}&per_page=${PER_PAGE}&page=${page}`;
-      let response;
-      try {
-        response = await fetchImpl(url, {
-          headers: {
-            Accept: 'application/vnd.github+json',
-            Authorization: `Bearer ${token}`,
-            'X-GitHub-Api-Version': '2022-11-28',
-          },
-          redirect: 'error',
-          signal: AbortSignal.timeout(timeoutMs),
-        });
-      } catch {
-        throw new TransientReleaseRunOrderError(
-          'GitHub Actions API request failed transiently',
-          'TRANSIENT_API_ERROR',
-        );
-      }
-
-      if (!response.ok) {
-        const rateLimited = response.status === 429
-          || (response.status === 403 && (
-            hasRateLimitHeaders(response) || await isSecondaryRateLimitBody(response)
-          ));
-        if (rateLimited) {
-          const retryAfterMs = parseRateLimitDelayMs(response.headers, now());
-          throw new TransientReleaseRunOrderError(
-            `GitHub Actions API rate limited (HTTP ${response.status})`,
-            'RATE_LIMITED',
-            retryAfterMs,
-          );
-        }
-        if (TRANSIENT_HTTP_STATUSES.has(response.status)) {
-          const retryAfterMs = response.status === 503
-            ? parseRetryAfterHeaderMs(response.headers, now())
-            : null;
-          throw new TransientReleaseRunOrderError(
-            `GitHub Actions API returned transient HTTP ${response.status}`,
-            'TRANSIENT_API_ERROR',
-            retryAfterMs,
-          );
-        }
-        throw new Error(`GitHub Actions API request failed with HTTP ${response.status}`);
-      }
-
-      let text;
-      try {
-        text = await response.text();
-      } catch {
-        throw new TransientReleaseRunOrderError(
-          'GitHub Actions API response read failed transiently',
-          'TRANSIENT_API_ERROR',
-        );
-      }
-
-      let body;
-      try {
-        body = JSON.parse(text);
-      } catch {
-        throw new Error('GitHub Actions API returned unreadable JSON');
-      }
-
-      if (!body || !Array.isArray(body.workflow_runs)) {
-        throw new Error('GitHub Actions response does not contain workflow_runs');
-      }
-      if (!Number.isSafeInteger(body.total_count) || body.total_count < 0) {
-        throw new Error('GitHub Actions response is incomplete');
-      }
-      if (body.total_count > MAX_PAGES_PER_STATUS * PER_PAGE) {
-        throw new Error('GitHub Actions returned more active release runs than supported');
-      }
-      if (body.workflow_runs.length > PER_PAGE) {
-        throw new TransientReleaseRunOrderError(
-          'GitHub Actions response is incomplete',
-          'INCOMPLETE_RESPONSE',
-        );
-      }
-
-      if (page === 1) {
-        expectedTotal = body.total_count;
-      } else if (body.total_count !== expectedTotal) {
-        throw new TransientReleaseRunOrderError(
-          'GitHub Actions response is incomplete',
-          'INCOMPLETE_RESPONSE',
-        );
-      }
-
-      for (const run of body.workflow_runs) {
-        if (
-          !run
-          || typeof run !== 'object'
-          || !Number.isSafeInteger(run.id)
-          || run.id <= 0
-          || !Number.isSafeInteger(run.run_number)
-          || run.run_number <= 0
-          || typeof run.status !== 'string'
-          || typeof run.path !== 'string'
-          || run.path.length === 0
-        ) {
-          throw new Error('GitHub Actions response contains an invalid release run');
-        }
-        if (run.path !== workflowPath) {
-          throw new Error('GitHub Actions response contains a run from an unexpected workflow');
-        }
-        if (run.status !== runStatus) {
-          throw new TransientReleaseRunOrderError(
-            'GitHub Actions response has inconsistent run status',
-            'INCOMPLETE_RESPONSE',
-          );
-        }
-        if (seenIds.has(run.id)) {
-          throw new TransientReleaseRunOrderError(
-            'GitHub Actions response is incomplete',
-            'INCOMPLETE_RESPONSE',
-          );
-        }
-        seenIds.add(run.id);
-        statusRuns.push(run);
-      }
-
-      if (statusRuns.length >= expectedTotal) break;
-      if (body.workflow_runs.length < PER_PAGE) {
-        throw new TransientReleaseRunOrderError(
-          'GitHub Actions response is incomplete',
-          'INCOMPLETE_RESPONSE',
-        );
-      }
+  for (let page = 1; page <= MAX_PAGES; page += 1) {
+    const url = `https://api.github.com/repos/${repository}/actions/workflows/${workflowFile}/runs`
+      + `?event=push&per_page=${PER_PAGE}&page=${page}`;
+    let response;
+    try {
+      response = await fetchImpl(url, {
+        headers: {
+          Accept: 'application/vnd.github+json',
+          Authorization: `Bearer ${token}`,
+          'X-GitHub-Api-Version': '2022-11-28',
+        },
+        redirect: 'error',
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+    } catch {
+      throw new TransientReleaseRunOrderError(
+        'GitHub Actions API request failed transiently',
+        'TRANSIENT_API_ERROR',
+      );
     }
 
-    if (statusRuns.length !== expectedTotal || seenIds.size !== expectedTotal) {
+    if (!response.ok) {
+      const rateLimited = response.status === 429
+        || (response.status === 403 && (
+          hasRateLimitHeaders(response) || await isSecondaryRateLimitBody(response)
+        ));
+      if (rateLimited) {
+        const retryAfterMs = parseRateLimitDelayMs(response.headers, now());
+        throw new TransientReleaseRunOrderError(
+          `GitHub Actions API rate limited (HTTP ${response.status})`,
+          'RATE_LIMITED',
+          retryAfterMs,
+        );
+      }
+      if (TRANSIENT_HTTP_STATUSES.has(response.status)) {
+        const retryAfterMs = response.status === 503
+          ? parseRetryAfterHeaderMs(response.headers, now())
+          : null;
+        throw new TransientReleaseRunOrderError(
+          `GitHub Actions API returned transient HTTP ${response.status}`,
+          'TRANSIENT_API_ERROR',
+          retryAfterMs,
+        );
+      }
+      throw new Error(`GitHub Actions API request failed with HTTP ${response.status}`);
+    }
+
+    let text;
+    try {
+      text = await response.text();
+    } catch {
+      throw new TransientReleaseRunOrderError(
+        'GitHub Actions API response read failed transiently',
+        'TRANSIENT_API_ERROR',
+      );
+    }
+
+    let body;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      throw new Error('GitHub Actions API returned unreadable JSON');
+    }
+
+    if (!body || !Array.isArray(body.workflow_runs)) {
+      throw new Error('GitHub Actions response does not contain workflow_runs');
+    }
+    if (!Number.isSafeInteger(body.total_count) || body.total_count < 0) {
+      throw new Error('GitHub Actions response is incomplete');
+    }
+    if (body.total_count > MAX_PAGES * PER_PAGE) {
+      throw new Error('GitHub Actions returned more release runs than supported');
+    }
+    if (body.workflow_runs.length > PER_PAGE) {
       throw new TransientReleaseRunOrderError(
         'GitHub Actions response is incomplete',
         'INCOMPLETE_RESPONSE',
       );
     }
 
-    totalCount += expectedTotal;
-    workflowRuns.push(...statusRuns);
+    if (page === 1) {
+      expectedTotal = body.total_count;
+    } else if (body.total_count !== expectedTotal) {
+      throw new TransientReleaseRunOrderError(
+        'GitHub Actions response is incomplete',
+        'INCOMPLETE_RESPONSE',
+      );
+    }
+
+    for (const run of body.workflow_runs) {
+      if (
+        !run
+        || typeof run !== 'object'
+        || !Number.isSafeInteger(run.id)
+        || run.id <= 0
+        || !Number.isSafeInteger(run.run_number)
+        || run.run_number <= 0
+        || typeof run.status !== 'string'
+        || run.status.length === 0
+        || typeof run.path !== 'string'
+        || run.path.length === 0
+      ) {
+        throw new Error('GitHub Actions response contains an invalid release run');
+      }
+      if (run.path !== workflowPath) {
+        throw new Error('GitHub Actions response contains a run from an unexpected workflow');
+      }
+      if (seenIds.has(run.id)) {
+        throw new TransientReleaseRunOrderError(
+          'GitHub Actions response is incomplete',
+          'INCOMPLETE_RESPONSE',
+        );
+      }
+      seenIds.add(run.id);
+      workflowRuns.push(run);
+    }
+
+    if (workflowRuns.length >= expectedTotal) break;
+    if (body.workflow_runs.length < PER_PAGE) {
+      throw new TransientReleaseRunOrderError(
+        'GitHub Actions response is incomplete',
+        'INCOMPLETE_RESPONSE',
+      );
+    }
   }
 
-  return { total_count: totalCount, workflow_runs: workflowRuns };
+  if (workflowRuns.length !== expectedTotal || seenIds.size !== expectedTotal) {
+    throw new TransientReleaseRunOrderError(
+      'GitHub Actions response is incomplete',
+      'INCOMPLETE_RESPONSE',
+    );
+  }
+
+  return { total_count: expectedTotal, workflow_runs: workflowRuns };
 }
 
 function defaultSleep(ms) {
@@ -457,7 +442,7 @@ export async function waitForEarlierReleaseRuns({
 async function main(command = process.argv[2]) {
   if (command === 'wait') {
     await waitForEarlierReleaseRuns({
-      readRuns: () => fetchActiveReleaseRuns({
+      readRuns: () => fetchReleaseRuns({
         repository: process.env.GITHUB_REPOSITORY,
         workflowPath: process.env.RELEASE_WORKFLOW_PATH,
         token: process.env.GH_TOKEN,

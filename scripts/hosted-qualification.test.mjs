@@ -7,46 +7,18 @@ import {
   qualificationErrors,
 } from "./hosted-qualification.mjs";
 
-const JOB_HEADER_PATTERN = /^ {2}([a-z0-9_-]+):$/;
+const LEADING_SPACES_PATTERN = /^ */;
 const WORKFLOW_CALL_PATTERN = /^ {2}workflow_call:$/m;
-const JOB_NAME_PATTERN = /^ {4}name: (.+)$/m;
-const QUALIFICATION_SOURCE_NAME_PATTERN = /^ {4}name: Qualification Source \(/m;
-const JOB_LEVEL_IF_OR_CONTINUE_PATTERN = /^ {4}['"]?(?:if|continue-on-error)['"]?\s*:/m;
 const ANY_IF_OR_CONTINUE_PATTERN = /^\s+(?:-\s+)?['"]?(?:if|continue-on-error)['"]?\s*:/m;
 const MATRIX_EXCLUDE_PATTERN = /^\s+['"]?exclude['"]?\s*:/m;
-const JOB_NEEDS_HEADER_PATTERN = /^ {4}['"]?needs['"]?\s*:(.*)$/;
-const YAML_JOB_ID_PATTERN = /^[A-Za-z_][A-Za-z0-9_-]*$/;
-const YAML_INDENTED_LIST_ITEM_PATTERN = /^ {5,}-\s+(.+)$/;
-const YAML_DEINDENT_PATTERN = /^ {0,4}\S/;
-const NODE_MATRIX_PATTERN = /^ {10}- node: (\S+)$/gm;
-const PLATFORM_MATRIX_PATTERN = /^ {10}- platform: (\S+)$/gm;
-const MODE_MATRIX_PATTERN = /^ {8}mode: \[([^\]]+)\]$/m;
-const BROWSER_MATRIX_PATTERN = /^ {8}browser: \[([^\]]+)\]$/m;
+const NODE_MATRIX_PATTERN = /^\s+- node: (\S+)$/gm;
+const PLATFORM_MATRIX_PATTERN = /^\s+- platform: (\S+)$/gm;
+const MODE_MATRIX_PATTERN = /^\s+mode: \[([^\]]+)\]$/m;
+const BROWSER_MATRIX_PATTERN = /^\s+browser: \[([^\]]+)\]$/m;
 const LIST_SEPARATOR_PATTERN = /,\s*/;
-const USES_CI_WORKFLOW_PATTERN = /^ {4}uses: \.\/\.github\/workflows\/ci\.yml$/m;
-const DOCKER_NEEDS_GATES_PATTERN = /^ {4}needs: \[quality-gates, release-metadata\]$/m;
-const MANIFEST_NEEDS_PATTERN = /^ {4}needs: \[docker, release-metadata\]$/m;
-const CREATE_RELEASE_NEEDS_PATTERN = /^ {4}needs: \[docker-manifest, release-metadata\]$/m;
-
-function splitWorkflowJobs(workflow) {
-  const jobsSection = workflow.slice(workflow.indexOf("\njobs:\n") + "\njobs:\n".length);
-  const blocks = new Map();
-  const lines = jobsSection.split("\n");
-  let currentId = null;
-  let currentLines = [];
-  for (const line of lines) {
-    const match = JOB_HEADER_PATTERN.exec(line);
-    if (match) {
-      if (currentId !== null) blocks.set(currentId, currentLines.join("\n"));
-      currentId = match[1];
-      currentLines = [];
-    } else if (currentId !== null) {
-      currentLines.push(line);
-    }
-  }
-  if (currentId !== null) blocks.set(currentId, currentLines.join("\n"));
-  return blocks;
-}
+const YAML_JOB_ID_PATTERN = /^[A-Za-z_][A-Za-z0-9_-]*$/;
+const YAML_KEY_LINE_PATTERN = /^(\s*)(['"]?)([A-Za-z0-9_-]+)\2\s*:(.*)$/;
+const YAML_LIST_ITEM_PATTERN = /^(\s*)-\s+(.+)$/;
 
 function stripYamlComment(text) {
   let quote = null;
@@ -64,23 +36,98 @@ function stripYamlComment(text) {
   return text.trim();
 }
 
-function parseYamlJobId(raw) {
+function unquoteYamlScalar(raw) {
   const cleaned = stripYamlComment(raw);
-  const unquoted = (
+  if (
     (cleaned.startsWith('"') && cleaned.endsWith('"'))
     || (cleaned.startsWith("'") && cleaned.endsWith("'"))
-  )
-    ? cleaned.slice(1, -1)
-    : cleaned;
-  assert.match(unquoted, YAML_JOB_ID_PATTERN, `unrecognized needs entry: ${raw}`);
-  return unquoted;
+  ) {
+    return cleaned.slice(1, -1);
+  }
+  return cleaned;
+}
+
+function parseYamlJobId(raw) {
+  const value = unquoteYamlScalar(raw);
+  assert.match(value, YAML_JOB_ID_PATTERN, `unrecognized needs entry: ${raw}`);
+  return value;
+}
+
+function splitWorkflowJobs(workflow) {
+  const jobsHeader = workflow.indexOf("\njobs:\n");
+  assert.ok(jobsHeader >= 0, "workflow must have a jobs: section");
+  const lines = workflow.slice(jobsHeader + "\njobs:\n".length).split("\n");
+  let jobIndent = null;
+  const blocks = new Map();
+  let currentId = null;
+  let currentLines = [];
+
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (trimmed === "" || trimmed.startsWith("#")) {
+      if (currentId !== null) currentLines.push(line);
+      continue;
+    }
+    const indent = LEADING_SPACES_PATTERN.exec(line)[0].length;
+    if (indent === 0) break;
+    if (jobIndent === null) jobIndent = indent;
+    if (indent === jobIndent) {
+      const match = YAML_KEY_LINE_PATTERN.exec(line);
+      assert.ok(match, `unrecognized job header: ${line}`);
+      if (currentId !== null) blocks.set(currentId, currentLines.join("\n"));
+      currentId = match[3];
+      currentLines = [];
+    } else if (currentId !== null) {
+      currentLines.push(line);
+    }
+  }
+  if (currentId !== null) blocks.set(currentId, currentLines.join("\n"));
+  return blocks;
+}
+
+function detectPropertyIndent(block) {
+  for (const line of block.split("\n")) {
+    const trimmed = line.trim();
+    if (trimmed === "" || trimmed.startsWith("#")) continue;
+    return LEADING_SPACES_PATTERN.exec(line)[0].length;
+  }
+  return null;
+}
+
+function jobProperties(block) {
+  const propIndent = detectPropertyIndent(block);
+  if (propIndent === null) return { propIndent: null, entries: [] };
+  const lines = block.split("\n");
+  const entries = [];
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    const trimmed = line.trim();
+    if (trimmed === "" || trimmed.startsWith("#")) continue;
+    const indent = LEADING_SPACES_PATTERN.exec(line)[0].length;
+    if (indent !== propIndent) continue;
+    const match = YAML_KEY_LINE_PATTERN.exec(line);
+    if (!match) continue;
+    entries.push({ key: match[3], value: match[4], lineIndex: index });
+  }
+  return { propIndent, entries };
+}
+
+function getJobScalarProperty(block, key) {
+  const { entries } = jobProperties(block);
+  const entry = entries.find((item) => item.key === key);
+  return entry ? unquoteYamlScalar(entry.value) : null;
+}
+
+function hasJobLevelConditionOrContinue(block) {
+  const { entries } = jobProperties(block);
+  return entries.some((item) => item.key === "if" || item.key === "continue-on-error");
 }
 
 function parseJobNeeds(block) {
-  const lines = block.split("\n");
-  const startIndex = lines.findIndex((line) => JOB_NEEDS_HEADER_PATTERN.test(line));
-  if (startIndex < 0) return [];
-  const remainder = stripYamlComment(JOB_NEEDS_HEADER_PATTERN.exec(lines[startIndex])[1]);
+  const { propIndent, entries } = jobProperties(block);
+  const entry = entries.find((item) => item.key === "needs");
+  if (!entry) return [];
+  const remainder = stripYamlComment(entry.value);
   if (remainder.length > 0) {
     if (remainder.startsWith("[") && remainder.endsWith("]")) {
       const items = remainder
@@ -94,14 +141,17 @@ function parseJobNeeds(block) {
     }
     return [parseYamlJobId(remainder)];
   }
+  const lines = block.split("\n");
   const deps = [];
-  for (let index = startIndex + 1; index < lines.length; index += 1) {
+  for (let index = entry.lineIndex + 1; index < lines.length; index += 1) {
     const line = lines[index];
-    if (line.trim() === "" || line.trimStart().startsWith("#")) continue;
-    if (YAML_DEINDENT_PATTERN.test(line)) break;
-    const item = YAML_INDENTED_LIST_ITEM_PATTERN.exec(line);
+    const trimmed = line.trim();
+    if (trimmed === "" || trimmed.startsWith("#")) continue;
+    const indent = LEADING_SPACES_PATTERN.exec(line)[0].length;
+    if (indent <= propIndent) break;
+    const item = YAML_LIST_ITEM_PATTERN.exec(line);
     assert.ok(item, `unrecognized needs block line: ${line}`);
-    deps.push(parseYamlJobId(item[1]));
+    deps.push(parseYamlJobId(item[2]));
   }
   assert.ok(deps.length > 0, "needs block has no dependencies");
   return deps;
@@ -111,7 +161,7 @@ function expandWorkflowJobNames(workflow) {
   const jobBlocks = splitWorkflowJobs(workflow);
   const expandedToJob = new Map();
   for (const [id, block] of jobBlocks) {
-    const name = JOB_NAME_PATTERN.exec(block)?.[1];
+    const name = getJobScalarProperty(block, "name");
     if (!name) continue;
     let expanded;
     if (name === "Quality Gate (Node ${{ matrix.node }})") {
@@ -145,7 +195,8 @@ function assertCiQualificationGates(workflow) {
   const jobBlocks = splitWorkflowJobs(workflow);
   const qualificationSource = jobBlocks.get("qualification-source");
   assert.ok(qualificationSource, "qualification-source job is missing from .github/workflows/ci.yml");
-  assert.match(qualificationSource, QUALIFICATION_SOURCE_NAME_PATTERN);
+  const sourceName = getJobScalarProperty(qualificationSource, "name") ?? "";
+  assert.ok(sourceName.startsWith("Qualification Source ("), "Qualification Source name is missing");
   assert.doesNotMatch(
     qualificationSource,
     ANY_IF_OR_CONTINUE_PATTERN,
@@ -158,9 +209,9 @@ function assertCiQualificationGates(workflow) {
   for (const job of QUALIFICATION_JOBS) {
     const entry = expandedToJob.get(job);
     assert.ok(entry, `${job} is not a job in .github/workflows/ci.yml`);
-    assert.doesNotMatch(
-      entry.block,
-      JOB_LEVEL_IF_OR_CONTINUE_PATTERN,
+    assert.equal(
+      hasJobLevelConditionOrContinue(entry.block),
+      false,
       `${job} must not be conditional or continue-on-error on workflow_call`,
     );
     assert.doesNotMatch(
@@ -182,9 +233,9 @@ function assertCiQualificationGates(workflow) {
       if (requiredJobIds.has(dep)) continue;
       const depBlock = jobBlocks.get(dep);
       assert.ok(depBlock, `prerequisite job ${dep} (needed by ${jobId}) is missing from ci.yml`);
-      assert.doesNotMatch(
-        depBlock,
-        JOB_LEVEL_IF_OR_CONTINUE_PATTERN,
+      assert.equal(
+        hasJobLevelConditionOrContinue(depBlock),
+        false,
         `prerequisite job ${dep} must not be conditional or continue-on-error on workflow_call`,
       );
       requiredJobIds.add(dep);
@@ -205,10 +256,10 @@ function assertReleaseWorkflowGates(releaseWorkflow) {
   assert.ok(manifest, "release.yml must define docker-manifest");
   assert.ok(createRelease, "release.yml must define create-release");
 
-  assert.match(qualityGates, USES_CI_WORKFLOW_PATTERN);
-  assert.match(docker, DOCKER_NEEDS_GATES_PATTERN);
-  assert.match(manifest, MANIFEST_NEEDS_PATTERN);
-  assert.match(createRelease, CREATE_RELEASE_NEEDS_PATTERN);
+  assert.equal(getJobScalarProperty(qualityGates, "uses"), "./.github/workflows/ci.yml");
+  assert.deepEqual(parseJobNeeds(docker), ["quality-gates", "release-metadata"]);
+  assert.deepEqual(parseJobNeeds(manifest), ["docker", "release-metadata"]);
+  assert.deepEqual(parseJobNeeds(createRelease), ["docker-manifest", "release-metadata"]);
 
   for (const [name, block] of [
     ["quality-gates", qualityGates],
@@ -216,9 +267,9 @@ function assertReleaseWorkflowGates(releaseWorkflow) {
     ["docker-manifest", manifest],
     ["create-release", createRelease],
   ]) {
-    assert.doesNotMatch(
-      block,
-      JOB_LEVEL_IF_OR_CONTINUE_PATTERN,
+    assert.equal(
+      hasJobLevelConditionOrContinue(block),
+      false,
       `${name} must not override gate failures with if: or continue-on-error:`,
     );
   }
@@ -362,8 +413,8 @@ describe("pre-publication qualification gates", () => {
       /Qualification Source and its steps must not be conditional/,
     );
 
-    // Making a prerequisite job (or a quoted/commented two-hop prerequisite) conditional
-    // would skip downstream gates on release tags.
+    // Making a prerequisite job (including quoted, commented, or reindented needs)
+    // conditional would skip downstream gates on release tags.
     for (const needsLine of [
       "    needs: image-preflight\n",
       '    needs: "image-preflight"\n',
@@ -380,6 +431,20 @@ describe("pre-publication qualification gates", () => {
         /prerequisite job image-preflight must not be conditional/,
       );
     }
+
+    const imageStart = workflow.indexOf("\n  image:\n");
+    const starterStart = workflow.indexOf("\n  starter:\n");
+    assert.ok(imageStart >= 0 && starterStart > imageStart);
+    const reindentedImage =
+      workflow.slice(0, imageStart)
+      + "\n  image-preflight:\n    if: github.ref == 'refs/heads/main'\n    runs-on: ubuntu-26.04\n    steps: []\n"
+      + "\n  image:\n      needs: \"image-preflight\" # prereq\n"
+      + workflow.slice(imageStart + "\n  image:\n".length, starterStart).replace(/^(?= +\S)/gm, "  ")
+      + workflow.slice(starterStart);
+    assert.throws(
+      () => assertCiQualificationGates(reindentedImage),
+      /prerequisite job image-preflight must not be conditional/,
+    );
   });
 
   it("gates release builds on Pre-publication Gates running ci.yml on the tagged commit", () => {

@@ -1,10 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  ACTIVE_RELEASE_RUN_STATUSES,
   TransientReleaseRunOrderError,
   blockingReleaseRuns,
-  fetchActiveReleaseRuns,
+  fetchReleaseRuns,
   isTransientReleaseRunOrderError,
   waitForEarlierReleaseRuns,
 } from './release-run-order.mjs';
@@ -21,9 +20,8 @@ const REPOSITORY_PATTERN = /GITHUB_REPOSITORY/;
 const WORKFLOW_PATH_ERROR_PATTERN = /RELEASE_WORKFLOW_PATH/;
 const TOKEN_REQUIRED_PATTERN = /GH_TOKEN is required/;
 const UNREADABLE_JSON_PATTERN = /unreadable JSON/;
-const TOO_MANY_RUNS_PATTERN = /more active release runs than supported/;
+const TOO_MANY_RUNS_PATTERN = /more release runs than supported/;
 const UNEXPECTED_WORKFLOW_PATTERN = /unexpected workflow/;
-const INCONSISTENT_STATUS_PATTERN = /inconsistent run status/;
 const EXCEEDS_WAIT_BUDGET_PATTERN = /exceeds maximum wait budget/;
 
 const WORKFLOW_PATH = '.github/workflows/release.yml';
@@ -140,15 +138,16 @@ test('waitForEarlierReleaseRuns resets transient retries across blocking polls a
     {
       total_count: 2,
       workflow_runs: [
-        { id: 50, run_number: 5, status: 'in_progress', path: WORKFLOW_PATH },
+        { id: 50, run_number: 5, status: 'waiting', path: WORKFLOW_PATH },
         { id: 60, run_number: 6, status: 'in_progress', path: WORKFLOW_PATH },
       ],
     },
     // Attempt 2: another transient incomplete, then blocker has completed
-    { total_count: 1, workflow_runs: [] },
+    { total_count: 2, workflow_runs: [] },
     {
-      total_count: 1,
+      total_count: 2,
       workflow_runs: [
+        { id: 50, run_number: 5, status: 'completed', path: WORKFLOW_PATH },
         { id: 60, run_number: 6, status: 'in_progress', path: WORKFLOW_PATH },
       ],
     },
@@ -174,7 +173,7 @@ test('waitForEarlierReleaseRuns resets transient retries across blocking polls a
   assert.deepEqual(result, { attempts: 2, blockers: [] });
   assert.equal(reads, 4);
   assert.deepEqual(sleeps, [500, 120_000, 500]);
-  assert.ok(logs.some((line) => line.includes('Waiting for earlier release runs: 5:50:in_progress')));
+  assert.ok(logs.some((line) => line.includes('Waiting for earlier release runs: 5:50:waiting')));
 });
 
 test('waitForEarlierReleaseRuns fails closed after exhausting transient retries', async () => {
@@ -258,19 +257,19 @@ test('waitForEarlierReleaseRuns times out after maxAttempts without sleeping pas
   assert.deepEqual(sleeps, [120_000, 120_000]);
 });
 
-test('fetchActiveReleaseRuns queries all active statuses with pagination and strict fetch options', async () => {
+test('fetchReleaseRuns reads a single status-unfiltered listing with pagination and strict fetch options', async () => {
   const requests = [];
   const pageOneRuns = Array.from({ length: 100 }, (_, index) => ({
     id: index + 1,
     run_number: index + 1,
-    status: 'in_progress',
+    status: index === 99 ? 'waiting' : 'completed',
     path: WORKFLOW_PATH,
   }));
   const pageTwoRuns = [
     { id: 101, run_number: 101, status: 'in_progress', path: WORKFLOW_PATH },
   ];
 
-  const payload = await fetchActiveReleaseRuns({
+  const payload = await fetchReleaseRuns({
     repository: 'ferrum-edge/ferrum-foundry',
     workflowPath: WORKFLOW_PATH,
     token: 'secret-token',
@@ -281,49 +280,33 @@ test('fetchActiveReleaseRuns queries all active statuses with pagination and str
       assert.ok(options.signal instanceof AbortSignal);
 
       const parsed = new URL(url);
-      const status = parsed.searchParams.get('status');
+      assert.equal(parsed.searchParams.get('event'), 'push');
+      assert.equal(parsed.searchParams.get('status'), null);
       const page = Number(parsed.searchParams.get('page'));
-      if (status === 'in_progress') {
-        return {
-          ok: true,
-          status: 200,
-          text: async () => JSON.stringify({
-            total_count: 101,
-            workflow_runs: page === 1 ? pageOneRuns : pageTwoRuns,
-          }),
-        };
-      }
-      if (status === 'queued') {
-        return {
-          ok: true,
-          status: 200,
-          text: async () => JSON.stringify({
-            total_count: 1,
-            workflow_runs: [{ id: 200, run_number: 200, status: 'queued', path: WORKFLOW_PATH }],
-          }),
-        };
-      }
       return {
         ok: true,
         status: 200,
-        text: async () => JSON.stringify({ total_count: 0, workflow_runs: [] }),
+        text: async () => JSON.stringify({
+          total_count: 101,
+          workflow_runs: page === 1 ? pageOneRuns : pageTwoRuns,
+        }),
       };
     },
   });
 
-  assert.equal(payload.total_count, 102);
-  assert.equal(payload.workflow_runs.length, 102);
-  const queriedStatuses = requests.map(({ url }) => new URL(url).searchParams.get('status'));
-  for (const status of ACTIVE_RELEASE_RUN_STATUSES) {
-    assert.ok(queriedStatuses.includes(status), `expected status ${status} to be queried`);
-  }
-  assert.equal(requests.length, ACTIVE_RELEASE_RUN_STATUSES.length + 1);
+  assert.equal(payload.total_count, 101);
+  assert.equal(payload.workflow_runs.length, 101);
+  assert.equal(requests.length, 2);
+  // Earlier run transitioning into `waiting` is preserved in the unfiltered listing.
+  assert.deepEqual(blockingReleaseRuns(payload, 101, 101, WORKFLOW_PATH), [
+    { id: 100, runNumber: 100, status: 'waiting' },
+  ]);
 });
 
-test('fetchActiveReleaseRuns marks incomplete pages and transient HTTP/transport errors as retryable', async () => {
+test('fetchReleaseRuns marks incomplete pages, rate limits, and transient HTTP/transport errors as retryable', async () => {
   // Exact v1.0.0 failure: total_count is 1 while workflow_runs is empty during a status transition.
   await assert.rejects(
-    fetchActiveReleaseRuns({
+    fetchReleaseRuns({
       repository: 'ferrum-edge/ferrum-foundry',
       workflowPath: WORKFLOW_PATH,
       token: 'secret-token',
@@ -343,7 +326,7 @@ test('fetchActiveReleaseRuns marks incomplete pages and transient HTTP/transport
   // total_count drifts between page 1 and page 2 during pagination.
   let pageCalls = 0;
   await assert.rejects(
-    fetchActiveReleaseRuns({
+    fetchReleaseRuns({
       repository: 'ferrum-edge/ferrum-foundry',
       workflowPath: WORKFLOW_PATH,
       token: 'secret-token',
@@ -355,7 +338,7 @@ test('fetchActiveReleaseRuns marks incomplete pages and transient HTTP/transport
           text: async () => JSON.stringify({
             total_count: pageCalls === 1 ? 101 : 100,
             workflow_runs: pageCalls === 1
-              ? Array.from({ length: 100 }, (_, index) => ({ id: index + 1, run_number: index + 1, status: 'requested', path: WORKFLOW_PATH }))
+              ? Array.from({ length: 100 }, (_, index) => ({ id: index + 1, run_number: index + 1, status: 'completed', path: WORKFLOW_PATH }))
               : [],
           }),
         };
@@ -368,11 +351,11 @@ test('fetchActiveReleaseRuns marks incomplete pages and transient HTTP/transport
     },
   );
 
-  // Duplicate run ID across pages of the same status indicates pagination drift
-  // where a repeated row could mask an omitted earlier run.
+  // Duplicate run ID across pages indicates pagination drift where a repeated row
+  // could mask an omitted earlier run.
   let dupPageCalls = 0;
   await assert.rejects(
-    fetchActiveReleaseRuns({
+    fetchReleaseRuns({
       repository: 'ferrum-edge/ferrum-foundry',
       workflowPath: WORKFLOW_PATH,
       token: 'secret-token',
@@ -387,10 +370,10 @@ test('fetchActiveReleaseRuns marks incomplete pages and transient HTTP/transport
               ? Array.from({ length: 100 }, (_, index) => ({
                 id: index + 1,
                 run_number: index + 1,
-                status: 'requested',
+                status: 'completed',
                 path: WORKFLOW_PATH,
               }))
-              : [{ id: 100, run_number: 100, status: 'requested', path: WORKFLOW_PATH }],
+              : [{ id: 100, run_number: 100, status: 'completed', path: WORKFLOW_PATH }],
           }),
         };
       },
@@ -402,32 +385,9 @@ test('fetchActiveReleaseRuns marks incomplete pages and transient HTTP/transport
     },
   );
 
-  // Contradictory run status (e.g., completed returned on an active-status query)
-  // is retried as transient instead of silently clearing the gate.
-  await assert.rejects(
-    fetchActiveReleaseRuns({
-      repository: 'ferrum-edge/ferrum-foundry',
-      workflowPath: WORKFLOW_PATH,
-      token: 'secret-token',
-      fetchImpl: async () => ({
-        ok: true,
-        status: 200,
-        text: async () => JSON.stringify({
-          total_count: 1,
-          workflow_runs: [{ id: 10, run_number: 1, status: 'completed', path: WORKFLOW_PATH }],
-        }),
-      }),
-    }),
-    (error) => {
-      assert.ok(error instanceof TransientReleaseRunOrderError);
-      assert.match(error.message, INCONSISTENT_STATUS_PATTERN);
-      return true;
-    },
-  );
-
   // Secondary rate-limit 403 identified only by GitHub's message body.
   await assert.rejects(
-    fetchActiveReleaseRuns({
+    fetchReleaseRuns({
       repository: 'ferrum-edge/ferrum-foundry',
       workflowPath: WORKFLOW_PATH,
       token: 'secret-token',
@@ -451,7 +411,7 @@ test('fetchActiveReleaseRuns marks incomplete pages and transient HTTP/transport
 
   // Rate-limited 429 honors Retry-After seconds.
   await assert.rejects(
-    fetchActiveReleaseRuns({
+    fetchReleaseRuns({
       repository: 'ferrum-edge/ferrum-foundry',
       workflowPath: WORKFLOW_PATH,
       token: 'secret-token',
@@ -471,7 +431,7 @@ test('fetchActiveReleaseRuns marks incomplete pages and transient HTTP/transport
 
   // Rate-limited 403 with x-ratelimit-remaining: 0 honors x-ratelimit-reset.
   await assert.rejects(
-    fetchActiveReleaseRuns({
+    fetchReleaseRuns({
       repository: 'ferrum-edge/ferrum-foundry',
       workflowPath: WORKFLOW_PATH,
       token: 'secret-token',
@@ -505,7 +465,7 @@ test('fetchActiveReleaseRuns marks incomplete pages and transient HTTP/transport
     'Sat, 05 Dec 2026 25:00:00 GMT',
   ]) {
     await assert.rejects(
-      fetchActiveReleaseRuns({
+      fetchReleaseRuns({
         repository: 'ferrum-edge/ferrum-foundry',
         workflowPath: WORKFLOW_PATH,
         token: 'secret-token',
@@ -527,7 +487,7 @@ test('fetchActiveReleaseRuns marks incomplete pages and transient HTTP/transport
 
   // When both Retry-After and x-ratelimit-reset are present, honor the later deadline.
   await assert.rejects(
-    fetchActiveReleaseRuns({
+    fetchReleaseRuns({
       repository: 'ferrum-edge/ferrum-foundry',
       workflowPath: WORKFLOW_PATH,
       token: 'secret-token',
@@ -552,7 +512,7 @@ test('fetchActiveReleaseRuns marks incomplete pages and transient HTTP/transport
 
   // HTTP-date Retry-After is honored relative to now().
   await assert.rejects(
-    fetchActiveReleaseRuns({
+    fetchReleaseRuns({
       repository: 'ferrum-edge/ferrum-foundry',
       workflowPath: WORKFLOW_PATH,
       token: 'secret-token',
@@ -573,7 +533,7 @@ test('fetchActiveReleaseRuns marks incomplete pages and transient HTTP/transport
 
   // Transient HTTP 503 with Retry-After honors the advertised recovery window.
   await assert.rejects(
-    fetchActiveReleaseRuns({
+    fetchReleaseRuns({
       repository: 'ferrum-edge/ferrum-foundry',
       workflowPath: WORKFLOW_PATH,
       token: 'secret-token',
@@ -594,7 +554,7 @@ test('fetchActiveReleaseRuns marks incomplete pages and transient HTTP/transport
 
   // Transient HTTP 503 without Retry-After.
   await assert.rejects(
-    fetchActiveReleaseRuns({
+    fetchReleaseRuns({
       repository: 'ferrum-edge/ferrum-foundry',
       workflowPath: WORKFLOW_PATH,
       token: 'secret-token',
@@ -602,6 +562,7 @@ test('fetchActiveReleaseRuns marks incomplete pages and transient HTTP/transport
     }),
     (error) => {
       assert.ok(error instanceof TransientReleaseRunOrderError);
+      assert.equal(error.retryAfterMs, null);
       assert.match(error.message, TRANSIENT_HTTP_503_PATTERN);
       return true;
     },
@@ -609,7 +570,7 @@ test('fetchActiveReleaseRuns marks incomplete pages and transient HTTP/transport
 
   // Network/timeout failure does not leak token or raw error text.
   await assert.rejects(
-    fetchActiveReleaseRuns({
+    fetchReleaseRuns({
       repository: 'ferrum-edge/ferrum-foundry',
       workflowPath: WORKFLOW_PATH,
       token: 'secret-token',
@@ -624,9 +585,9 @@ test('fetchActiveReleaseRuns marks incomplete pages and transient HTTP/transport
     },
   );
 
-  // Body-read timeout / connection reset during response.json() is transient and redacted.
+  // Body-read timeout / connection reset during response.text() is transient and redacted.
   await assert.rejects(
-    fetchActiveReleaseRuns({
+    fetchReleaseRuns({
       repository: 'ferrum-edge/ferrum-foundry',
       workflowPath: WORKFLOW_PATH,
       token: 'secret-token',
@@ -646,9 +607,9 @@ test('fetchActiveReleaseRuns marks incomplete pages and transient HTTP/transport
   );
 });
 
-test('fetchActiveReleaseRuns fails closed as non-transient on auth, config, JSON, and page-cap errors', async () => {
+test('fetchReleaseRuns fails closed as non-transient on auth, config, JSON, workflow, and page-cap errors', async () => {
   await assert.rejects(
-    fetchActiveReleaseRuns({
+    fetchReleaseRuns({
       repository: 'bad/repo/extra',
       workflowPath: WORKFLOW_PATH,
       token: 'secret-token',
@@ -656,7 +617,7 @@ test('fetchActiveReleaseRuns fails closed as non-transient on auth, config, JSON
     REPOSITORY_PATTERN,
   );
   await assert.rejects(
-    fetchActiveReleaseRuns({
+    fetchReleaseRuns({
       repository: 'ferrum-edge/ferrum-foundry',
       workflowPath: '../release.yml',
       token: 'secret-token',
@@ -664,7 +625,7 @@ test('fetchActiveReleaseRuns fails closed as non-transient on auth, config, JSON
     WORKFLOW_PATH_ERROR_PATTERN,
   );
   await assert.rejects(
-    fetchActiveReleaseRuns({
+    fetchReleaseRuns({
       repository: 'ferrum-edge/ferrum-foundry',
       workflowPath: WORKFLOW_PATH,
       token: '',
@@ -672,7 +633,7 @@ test('fetchActiveReleaseRuns fails closed as non-transient on auth, config, JSON
     TOKEN_REQUIRED_PATTERN,
   );
   await assert.rejects(
-    fetchActiveReleaseRuns({
+    fetchReleaseRuns({
       repository: 'ferrum-edge/ferrum-foundry',
       workflowPath: WORKFLOW_PATH,
       token: 'secret-token',
@@ -690,7 +651,7 @@ test('fetchActiveReleaseRuns fails closed as non-transient on auth, config, JSON
     },
   );
   await assert.rejects(
-    fetchActiveReleaseRuns({
+    fetchReleaseRuns({
       repository: 'ferrum-edge/ferrum-foundry',
       workflowPath: WORKFLOW_PATH,
       token: 'secret-token',
@@ -707,7 +668,7 @@ test('fetchActiveReleaseRuns fails closed as non-transient on auth, config, JSON
     },
   );
   await assert.rejects(
-    fetchActiveReleaseRuns({
+    fetchReleaseRuns({
       repository: 'ferrum-edge/ferrum-foundry',
       workflowPath: WORKFLOW_PATH,
       token: 'secret-token',
@@ -724,7 +685,7 @@ test('fetchActiveReleaseRuns fails closed as non-transient on auth, config, JSON
     },
   );
   await assert.rejects(
-    fetchActiveReleaseRuns({
+    fetchReleaseRuns({
       repository: 'ferrum-edge/ferrum-foundry',
       workflowPath: WORKFLOW_PATH,
       token: 'secret-token',
@@ -744,7 +705,7 @@ test('fetchActiveReleaseRuns fails closed as non-transient on auth, config, JSON
     },
   );
   await assert.rejects(
-    fetchActiveReleaseRuns({
+    fetchReleaseRuns({
       repository: 'ferrum-edge/ferrum-foundry',
       workflowPath: WORKFLOW_PATH,
       token: 'secret-token',
@@ -753,7 +714,7 @@ test('fetchActiveReleaseRuns fails closed as non-transient on auth, config, JSON
         status: 200,
         text: async () => JSON.stringify({
           total_count: 1,
-          workflow_runs: [{ id: 10, run_number: 1, status: 'requested', path: '.github/workflows/ci.yml' }],
+          workflow_runs: [{ id: 10, run_number: 1, status: 'in_progress', path: '.github/workflows/ci.yml' }],
         }),
       }),
     }),
@@ -765,7 +726,7 @@ test('fetchActiveReleaseRuns fails closed as non-transient on auth, config, JSON
   );
 });
 
-test('waitForEarlierReleaseRuns honors server rate-limit deadlines and 60s fallback, failing closed past budget', async () => {
+test('waitForEarlierReleaseRuns honors server retry deadlines and 60s fallback, failing closed past budget', async () => {
   const sleeps = [];
   let reads = 0;
 
