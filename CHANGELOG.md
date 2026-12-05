@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The starter runs the published v1.0.0 image by default (#776).**
+  `deploy/starter/compose.yaml` still defaulted `FOUNDRY_IMAGE` to the v0.5.6
+  digest, so `./bootstrap-demo.sh` followed by `docker compose --profile demo up`
+  paired Foundry v0.5.6 with the Edge v1.0.1 gateway. It now defaults to the
+  published v1.0.0 index
+  (`ferrumedge/ferrum-foundry@sha256:71f805ea4a8f4dcefaafc22ec34fedcd76ffbb629cb10447a366a07e3d5df09b`).
+  `docs/compatibility.json` records the publication: `status: released`, the
+  tag source, image index, platform manifests and GitHub release, with the
+  qualifying `Release` run 47458265401 in `qualification`. The compatibility
+  guide, README, getting started, starter README and release-security pages no
+  longer describe v1.0.0 as a pending candidate or ask for a locally built
+  image. `scripts/supported-pairing.test.mjs` now fails when a released record
+  and the starter's default image disagree.
+
 ## [1.0.0] - 2026-12-04
 
 ### Added

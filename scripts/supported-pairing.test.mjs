@@ -82,6 +82,7 @@ const IDENTITY_DIGEST_OUTPUT_PATTERN =
   /outputs:\n\s+digest: \$\{\{ steps\.identity\.outputs\.digest \}\}/;
 const RELEASE_DIGEST_NEEDS_DOCKER_MANIFEST_PATTERN =
   /RELEASE_DIGEST: \$\{\{ needs\.docker-manifest\.outputs\.digest \}\}/;
+const FOUNDRY_IMAGE_DEFAULT_PATTERN = /\$\{FOUNDRY_IMAGE:-([^}]+)\}/g;
 const FERRUMEDGE_FERRUM_FOUNDRY_DIGEST_PATTERN = /ferrumedge\/ferrum-foundry@\{digest\}/;
 const NAME_RELEASE_DOCKER_DIGEST_MATRIX_PATTERN =
   /name: release-docker-digest-\$\{\{ matrix\.arch_dir \}\}\n\s+path: \/tmp\/digests\/\*\n\s+if-no-files-found: error\n\s+retention-days: 90/;
@@ -273,6 +274,13 @@ describe("the supported pairing record", () => {
         assert.ok(doc.includes(record.foundry[field]), `compatibility.md names foundry.${field}`);
       }
       assert.ok(!doc.includes("*release step*"), "compatibility.md has no release-step marker");
+      // The starter runs the published release by default, not an older one.
+      const defaults = [...repoFile("deploy/starter/compose.yaml").matchAll(FOUNDRY_IMAGE_DEFAULT_PATTERN)]
+        .map((match) => match[1]);
+      assert.ok(defaults.length > 0, "the starter names a default Foundry image");
+      for (const image of defaults) {
+        assert.equal(image, record.foundry.image, "the starter's default FOUNDRY_IMAGE is the released image");
+      }
     } else {
       assert.ok(
         repoFile("docs/compatibility.md").includes("*release step*"),

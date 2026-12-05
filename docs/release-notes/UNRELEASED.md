@@ -13,7 +13,7 @@
 
 ### Changes since v1.0.0
 
-No changes beyond the prepared v1.0.0 release are recorded yet. Summarize
+No changes since the published v1.0.0 release are recorded yet. Summarize
 future work from `[Unreleased]` here when preparing the next versioned notes.
 
 ### Known limitations
