@@ -432,7 +432,7 @@ export async function fetchReleaseRuns({
 
     const firstBody = await requestPage(createdFilter, 1);
     if (firstBody.total_count > MAX_PAGES * PER_PAGE) {
-      if (depth >= MAX_WINDOW_SPLIT_DEPTH || endMs - startMs < 2000) {
+      if (depth >= MAX_WINDOW_SPLIT_DEPTH || endMs <= startMs) {
         throw new Error('GitHub Actions returned more release runs than supported');
       }
       const parentVisibleIds = new Set();

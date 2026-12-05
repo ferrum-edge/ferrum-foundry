@@ -1239,4 +1239,46 @@ test('fetchReleaseRuns splits down to second-level windows for a 15-second burst
     blockingReleaseRuns(payload, 1002, 1002, WORKFLOW_PATH, { requireCurrentRun: true }),
     [],
   );
+
+  // Adjacent whole-second boundary: 500 completed runs in one second and 501 in the next
+  // must split cleanly into two 1-second windows.
+  const firstSecondMs = Date.parse('2026-10-01T00:00:00Z');
+  const adjacentRuns = Array.from({ length: 1002 }, (_, index) => ({
+    id: index + 1,
+    run_number: index + 1,
+    status: index === 1001 ? 'in_progress' : 'completed',
+    path: WORKFLOW_PATH,
+    createdMs: index < 500 ? firstSecondMs : index < 1001 ? firstSecondMs + 1000 : nowMs,
+  }));
+  const adjacentPayload = await fetchReleaseRuns({
+    repository: 'ferrum-edge/ferrum-foundry',
+    workflowPath: WORKFLOW_PATH,
+    token: 'secret-token',
+    now: () => nowMs,
+    fetchImpl: async (url) => {
+      const parsed = new URL(url);
+      const created = parsed.searchParams.get('created');
+      const page = Number(parsed.searchParams.get('page'));
+      const [startMs, endMs] = created.startsWith('>=')
+        ? [Date.parse(created.slice(2)), Infinity]
+        : created.split('..').map(Date.parse);
+      const matching = adjacentRuns.filter((run) => run.createdMs >= startMs && run.createdMs <= endMs);
+      const slice = matching
+        .slice((page - 1) * 100, page * 100)
+        .map(({ id, run_number, status, path }) => ({ id, run_number, status, path }));
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({
+          total_count: Math.min(2500, matching.length),
+          workflow_runs: slice,
+        }),
+      };
+    },
+  });
+  assert.equal(adjacentPayload.total_count, 1002);
+  assert.deepEqual(
+    blockingReleaseRuns(adjacentPayload, 1002, 1002, WORKFLOW_PATH, { requireCurrentRun: true }),
+    [],
+  );
 });
