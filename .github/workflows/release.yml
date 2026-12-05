@@ -61,8 +61,8 @@ jobs:
         # edge.release is recorded and CI's edge.image is that release. It also
         # refuses a record that is no longer the unreleased candidate, so a tag
         # moved onto a commit after the release step cannot publish the version
-        # again. Pre-publication Gates (quality-gates) runs the full CI suite
-        # on this exact tagged commit before anything is built or published.
+        # again. Pre-publication Gates (quality-gates) runs every required
+        # qualification job on this exact tagged commit before anything is built or published.
         env:
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
           RELEASE_VERSION: ${{ steps.version.outputs.version }}
