@@ -624,6 +624,30 @@ test('fetchReleaseRuns marks incomplete pages, rate limits, and transient HTTP/t
     },
   );
 
+  // Timeout reading a 403 body (which might carry a secondary rate-limit message)
+  // routes through transient retry without leaking raw errors or tokens.
+  await assert.rejects(
+    fetchReleaseRuns({
+      repository: 'ferrum-edge/ferrum-foundry',
+      workflowPath: WORKFLOW_PATH,
+      token: 'secret-token',
+      fetchImpl: async () => ({
+        ok: false,
+        status: 403,
+        headers: new Headers({ 'x-ratelimit-remaining': '99' }),
+        text: async () => {
+          throw new DOMException('timed out with secret-token', 'TimeoutError');
+        },
+      }),
+    }),
+    (error) => {
+      assert.ok(error instanceof TransientReleaseRunOrderError);
+      assert.equal(error.code, 'TRANSIENT_API_ERROR');
+      assert.ok(!error.message.includes('secret-token'));
+      return true;
+    },
+  );
+
   // Secondary rate-limit 403 identified only by GitHub's message body.
   await assert.rejects(
     fetchReleaseRuns({

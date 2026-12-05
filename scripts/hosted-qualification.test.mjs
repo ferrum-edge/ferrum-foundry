@@ -476,11 +476,17 @@ describe("pre-publication qualification gates", () => {
       /Container Gate \(linux\/arm64\)/,
     );
 
-    // Shell text inside a step's `run:` block cannot impersonate a missing matrix leg.
-    const arm64OnlyInShellText = withoutArm64Container.replace(
-      "    steps:\n",
-      "    steps:\n      - name: Fake platform text\n        run: |\n          cat <<'EOF'\n          - platform: linux/arm64\n          EOF\n",
-    );
+    // Shell text inside the same job's `run:` block cannot impersonate a missing matrix leg.
+    const mutatedDockerStart = withoutArm64Container.indexOf("\n  docker:\n");
+    assert.ok(mutatedDockerStart > containerStart);
+    const arm64OnlyInShellText =
+      withoutArm64Container.slice(0, containerStart)
+      + withoutArm64Container.slice(containerStart, mutatedDockerStart).replace(
+        "    steps:\n",
+        "    steps:\n      - name: Fake platform text\n        run: |\n          cat <<'EOF'\n          - platform: linux/arm64\n          EOF\n",
+      )
+      + withoutArm64Container.slice(mutatedDockerStart);
+    assert.notEqual(arm64OnlyInShellText, withoutArm64Container);
     assert.throws(
       () => assertCiQualificationGates(arm64OnlyInShellText),
       /Container Gate \(linux\/arm64\)/,

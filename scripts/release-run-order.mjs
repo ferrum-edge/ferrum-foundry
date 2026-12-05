@@ -75,7 +75,10 @@ async function isSecondaryRateLimitBody(response) {
   try {
     text = await response.text();
   } catch {
-    return false;
+    throw new TransientReleaseRunOrderError(
+      'GitHub Actions API response read failed transiently',
+      'TRANSIENT_API_ERROR',
+    );
   }
   try {
     const parsed = JSON.parse(text);
