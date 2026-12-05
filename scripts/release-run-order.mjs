@@ -12,7 +12,22 @@ export const ACTIVE_RELEASE_RUN_STATUSES = [
 const REPOSITORY_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const WORKFLOW_PATH_PATTERN = /^\.github\/workflows\/([A-Za-z0-9_.-]+\.ya?ml)$/;
 const INTEGER_SECONDS_PATTERN = /^\d+$/;
-const IMF_FIXDATE_PATTERN = /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} GMT$/;
+const IMF_FIXDATE_PATTERN = /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), (\d{2}) (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) (\d{4}) (\d{2}):(\d{2}):(\d{2}) GMT$/;
+const IMF_WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const IMF_MONTHS = {
+  Jan: 0,
+  Feb: 1,
+  Mar: 2,
+  Apr: 3,
+  May: 4,
+  Jun: 5,
+  Jul: 6,
+  Aug: 7,
+  Sep: 8,
+  Oct: 9,
+  Nov: 10,
+  Dec: 11,
+};
 const RATE_LIMIT_MESSAGE_PATTERN = /rate limit/i;
 const TRANSIENT_HTTP_STATUSES = new Set([500, 502, 503, 504]);
 const PER_PAGE = 100;
@@ -74,17 +89,42 @@ async function isSecondaryRateLimitBody(response) {
   }
 }
 
+function parseImfFixdateMs(value) {
+  const match = IMF_FIXDATE_PATTERN.exec(value);
+  if (!match) return null;
+  const [, weekday, dayStr, monthStr, yearStr, hourStr, minuteStr, secondStr] = match;
+  const day = Number(dayStr);
+  const month = IMF_MONTHS[monthStr];
+  const year = Number(yearStr);
+  const hour = Number(hourStr);
+  const minute = Number(minuteStr);
+  const second = Number(secondStr);
+  if (hour > 23 || minute > 59 || second > 59) return null;
+  const ms = Date.UTC(year, month, day, hour, minute, second);
+  const date = new Date(ms);
+  if (
+    date.getUTCFullYear() !== year
+    || date.getUTCMonth() !== month
+    || date.getUTCDate() !== day
+    || date.getUTCHours() !== hour
+    || date.getUTCMinutes() !== minute
+    || date.getUTCSeconds() !== second
+    || IMF_WEEKDAYS[date.getUTCDay()] !== weekday
+  ) {
+    return null;
+  }
+  return ms;
+}
+
 function parseRetryAfterHeaderMs(headers, nowMs) {
   const retryAfter = getHeader(headers, 'retry-after')?.trim();
   if (!retryAfter) return null;
   if (INTEGER_SECONDS_PATTERN.test(retryAfter)) {
     return Number(retryAfter) * 1000;
   }
-  if (IMF_FIXDATE_PATTERN.test(retryAfter)) {
-    const retryDateMs = Date.parse(retryAfter);
-    if (Number.isFinite(retryDateMs)) {
-      return Math.max(0, retryDateMs - nowMs);
-    }
+  const retryDateMs = parseImfFixdateMs(retryAfter);
+  if (retryDateMs !== null) {
+    return Math.max(0, retryDateMs - nowMs);
   }
   return null;
 }

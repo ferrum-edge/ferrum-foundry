@@ -12,12 +12,12 @@ const WORKFLOW_CALL_PATTERN = /^ {2}workflow_call:$/m;
 const JOB_NAME_PATTERN = /^ {4}name: (.+)$/m;
 const QUALIFICATION_SOURCE_NAME_PATTERN = /^ {4}name: Qualification Source \(/m;
 const JOB_LEVEL_IF_OR_CONTINUE_PATTERN = /^ {4}['"]?(?:if|continue-on-error)['"]?\s*:/m;
-const ANY_IF_OR_CONTINUE_PATTERN = /^\s+['"]?(?:if|continue-on-error)['"]?\s*:/m;
+const ANY_IF_OR_CONTINUE_PATTERN = /^\s+(?:-\s+)?['"]?(?:if|continue-on-error)['"]?\s*:/m;
 const MATRIX_EXCLUDE_PATTERN = /^\s+['"]?exclude['"]?\s*:/m;
-const JOB_NEEDS_INLINE_PATTERN = /^ {4}['"]?needs['"]?\s*:\s*\[([^\]]+)\]\s*$/m;
-const JOB_NEEDS_SINGLE_PATTERN = /^ {4}['"]?needs['"]?\s*:\s*([a-z0-9_-]+)\s*$/m;
-const JOB_NEEDS_LIST_PATTERN = /^ {4}['"]?needs['"]?\s*:\s*\n((?: {6}- [a-z0-9_-]+\s*\n?)+)/m;
-const YAML_LIST_ITEM_PATTERN = /^ {6}- ([a-z0-9_-]+)\s*$/gm;
+const JOB_NEEDS_HEADER_PATTERN = /^ {4}['"]?needs['"]?\s*:(.*)$/;
+const YAML_JOB_ID_PATTERN = /^[A-Za-z_][A-Za-z0-9_-]*$/;
+const YAML_INDENTED_LIST_ITEM_PATTERN = /^ {5,}-\s+(.+)$/;
+const YAML_DEINDENT_PATTERN = /^ {0,4}\S/;
 const NODE_MATRIX_PATTERN = /^ {10}- node: (\S+)$/gm;
 const PLATFORM_MATRIX_PATTERN = /^ {10}- platform: (\S+)$/gm;
 const MODE_MATRIX_PATTERN = /^ {8}mode: \[([^\]]+)\]$/m;
@@ -48,18 +48,63 @@ function splitWorkflowJobs(workflow) {
   return blocks;
 }
 
+function stripYamlComment(text) {
+  let quote = null;
+  for (let index = 0; index < text.length; index += 1) {
+    const ch = text[index];
+    if (quote) {
+      if (ch === quote) quote = null;
+      else if (quote === '"' && ch === "\\") index += 1;
+    } else if (ch === "'" || ch === '"') {
+      quote = ch;
+    } else if (ch === "#" && (index === 0 || text[index - 1] === " " || text[index - 1] === "\t")) {
+      return text.slice(0, index).trim();
+    }
+  }
+  return text.trim();
+}
+
+function parseYamlJobId(raw) {
+  const cleaned = stripYamlComment(raw);
+  const unquoted = (
+    (cleaned.startsWith('"') && cleaned.endsWith('"'))
+    || (cleaned.startsWith("'") && cleaned.endsWith("'"))
+  )
+    ? cleaned.slice(1, -1)
+    : cleaned;
+  assert.match(unquoted, YAML_JOB_ID_PATTERN, `unrecognized needs entry: ${raw}`);
+  return unquoted;
+}
+
 function parseJobNeeds(block) {
-  const inline = JOB_NEEDS_INLINE_PATTERN.exec(block);
-  if (inline) {
-    return inline[1].split(LIST_SEPARATOR_PATTERN).map((item) => item.trim()).filter(Boolean);
+  const lines = block.split("\n");
+  const startIndex = lines.findIndex((line) => JOB_NEEDS_HEADER_PATTERN.test(line));
+  if (startIndex < 0) return [];
+  const remainder = stripYamlComment(JOB_NEEDS_HEADER_PATTERN.exec(lines[startIndex])[1]);
+  if (remainder.length > 0) {
+    if (remainder.startsWith("[") && remainder.endsWith("]")) {
+      const items = remainder
+        .slice(1, -1)
+        .split(",")
+        .map((item) => item.trim())
+        .filter(Boolean)
+        .map(parseYamlJobId);
+      assert.ok(items.length > 0, `empty needs list: ${remainder}`);
+      return items;
+    }
+    return [parseYamlJobId(remainder)];
   }
-  const single = JOB_NEEDS_SINGLE_PATTERN.exec(block);
-  if (single) return [single[1]];
-  const list = JOB_NEEDS_LIST_PATTERN.exec(block);
-  if (list) {
-    return [...list[1].matchAll(YAML_LIST_ITEM_PATTERN)].map((match) => match[1]);
+  const deps = [];
+  for (let index = startIndex + 1; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (line.trim() === "" || line.trimStart().startsWith("#")) continue;
+    if (YAML_DEINDENT_PATTERN.test(line)) break;
+    const item = YAML_INDENTED_LIST_ITEM_PATTERN.exec(line);
+    assert.ok(item, `unrecognized needs block line: ${line}`);
+    deps.push(parseYamlJobId(item[1]));
   }
-  return [];
+  assert.ok(deps.length > 0, "needs block has no dependencies");
+  return deps;
 }
 
 function expandWorkflowJobNames(workflow) {
@@ -307,17 +352,34 @@ describe("pre-publication qualification gates", () => {
       () => assertCiQualificationGates(withDisabledSourceStep),
       /Qualification Source and its steps must not be conditional/,
     );
-
-    // Making a prerequisite job (like `image`) conditional would skip downstream gates on tags.
-    const withConditionalImage = workflow.replace(
-      "  image:\n",
-      "  image:\n    if: github.ref == 'refs/heads/main'\n",
+    const withFirstKeyContinueOnError = workflow.replace(
+      "      - uses: actions/checkout@",
+      "      - continue-on-error: true\n        uses: actions/checkout@",
     );
-    assert.notEqual(withConditionalImage, workflow);
+    assert.notEqual(withFirstKeyContinueOnError, workflow);
     assert.throws(
-      () => assertCiQualificationGates(withConditionalImage),
-      /prerequisite job image must not be conditional/,
+      () => assertCiQualificationGates(withFirstKeyContinueOnError),
+      /Qualification Source and its steps must not be conditional/,
     );
+
+    // Making a prerequisite job (or a quoted/commented two-hop prerequisite) conditional
+    // would skip downstream gates on release tags.
+    for (const needsLine of [
+      "    needs: image-preflight\n",
+      '    needs: "image-preflight"\n',
+      "    needs: image-preflight # prereq\n",
+    ]) {
+      const withConditionalPrereq = workflow.replace(
+        "  image:\n",
+        "  image-preflight:\n    if: github.ref == 'refs/heads/main'\n    runs-on: ubuntu-26.04\n    steps: []\n\n  image:\n"
+          + needsLine,
+      );
+      assert.notEqual(withConditionalPrereq, workflow);
+      assert.throws(
+        () => assertCiQualificationGates(withConditionalPrereq),
+        /prerequisite job image-preflight must not be conditional/,
+      );
+    }
   });
 
   it("gates release builds on Pre-publication Gates running ci.yml on the tagged commit", () => {

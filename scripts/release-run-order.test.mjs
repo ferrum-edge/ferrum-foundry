@@ -493,14 +493,23 @@ test('fetchActiveReleaseRuns marks incomplete pages and transient HTTP/transport
     },
   );
 
-  // Malformed Retry-After values (-1, -1.5) must not parse via Date.parse into a 0ms retry;
-  // they yield null so waitForEarlierReleaseRuns applies the 60s minimum fallback.
-  for (const invalidRetryAfter of ['-1', '-1.5', '2.5']) {
+  // Malformed Retry-After values (-1, -1.5, impossible calendar dates, wrong weekday)
+  // must yield null so waitForEarlierReleaseRuns applies its fallback delay instead of
+  // rolling over or retrying early.
+  for (const invalidRetryAfter of [
+    '-1',
+    '-1.5',
+    '2.5',
+    'Tue, 31 Nov 2026 00:01:30 GMT',
+    'Sun, 05 Dec 2026 09:51:30 GMT',
+    'Sat, 05 Dec 2026 25:00:00 GMT',
+  ]) {
     await assert.rejects(
       fetchActiveReleaseRuns({
         repository: 'ferrum-edge/ferrum-foundry',
         workflowPath: WORKFLOW_PATH,
         token: 'secret-token',
+        now: () => Date.parse('Sat, 05 Dec 2026 09:50:00 GMT'),
         fetchImpl: async () => ({
           ok: false,
           status: 429,
