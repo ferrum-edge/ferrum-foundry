@@ -35,9 +35,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
-- Refresh the distroless Node 24 runtime base image digest in `docker/Dockerfile`
-  to pull `libssl3t64` `3.5.10-1~deb13u1` (`CVE-2026-107494`,
-  `CVE-2026-124709`).
+- Temporarily switch the runtime stage in `docker/Dockerfile` from
+  `gcr.io/distroless/nodejs24-debian13:nonroot` (whose latest upstream digest
+  still ships `libssl3t64` `3.5.9-1~deb13u1`) to digest-pinned
+  `node:24-trixie-slim` with pinned Debian 13 upgrades
+  (`libssl3t64=3.5.10-1~deb13u1`, `openssl-provider-legacy=3.5.10-1~deb13u1`,
+  `libzstd1=1.5.7+dfsg-1+deb13u1`) to clear `CVE-2026-107494`,
+  `CVE-2026-124709`, and `CVE-2026-124851`. Node package managers (`npm`,
+  `npx`, `corepack`, `yarn`) are removed, Node is exposed at `/nodejs/bin/node`
+  as the entrypoint, and the container runs as numeric `65532:65532` (a shell
+  and `apt`/`dpkg` remain until returning to distroless).
 - Clear the BFF's trusted-proxy proof secret (`X-Ferrum-Auth-Secret`) and
   identity headers (`X-Forwarded-User`, `X-Ferrum-Role`, `X-Ferrum-Namespaces`)
   on both `location /oauth2/` and `location = /oauth2/auth` in the deployment

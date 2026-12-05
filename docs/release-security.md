@@ -78,14 +78,20 @@ The Dockerfile frontend, the Node 24 builder, and the Node 24 runtime are pinned
 by multi-platform image digest. The image's OCI revision label is the Git commit
 being built.
 
-The runtime is `gcr.io/distroless/nodejs24-debian13:nonroot`, pinned by its
-multi-platform index digest. It has no shell, no OS package manager, and no
-Node package managers (npm, npx, corepack, yarn); Node at `/nodejs/bin/node` is
-the entrypoint, and the process runs as UID/GID `65532:65532`. The runtime
-stage only copies the built application in, so the base digest and the source
-commit identify every runtime input; nothing is fetched from a package feed at
-build time. The SBOM attached to each published image records the package
-versions it contains.
+The runtime is temporarily `node:24-trixie-slim` (Debian 13), pinned by its
+multi-platform index digest, instead of
+`gcr.io/distroless/nodejs24-debian13:nonroot`, because the latest upstream
+distroless digest still ships `libssl3t64` `3.5.9-1~deb13u1` with fixable
+high-severity findings (`CVE-2026-107494`, `CVE-2026-124709`). This is not a
+distroless image: Node package managers (`npm`, `npx`, `corepack`, `yarn`) are
+removed, but a shell and `apt`/`dpkg` remain until distroless ships the fixed
+OpenSSL. The runtime stage upgrades only `libssl3t64` and
+`openssl-provider-legacy` (pinned to `3.5.10-1~deb13u1`) and `libzstd1`
+(pinned to `1.5.7+dfsg-1+deb13u1`) from the live Debian security feed at build
+time, exposes Node at the distroless path `/nodejs/bin/node` as its entrypoint,
+and runs as numeric UID/GID `65532:65532`. While this workaround is in place,
+the base digest alone does not identify those pinned OS packages; the SBOM
+attached to each published image records the package versions it contains.
 
 Every third-party GitHub Action is pinned to a full commit SHA.
 

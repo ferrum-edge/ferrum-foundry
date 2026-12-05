@@ -90,6 +90,7 @@ const COPY_FROM_BUILDER_CHOWN_65532_PATTERN =
 const ENTRYPOINT_PATTERN = /^ENTRYPOINT \["([^"]+)"\]$/m;
 const DISTROLESS_BASE =
   /^FROM gcr\.io\/distroless\/nodejs\d+-debian\d+:nonroot@sha256:[0-9a-f]{64}$/;
+const SLIM_BASE = /^FROM node:\d+-[a-z]+-slim@sha256:[0-9a-f]{64}$/;
 const RUN_PATTERN = /^RUN /m;
 const NONROOT_USER_PATTERN = /^USER 65532:65532$/m;
 const COMMAND_E_PATTERN = /^ {4}command:\n {6}- "-e"\n/m;
@@ -921,12 +922,18 @@ test("the demo backend runs and probes with the image's own Node", async () => {
     runtime.includes(`CMD ["${DISTROLESS_NODE}", "-e",`),
     "the image HEALTHCHECK must use the entrypoint's Node binary",
   );
-  assert.match(
-    base,
-    DISTROLESS_BASE,
-    `the runtime base must be the digest-pinned distroless nonroot Node image (${base})`,
+  const native = DISTROLESS_BASE.test(base);
+  const linked =
+    SLIM_BASE.test(base) &&
+    runtime.includes("mkdir -p /nodejs/bin") &&
+    runtime.includes(`ln -s /usr/local/bin/node ${DISTROLESS_NODE}`);
+  assert.ok(
+    native || linked,
+    `the runtime base must ship ${DISTROLESS_NODE} (distroless) or link it (${base})`,
   );
-  assert.doesNotMatch(runtime, RUN_PATTERN, "a distroless runtime stage has no shell to RUN in");
+  if (native) {
+    assert.doesNotMatch(runtime, RUN_PATTERN, "a distroless runtime stage has no shell to RUN in");
+  }
   assert.match(runtime, NONROOT_USER_PATTERN, "the runtime must run as the numeric nonroot user");
 
   const compose = await readFile(new URL("compose.yaml", STARTER), "utf8");

@@ -464,11 +464,16 @@ In production the BFF must be reachable only through the identity proxy; see
 [Deployment](docs/deployment.md). It also refuses to start with a plaintext
 `http://` admin URL unless the host is a loopback address (`127.0.0.0/8`,
 `::1`, or `localhost`), because every admin request carries a signed bearer
-token. The image is based on `gcr.io/distroless/nodejs24-debian13:nonroot`: no
-shell, no package manager, and no Node package managers. It runs as the numeric
-non-root user `65532` with Node as its entrypoint. Build inputs are allowlisted
-by `.dockerignore`, base images are pinned by digest, and published images carry
-provenance and SBOM attestations. Release version tags are never reassigned:
+token. The image is temporarily based on `node:24-trixie-slim` instead of
+`gcr.io/distroless/nodejs24-debian13:nonroot` until upstream distroless ships
+`libssl3t64` `3.5.10-1~deb13u1` (`CVE-2026-107494`, `CVE-2026-124709`): Node
+package managers are removed, while a shell and `apt`/`dpkg` remain until the
+return to distroless. It runs as the numeric non-root user `65532` with Node at
+`/nodejs/bin/node` as its entrypoint. Build inputs are allowlisted by
+`.dockerignore`, base images are pinned by digest (the upgraded Debian 13
+`libssl3t64`, `openssl-provider-legacy`, and `libzstd1` packages are pinned by
+version at build time), and published images carry provenance and SBOM
+attestations. Release version tags are never reassigned:
 the release workflow refuses to publish over an existing `vX.Y.Z` or `X.Y.Z`
 image with a different digest. See
 [Release and supply-chain gates](docs/release-security.md).
@@ -497,7 +502,7 @@ image with a different digest. See
 | UI | Radix UI primitives (Dialog, Select, Tabs) |
 | Backend | Node.js, Fastify 5 |
 | JWT | jose (HS256) |
-| Docker | Distroless Node.js 24 (Debian 13), non-root |
+| Docker | Node.js 24 slim (Debian 13), non-root (temporary until distroless ships fixed OpenSSL) |
 
 ## Resource attribution
 
