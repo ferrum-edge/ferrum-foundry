@@ -11,21 +11,24 @@ const LEADING_SPACES_PATTERN = /^ */;
 const WORKFLOW_CALL_PATTERN = /^ {2}workflow_call:$/m;
 const ANY_IF_OR_CONTINUE_PATTERN = /(?:^|[\s,{]|-\s+)['"]?(?:if|continue-on-error)['"]?\s*:/m;
 const ANY_CONTINUE_ON_ERROR_PATTERN = /(?:^|[\s,{]|-\s+)['"]?continue-on-error['"]?\s*:/m;
-const STEP_IF_LINE_PATTERN = /^\s*(?:-\s+)?['"]?if['"]?\s*:(.*)$/;
-const ALLOWED_STEP_IF_PATTERNS = [
-  /^failure\(\)$/,
-  /^always\(\)$/,
-  /^\$\{\{\s*always\(\)\s*&&\s*steps\.[a-z0-9_-]+\.outcome\s*(?:==|!=)\s*'(?:success|skipped)'\s*\}\}$/,
-  /^\$\{\{\s*!cancelled\(\)\s*&&\s*steps\.up\.outcome\s*==\s*'success'(?:\s*&&\s*(?:matrix\.mode\s*==\s*'[a-z-]+'|\(matrix\.mode\s*==\s*'[a-z-]+'(?:\s*\|\|\s*matrix\.mode\s*==\s*'[a-z-]+')*\)))?\s*\}\}$/,
-];
+const QUOTED_YAML_KEY_PATTERN = /^\s*(?:-\s+)?['"]/;
+const STEP_IF_LINE_PATTERN = /^\s*(?:-\s+)?if\s*:(.*)$/;
+const STEP_NAME_LINE_PATTERN = /^\s*(?:-\s+)?name\s*:(.*)$/;
+const FAILURE_STEP_NAME_PATTERN = /^(?:Show .* logs on failure|Upload browser evidence on failure)$/;
+const FAILURE_IF_PATTERN = /^failure\(\)$/;
+const ALWAYS_IF_PATTERN = /^always\(\)$/;
+const SCHEMA_HASH_IF_PATTERN =
+  /^\$\{\{\s*always\(\)\s*&&\s*steps\.guided-schemas\.outcome\s*!=\s*'skipped'\s*\}\}$/;
+const SCHEMA_UPLOAD_IF_PATTERN =
+  /^\$\{\{\s*always\(\)\s*&&\s*steps\.schema-hash\.outcome\s*==\s*'success'\s*\}\}$/;
+const GATEWAY_MODES_IF_PATTERN =
+  /^\$\{\{\s*!cancelled\(\)\s*&&\s*steps\.up\.outcome\s*==\s*'success'(?:\s*&&\s*(?:matrix\.mode\s*==\s*'[a-z-]+'|\(matrix\.mode\s*==\s*'[a-z-]+'(?:\s*\|\|\s*matrix\.mode\s*==\s*'[a-z-]+')*\)))?\s*\}\}$/;
 const MATRIX_EXCLUDE_PATTERN = /(?:^|[\s,{])['"]?exclude['"]?\s*:/m;
 const BLOCK_SCALAR_HEADER_PATTERN = /^(\s*(?:-\s+)?)['"]?[A-Za-z0-9_-]+['"]?\s*:\s*[|>](?:[+-]?\d?|\d[+-]?)\s*(?:#.*)?$/;
 const INLINE_RUN_STEP_PATTERN = /^\s*(?:-\s+)?['"]?run['"]?\s*:/;
 const GH_EXPRESSION_PATTERN = /\$\{\{[\s\S]*?\}\}/g;
-const NODE_MATRIX_PATTERN = /^\s+- ['"]?node['"]?\s*:\s*(\S+)$/gm;
-const PLATFORM_MATRIX_PATTERN = /^\s+- ['"]?platform['"]?\s*:\s*(\S+)$/gm;
-const MODE_MATRIX_PATTERN = /^\s+['"]?mode['"]?\s*:\s*\[([^\]]+)\]$/m;
-const BROWSER_MATRIX_PATTERN = /^\s+['"]?browser['"]?\s*:\s*\[([^\]]+)\]$/m;
+const MODE_MATRIX_PATTERN = /^\s+mode\s*:\s*\[([^\]]+)\]$/m;
+const BROWSER_MATRIX_PATTERN = /^\s+browser\s*:\s*\[([^\]]+)\]$/m;
 const LIST_SEPARATOR_PATTERN = /,\s*/;
 const YAML_JOB_ID_PATTERN = /^[A-Za-z_][A-Za-z0-9_-]*$/;
 const YAML_KEY_LINE_PATTERN = /^(\s*)(['"]?)([A-Za-z0-9_-]+)\2\s*:(.*)$/;
@@ -198,99 +201,6 @@ function extractJobPropertyBlock(block, key) {
   return collected.join("\n");
 }
 
-function parseMatrixDirectKeys(strategyText) {
-  const lines = strategyText.split("\n");
-  const matrixIdx = lines.findIndex((line) => {
-    const match = YAML_KEY_LINE_PATTERN.exec(line);
-    return match && match[3] === "matrix";
-  });
-  if (matrixIdx < 0) return [];
-  const matrixIndent = LEADING_SPACES_PATTERN.exec(lines[matrixIdx])[0].length;
-  let childIndent = null;
-  const keys = [];
-  for (let index = matrixIdx + 1; index < lines.length; index += 1) {
-    const line = lines[index];
-    const indent = LEADING_SPACES_PATTERN.exec(line)[0].length;
-    if (indent <= matrixIndent) break;
-    if (childIndent === null) childIndent = indent;
-    if (indent !== childIndent) continue;
-    const match = YAML_KEY_LINE_PATTERN.exec(line);
-    assert.ok(match, `unrecognized matrix key line: ${line}`);
-    keys.push(match[3]);
-  }
-  return keys;
-}
-
-function assertSafeQualificationSteps(block, jobLabel) {
-  const lines = structuralYamlLines(block);
-  assert.doesNotMatch(
-    lines.join("\n"),
-    ANY_CONTINUE_ON_ERROR_PATTERN,
-    `${jobLabel} must not use continue-on-error on any step`,
-  );
-  for (const line of lines) {
-    const match = STEP_IF_LINE_PATTERN.exec(line);
-    if (!match) continue;
-    const expr = unquoteYamlScalar(match[1]);
-    assert.ok(
-      ALLOWED_STEP_IF_PATTERNS.some((pattern) => pattern.test(expr)),
-      `${jobLabel} has disallowed step condition: ${expr}`,
-    );
-  }
-}
-
-function expandWorkflowJobNames(workflow) {
-  const jobBlocks = splitWorkflowJobs(workflow);
-  const expandedToJob = new Map();
-  for (const [id, block] of jobBlocks) {
-    const name = getJobScalarProperty(block, "name");
-    if (!name) continue;
-    const strategyText = structuralYamlLines(extractJobPropertyBlock(block, "strategy")).join("\n");
-    const matrixKeys = parseMatrixDirectKeys(strategyText);
-    let expanded;
-    if (name === "Quality Gate (Node ${{ matrix.node }})") {
-      assert.deepEqual(matrixKeys, ["include"], "Quality Gate matrix must only define include:");
-      const nodes = [...strategyText.matchAll(NODE_MATRIX_PATTERN)].map((match) =>
-        unquoteYamlScalar(match[1]),
-      );
-      expanded = nodes.map((node) => `Quality Gate (Node ${node})`);
-    } else if (name === "Container Gate (${{ matrix.platform }})") {
-      assert.deepEqual(matrixKeys, ["include"], "Container Gate matrix must only define include:");
-      const platforms = [...strategyText.matchAll(PLATFORM_MATRIX_PATTERN)].map((match) =>
-        unquoteYamlScalar(match[1]),
-      );
-      expanded = platforms.map((platform) => `Container Gate (${platform})`);
-    } else if (name === "Gateway Modes (${{ matrix.mode }})") {
-      assert.deepEqual(matrixKeys, ["mode"], "Gateway Modes matrix must only define mode:");
-      const modes = (MODE_MATRIX_PATTERN.exec(strategyText)?.[1] ?? "")
-        .split(LIST_SEPARATOR_PATTERN)
-        .map(unquoteYamlScalar)
-        .filter(Boolean);
-      expanded = modes.map((mode) => `Gateway Modes (${mode})`);
-    } else if (name === "Critical Journeys (${{ matrix.browser }})") {
-      assert.deepEqual(matrixKeys, ["browser"], "Critical Journeys matrix must only define browser:");
-      const browsers = (BROWSER_MATRIX_PATTERN.exec(strategyText)?.[1] ?? "")
-        .split(LIST_SEPARATOR_PATTERN)
-        .map(unquoteYamlScalar)
-        .filter(Boolean);
-      expanded = browsers.map((browser) => `Critical Journeys (${browser})`);
-    } else {
-      if (QUALIFICATION_JOBS.includes(name) || id === "qualification-source") {
-        assert.deepEqual(matrixKeys, [], `${name} must not define an unsupported matrix`);
-      }
-      expanded = [name];
-    }
-    for (const expandedName of expanded) {
-      assert.ok(
-        !expandedToJob.has(expandedName),
-        `duplicate workflow job name: ${expandedName}`,
-      );
-      expandedToJob.set(expandedName, { id, block });
-    }
-  }
-  return expandedToJob;
-}
-
 function structuralYamlLines(block) {
   const result = [];
   let inBlockScalar = false;
@@ -340,8 +250,13 @@ function stripQuotedScalars(text) {
   return out;
 }
 
-function assertNoFlowMappings(block, jobLabel) {
+function assertNoObfuscatedYaml(block, jobLabel) {
   for (const line of structuralYamlLines(block)) {
+    assert.doesNotMatch(
+      line,
+      QUOTED_YAML_KEY_PATTERN,
+      `${jobLabel} must not use quoted YAML keys: ${line}`,
+    );
     const uncommented = stripYamlComment(line);
     const withoutExpressions = uncommented.replace(GH_EXPRESSION_PATTERN, "");
     const unquoted = stripQuotedScalars(withoutExpressions);
@@ -352,12 +267,197 @@ function assertNoFlowMappings(block, jobLabel) {
   }
 }
 
+function parseMatrixBlock(strategyText, jobLabel) {
+  const lines = strategyText.split("\n");
+  const matrixIdx = lines.findIndex((line) => {
+    const match = YAML_KEY_LINE_PATTERN.exec(line);
+    return match && match[3] === "matrix";
+  });
+  if (matrixIdx < 0) return { hasMatrix: false, directKeys: [], matrixLines: [] };
+  const matrixHeader = YAML_KEY_LINE_PATTERN.exec(lines[matrixIdx]);
+  assert.equal(
+    stripYamlComment(matrixHeader[4]),
+    "",
+    `${jobLabel} matrix must be a static block mapping, not an inline expression`,
+  );
+  const matrixIndent = LEADING_SPACES_PATTERN.exec(lines[matrixIdx])[0].length;
+  let childIndent = null;
+  const directKeys = [];
+  const matrixLines = [];
+  for (let index = matrixIdx + 1; index < lines.length; index += 1) {
+    const line = lines[index];
+    const indent = LEADING_SPACES_PATTERN.exec(line)[0].length;
+    if (indent <= matrixIndent) break;
+    matrixLines.push(line);
+    if (childIndent === null) childIndent = indent;
+    if (indent !== childIndent) continue;
+    const match = YAML_KEY_LINE_PATTERN.exec(line);
+    assert.ok(match, `unrecognized matrix key line: ${line}`);
+    directKeys.push(match[3]);
+  }
+  return { hasMatrix: true, directKeys, matrixLines };
+}
+
+function parseIncludeFieldValues(matrixLines, fieldName) {
+  const includeIdx = matrixLines.findIndex((line) => {
+    const match = YAML_KEY_LINE_PATTERN.exec(line);
+    return match && match[3] === "include";
+  });
+  if (includeIdx < 0) return [];
+  const includeIndent = LEADING_SPACES_PATTERN.exec(matrixLines[includeIdx])[0].length;
+  let itemIndent = null;
+  let entryPropIndent = null;
+  const values = [];
+
+  for (let index = includeIdx + 1; index < matrixLines.length; index += 1) {
+    const line = matrixLines[index];
+    const indent = LEADING_SPACES_PATTERN.exec(line)[0].length;
+    const itemMatch = YAML_LIST_ITEM_PATTERN.exec(line);
+    if (itemMatch && (itemIndent === null || indent === itemIndent)) {
+      if (itemIndent === null) {
+        itemIndent = indent;
+        entryPropIndent = indent + (line.indexOf(itemMatch[2]) - indent);
+      }
+      const inlineKey = YAML_KEY_LINE_PATTERN.exec(itemMatch[2]);
+      if (inlineKey && inlineKey[3] === fieldName) {
+        values.push(unquoteYamlScalar(inlineKey[4]));
+      }
+      continue;
+    }
+    if (indent <= includeIndent && !itemMatch) break;
+    if (entryPropIndent !== null && indent === entryPropIndent) {
+      const propMatch = YAML_KEY_LINE_PATTERN.exec(line);
+      if (propMatch && propMatch[3] === fieldName) {
+        values.push(unquoteYamlScalar(propMatch[4]));
+      }
+    }
+  }
+  return values;
+}
+
+function splitJobSteps(block) {
+  const stepsBlock = extractJobPropertyBlock(block, "steps");
+  if (!stepsBlock) return [];
+  const lines = structuralYamlLines(stepsBlock).slice(1);
+  let stepIndent = null;
+  const steps = [];
+  let current = null;
+
+  for (const line of lines) {
+    const indent = LEADING_SPACES_PATTERN.exec(line)[0].length;
+    const item = YAML_LIST_ITEM_PATTERN.exec(line);
+    if (item && (stepIndent === null || indent === stepIndent)) {
+      if (stepIndent === null) stepIndent = indent;
+      if (current !== null) steps.push(current);
+      current = [line];
+    } else if (current !== null) {
+      current.push(line);
+    }
+  }
+  if (current !== null) steps.push(current);
+
+  return steps.map((stepLines) => {
+    let name = "";
+    let condition = null;
+    for (const line of stepLines) {
+      const nameMatch = STEP_NAME_LINE_PATTERN.exec(line);
+      if (nameMatch && !name) name = unquoteYamlScalar(nameMatch[1]);
+      const ifMatch = STEP_IF_LINE_PATTERN.exec(line);
+      if (ifMatch) condition = unquoteYamlScalar(ifMatch[1]);
+    }
+    return { name, condition, lines: stepLines };
+  });
+}
+
+function isAllowedQualificationStepCondition(jobLabel, stepName, expr) {
+  if (FAILURE_IF_PATTERN.test(expr)) {
+    return FAILURE_STEP_NAME_PATTERN.test(stepName);
+  }
+  if (ALWAYS_IF_PATTERN.test(expr)) {
+    return stepName === "Tear the stack down";
+  }
+  if (SCHEMA_HASH_IF_PATTERN.test(expr)) {
+    return stepName === "Hash the hosted schema producer export";
+  }
+  if (SCHEMA_UPLOAD_IF_PATTERN.test(expr)) {
+    return stepName === "Upload the hosted schema producer export";
+  }
+  if (GATEWAY_MODES_IF_PATTERN.test(expr)) {
+    return jobLabel.startsWith("Gateway Modes (");
+  }
+  return false;
+}
+
+function assertSafeQualificationSteps(block, jobLabel) {
+  const lines = structuralYamlLines(block);
+  assert.doesNotMatch(
+    lines.join("\n"),
+    ANY_CONTINUE_ON_ERROR_PATTERN,
+    `${jobLabel} must not use continue-on-error on any step`,
+  );
+  for (const step of splitJobSteps(block)) {
+    if (step.condition === null) continue;
+    assert.ok(
+      isAllowedQualificationStepCondition(jobLabel, step.name, step.condition),
+      `${jobLabel} step "${step.name || "(unnamed)"}" has disallowed step condition: ${step.condition}`,
+    );
+  }
+}
+
+function expandWorkflowJobNames(workflow) {
+  const jobBlocks = splitWorkflowJobs(workflow);
+  const expandedToJob = new Map();
+  for (const [id, block] of jobBlocks) {
+    const name = getJobScalarProperty(block, "name");
+    if (!name) continue;
+    const strategyText = structuralYamlLines(extractJobPropertyBlock(block, "strategy")).join("\n");
+    const { hasMatrix, directKeys, matrixLines } = parseMatrixBlock(strategyText, name);
+    let expanded;
+    if (name === "Quality Gate (Node ${{ matrix.node }})") {
+      assert.deepEqual(directKeys, ["include"], "Quality Gate matrix must only define include:");
+      const nodes = parseIncludeFieldValues(matrixLines, "node");
+      expanded = nodes.map((node) => `Quality Gate (Node ${node})`);
+    } else if (name === "Container Gate (${{ matrix.platform }})") {
+      assert.deepEqual(directKeys, ["include"], "Container Gate matrix must only define include:");
+      const platforms = parseIncludeFieldValues(matrixLines, "platform");
+      expanded = platforms.map((platform) => `Container Gate (${platform})`);
+    } else if (name === "Gateway Modes (${{ matrix.mode }})") {
+      assert.deepEqual(directKeys, ["mode"], "Gateway Modes matrix must only define mode:");
+      const modes = (MODE_MATRIX_PATTERN.exec(matrixLines.join("\n"))?.[1] ?? "")
+        .split(LIST_SEPARATOR_PATTERN)
+        .map(unquoteYamlScalar)
+        .filter(Boolean);
+      expanded = modes.map((mode) => `Gateway Modes (${mode})`);
+    } else if (name === "Critical Journeys (${{ matrix.browser }})") {
+      assert.deepEqual(directKeys, ["browser"], "Critical Journeys matrix must only define browser:");
+      const browsers = (BROWSER_MATRIX_PATTERN.exec(matrixLines.join("\n"))?.[1] ?? "")
+        .split(LIST_SEPARATOR_PATTERN)
+        .map(unquoteYamlScalar)
+        .filter(Boolean);
+      expanded = browsers.map((browser) => `Critical Journeys (${browser})`);
+    } else {
+      if (QUALIFICATION_JOBS.includes(name) || id === "qualification-source") {
+        assert.equal(hasMatrix, false, `${name} must not define an unsupported matrix`);
+      }
+      expanded = [name];
+    }
+    for (const expandedName of expanded) {
+      assert.ok(
+        !expandedToJob.has(expandedName),
+        `duplicate workflow job name: ${expandedName}`,
+      );
+      expandedToJob.set(expandedName, { id, block });
+    }
+  }
+  return expandedToJob;
+}
+
 function assertCiQualificationGates(workflow) {
   assert.match(workflow, WORKFLOW_CALL_PATTERN, "ci.yml must be callable from release.yml");
   const jobBlocks = splitWorkflowJobs(workflow);
   const qualificationSource = jobBlocks.get("qualification-source");
   assert.ok(qualificationSource, "qualification-source job is missing from .github/workflows/ci.yml");
-  assertNoFlowMappings(qualificationSource, "qualification-source");
+  assertNoObfuscatedYaml(qualificationSource, "qualification-source");
   const sourceName = getJobScalarProperty(qualificationSource, "name") ?? "";
   assert.ok(sourceName.startsWith("Qualification Source ("), "Qualification Source name is missing");
   assert.doesNotMatch(
@@ -372,7 +472,7 @@ function assertCiQualificationGates(workflow) {
   for (const job of QUALIFICATION_JOBS) {
     const entry = expandedToJob.get(job);
     assert.ok(entry, `${job} is not a job in .github/workflows/ci.yml`);
-    assertNoFlowMappings(entry.block, job);
+    assertNoObfuscatedYaml(entry.block, job);
     assert.equal(
       hasJobLevelConditionOrContinue(entry.block),
       false,
@@ -394,12 +494,12 @@ function assertCiQualificationGates(workflow) {
     const jobId = queue.pop();
     const block = jobBlocks.get(jobId);
     assert.ok(block, `required prerequisite job ${jobId} is missing from .github/workflows/ci.yml`);
-    assertNoFlowMappings(block, jobId);
+    assertNoObfuscatedYaml(block, jobId);
     for (const dep of parseJobNeeds(block)) {
       if (requiredJobIds.has(dep)) continue;
       const depBlock = jobBlocks.get(dep);
       assert.ok(depBlock, `prerequisite job ${dep} (needed by ${jobId}) is missing from ci.yml`);
-      assertNoFlowMappings(depBlock, `prerequisite job ${dep}`);
+      assertNoObfuscatedYaml(depBlock, `prerequisite job ${dep}`);
       assert.equal(
         hasJobLevelConditionOrContinue(depBlock),
         false,
@@ -424,24 +524,24 @@ function assertReleaseWorkflowGates(releaseWorkflow) {
   assert.ok(manifest, "release.yml must define docker-manifest");
   assert.ok(createRelease, "release.yml must define create-release");
 
-  assert.equal(getJobScalarProperty(qualityGates, "uses"), "./.github/workflows/ci.yml");
-  assert.deepEqual(parseJobNeeds(docker), ["quality-gates", "release-metadata"]);
-  assert.deepEqual(parseJobNeeds(manifest), ["docker", "release-metadata"]);
-  assert.deepEqual(parseJobNeeds(createRelease), ["docker-manifest", "release-metadata"]);
-
   for (const [name, block] of [
     ["quality-gates", qualityGates],
     ["docker", docker],
     ["docker-manifest", manifest],
     ["create-release", createRelease],
   ]) {
-    assertNoFlowMappings(block, name);
+    assertNoObfuscatedYaml(block, name);
     assert.equal(
       hasJobLevelConditionOrContinue(block),
       false,
       `${name} must not override gate failures with if: or continue-on-error:`,
     );
   }
+
+  assert.equal(getJobScalarProperty(qualityGates, "uses"), "./.github/workflows/ci.yml");
+  assert.deepEqual(parseJobNeeds(docker), ["quality-gates", "release-metadata"]);
+  assert.deepEqual(parseJobNeeds(manifest), ["docker", "release-metadata"]);
+  assert.deepEqual(parseJobNeeds(createRelease), ["docker-manifest", "release-metadata"]);
 }
 
 describe("qualification metadata validation", () => {
@@ -541,6 +641,28 @@ describe("pre-publication qualification gates", () => {
       /Container Gate \(linux\/arm64\)/,
     );
 
+    // A nested `node: 24` under the Node 22 include row cannot impersonate a missing Node 24 leg.
+    const nestedFakeNode24 = workflow.replace(
+      "          - node: 24\n            node-version: 24.15.0\n",
+      "            labels:\n              - node: 24\n",
+    );
+    assert.notEqual(nestedFakeNode24, workflow);
+    assert.throws(
+      () => assertCiQualificationGates(nestedFakeNode24),
+      /Quality Gate \(Node 24\)/,
+    );
+
+    // A dynamic expression matrix on a qualification job must fail closed.
+    const dynamicMatrix = workflow.replace(
+      "    name: Starter Production Profile\n",
+      "    name: Starter Production Profile\n    strategy:\n      matrix: ${{ fromJSON('{\"variant\":[\"a\",\"b\"]}') }}\n",
+    );
+    assert.notEqual(dynamicMatrix, workflow);
+    assert.throws(
+      () => assertCiQualificationGates(dynamicMatrix),
+      /must be a static block mapping/,
+    );
+
     // A duplicate job display name cannot mask a conditional required job.
     const withDuplicateJobName = workflow.replace(
       "  gateway-contract:\n",
@@ -577,7 +699,7 @@ describe("pre-publication qualification gates", () => {
       assert.notEqual(withExcludedWebkit, workflow);
       assert.throws(
         () => assertCiQualificationGates(withExcludedWebkit),
-        /must only define browser|must not exclude matrix legs/,
+        /must only define browser|must not exclude matrix legs|quoted YAML keys/,
       );
     }
     const withExtraMatrixDimension = workflow.replace(
@@ -590,26 +712,19 @@ describe("pre-publication qualification gates", () => {
       /must only define browser/,
     );
 
-    // Making a verification step branch-only or continue-on-error must fail closed.
+    // Making a verification step branch-only, failure-only, continue-on-error, or using escaped YAML keys must fail closed.
     const verifyStep = "      - name: Log in, and check the forwarded headers nginx sends oauth2-proxy\n";
-    const withMainOnlyStep = workflow.replace(
-      verifyStep,
-      `${verifyStep}        if: github.ref == 'refs/heads/main'\n`,
-    );
-    assert.notEqual(withMainOnlyStep, workflow);
-    assert.throws(
-      () => assertCiQualificationGates(withMainOnlyStep),
-      /disallowed step condition/,
-    );
-    const withContinueOnErrorStep = workflow.replace(
-      verifyStep,
-      `${verifyStep}        continue-on-error: true\n`,
-    );
-    assert.notEqual(withContinueOnErrorStep, workflow);
-    assert.throws(
-      () => assertCiQualificationGates(withContinueOnErrorStep),
-      /must not use continue-on-error/,
-    );
+    for (const [mutation, pattern] of [
+      [`${verifyStep}        if: github.ref == 'refs/heads/main'\n`, /disallowed step condition/],
+      [`${verifyStep}        if: failure()\n`, /disallowed step condition/],
+      [`${verifyStep}        continue-on-error: true\n`, /must not use continue-on-error/],
+      [`${verifyStep}        "\\x69f": github.ref == 'refs/heads/main'\n`, /quoted YAML keys/],
+      [`${verifyStep}        "\\u0063ontinue-on-error": true\n`, /quoted YAML keys/],
+    ]) {
+      const mutated = workflow.replace(verifyStep, mutation);
+      assert.notEqual(mutated, workflow);
+      assert.throws(() => assertCiQualificationGates(mutated), pattern);
+    }
 
     // Disabling Qualification Source or its verification step must fail closed.
     const withDisabledSource = workflow.replace(
@@ -639,7 +754,6 @@ describe("pre-publication qualification gates", () => {
       () => assertCiQualificationGates(withFirstKeyContinueOnError),
       /Qualification Source and its steps must not be conditional/,
     );
-
     const withConditionalSourcePrereq = workflow.replace(
       "  qualification-source:\n",
       "  source-preflight:\n    if: github.ref == 'refs/heads/main'\n    runs-on: ubuntu-26.04\n    steps: []\n\n  qualification-source:\n    needs: source-preflight\n",
@@ -719,7 +833,7 @@ describe("pre-publication qualification gates", () => {
     assert.notEqual(flowMatrixExclude, workflow);
     assert.throws(
       () => assertCiQualificationGates(flowMatrixExclude),
-      /must only define browser|flow-style YAML mappings|must not exclude matrix legs|is not a job/,
+      /must be a static block mapping|must only define browser|flow-style YAML mappings|must not exclude matrix legs|is not a job/,
     );
     const flowSourceStep = workflow.replace(
       "      - name: Bind the checkout to the hosted workflow source\n",
@@ -765,6 +879,7 @@ describe("pre-publication qualification gates", () => {
       '    "if": ${{ always() }}\n',
       "    'if': ${{ always() }}\n",
       '    "continue-on-error": true\n',
+      '    "\\x69f": ${{ always() }}\n',
     ]) {
       const mutated = releaseWorkflow.replace(
         "    needs: [quality-gates, release-metadata]\n",
@@ -773,7 +888,7 @@ describe("pre-publication qualification gates", () => {
       assert.notEqual(mutated, releaseWorkflow);
       assert.throws(
         () => assertReleaseWorkflowGates(mutated),
-        /must not override gate failures/,
+        /must not override gate failures|quoted YAML keys/,
       );
     }
   });
