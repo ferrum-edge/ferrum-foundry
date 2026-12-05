@@ -10,10 +10,12 @@ import {
 const LEADING_SPACES_PATTERN = /^ */;
 const WORKFLOW_CALL_PATTERN = /^ {2}workflow_call:$/m;
 const ANY_IF_OR_CONTINUE_PATTERN = /(?:^|[\s,{]|-\s+)['"]?(?:if|continue-on-error)['"]?\s*:/m;
-const ANY_CONTINUE_ON_ERROR_PATTERN = /(?:^|[\s,{]|-\s+)['"]?continue-on-error['"]?\s*:/m;
-const QUOTED_YAML_KEY_PATTERN = /^\s*(?:-\s+)?['"]/;
-const STEP_IF_LINE_PATTERN = /^\s*(?:-\s+)?if\s*:(.*)$/;
-const STEP_NAME_LINE_PATTERN = /^\s*(?:-\s+)?name\s*:(.*)$/;
+const QUOTED_YAML_KEY_PATTERN = /^\s*(?:-\s+)?(?:"(?:\\.|[^"\\])*"|'(?:''|[^'])*')\s*:/;
+const LEADING_QUOTE_LINE_PATTERN = /^\s*(?:-\s+)?['"]/;
+const QUOTED_LIST_ITEM_LINE_PATTERN =
+  /^\s*-\s+(?:"(?:\\.|[^"\\])*"|'(?:''|[^'])*')\s*(?:#.*)?$/;
+const EXPLICIT_YAML_KEY_PATTERN = /^\s*(?:-\s+)?[?:](?:\s|$)/;
+const YAML_MERGE_KEY_PATTERN = /^\s*(?:-\s+)?<<\s*:/;
 const FAILURE_STEP_NAME_PATTERN = /^(?:Show .* logs on failure|Upload browser evidence on failure)$/;
 const FAILURE_IF_PATTERN = /^failure\(\)$/;
 const ALWAYS_IF_PATTERN = /^always\(\)$/;
@@ -22,17 +24,27 @@ const SCHEMA_HASH_IF_PATTERN =
 const SCHEMA_UPLOAD_IF_PATTERN =
   /^\$\{\{\s*always\(\)\s*&&\s*steps\.schema-hash\.outcome\s*==\s*'success'\s*\}\}$/;
 const GATEWAY_MODES_IF_PATTERN =
-  /^\$\{\{\s*!cancelled\(\)\s*&&\s*steps\.up\.outcome\s*==\s*'success'(?:\s*&&\s*(?:matrix\.mode\s*==\s*'[a-z-]+'|\(matrix\.mode\s*==\s*'[a-z-]+'(?:\s*\|\|\s*matrix\.mode\s*==\s*'[a-z-]+')*\)))?\s*\}\}$/;
+  /^\$\{\{\s*!cancelled\(\)\s*&&\s*steps\.up\.outcome\s*==\s*'success'(?:\s*&&\s*(matrix\.mode\s*==\s*'[a-z-]+'|\(matrix\.mode\s*==\s*'[a-z-]+'(?:\s*\|\|\s*matrix\.mode\s*==\s*'[a-z-]+')*\)))?\s*\}\}$/;
+const GATEWAY_MODE_LITERAL_PATTERN = /matrix\.mode\s*==\s*'([a-z-]+)'/g;
+const GATEWAY_MODES_EXPECTED_STEPS = new Map([
+  ["Seed twice and verify canonical backup state on this database", ["postgres", "mysql", "mongodb"]],
+  ["Write through Foundry on the control plane and see the data plane serve it", ["cp-dp"]],
+  ["Verify writable capability parity on the control plane", ["cp-dp"]],
+  ["Verify read-only capability parity", ["file", "cp-dp", "mesh"]],
+  ["Verify every page read through the BFF", null],
+]);
 const MATRIX_EXCLUDE_PATTERN = /(?:^|[\s,{])['"]?exclude['"]?\s*:/m;
 const BLOCK_SCALAR_HEADER_PATTERN = /^(\s*(?:-\s+)?)['"]?[A-Za-z0-9_-]+['"]?\s*:\s*[|>](?:[+-]?\d?|\d[+-]?)\s*(?:#.*)?$/;
 const INLINE_RUN_STEP_PATTERN = /^\s*(?:-\s+)?['"]?run['"]?\s*:/;
 const GH_EXPRESSION_PATTERN = /\$\{\{[\s\S]*?\}\}/g;
-const MODE_MATRIX_PATTERN = /^\s+mode\s*:\s*\[([^\]]+)\]$/m;
-const BROWSER_MATRIX_PATTERN = /^\s+browser\s*:\s*\[([^\]]+)\]$/m;
 const LIST_SEPARATOR_PATTERN = /,\s*/;
 const YAML_JOB_ID_PATTERN = /^[A-Za-z_][A-Za-z0-9_-]*$/;
 const YAML_KEY_LINE_PATTERN = /^(\s*)(['"]?)([A-Za-z0-9_-]+)\2\s*:(.*)$/;
 const YAML_LIST_ITEM_PATTERN = /^(\s*)-\s+(.+)$/;
+const YAML_LIST_ITEM_OPEN_PATTERN = /^(\s*-\s+)(.+)$/;
+const BARE_LIST_ITEM_PATTERN = /^(\s*)-\s*(?:#.*)?$/;
+const NODE_MAJOR_PATTERN = /^\d+$/;
+const LINUX_PLATFORM_PATTERN = /^linux\/([a-z0-9]+)$/;
 
 function stripYamlComment(text) {
   let quote = null;
@@ -125,7 +137,7 @@ function jobProperties(block) {
     if (trimmed === "" || trimmed.startsWith("#")) continue;
     const indent = LEADING_SPACES_PATTERN.exec(line)[0].length;
     if (indent !== propIndent) continue;
-    if (YAML_LIST_ITEM_PATTERN.test(line)) continue;
+    if (YAML_LIST_ITEM_PATTERN.test(line) || BARE_LIST_ITEM_PATTERN.test(line)) continue;
     const match = YAML_KEY_LINE_PATTERN.exec(line);
     assert.ok(match, `unrecognized job property line: ${line}`);
     entries.push({ key: match[3], value: match[4], lineIndex: index });
@@ -195,7 +207,9 @@ function extractJobPropertyBlock(block, key) {
       continue;
     }
     const indent = LEADING_SPACES_PATTERN.exec(line)[0].length;
-    if (indent <= propIndent && !YAML_LIST_ITEM_PATTERN.test(line)) break;
+    if (indent <= propIndent && !YAML_LIST_ITEM_PATTERN.test(line) && !BARE_LIST_ITEM_PATTERN.test(line)) {
+      break;
+    }
     collected.push(line);
   }
   return collected.join("\n");
@@ -254,9 +268,26 @@ function assertNoObfuscatedYaml(block, jobLabel) {
   for (const line of structuralYamlLines(block)) {
     assert.doesNotMatch(
       line,
+      EXPLICIT_YAML_KEY_PATTERN,
+      `${jobLabel} must not use explicit YAML keys: ${line}`,
+    );
+    assert.doesNotMatch(
+      line,
+      YAML_MERGE_KEY_PATTERN,
+      `${jobLabel} must not use YAML merge keys: ${line}`,
+    );
+    assert.doesNotMatch(
+      line,
       QUOTED_YAML_KEY_PATTERN,
       `${jobLabel} must not use quoted YAML keys: ${line}`,
     );
+    if (LEADING_QUOTE_LINE_PATTERN.test(line)) {
+      assert.match(
+        line,
+        QUOTED_LIST_ITEM_LINE_PATTERN,
+        `${jobLabel} must not use quoted YAML keys or multiline quoted scalars: ${line}`,
+      );
+    }
     const uncommented = stripYamlComment(line);
     const withoutExpressions = uncommented.replace(GH_EXPRESSION_PATTERN, "");
     const unquoted = stripQuotedScalars(withoutExpressions);
@@ -291,6 +322,9 @@ function parseMatrixBlock(strategyText, jobLabel) {
     matrixLines.push(line);
     if (childIndent === null) childIndent = indent;
     if (indent !== childIndent) continue;
+    // Indentless block sequence items (e.g. `include:\n- node: 22`) sit at childIndent
+    // but belong to the preceding matrix key rather than starting a new direct key.
+    if (YAML_LIST_ITEM_PATTERN.test(line) || BARE_LIST_ITEM_PATTERN.test(line)) continue;
     const match = YAML_KEY_LINE_PATTERN.exec(line);
     assert.ok(match, `unrecognized matrix key line: ${line}`);
     directKeys.push(match[3]);
@@ -298,7 +332,7 @@ function parseMatrixBlock(strategyText, jobLabel) {
   return { hasMatrix: true, directKeys, matrixLines };
 }
 
-function parseIncludeFieldValues(matrixLines, fieldName) {
+function parseIncludeRows(matrixLines, jobLabel) {
   const includeIdx = matrixLines.findIndex((line) => {
     const match = YAML_KEY_LINE_PATTERN.exec(line);
     return match && match[3] === "include";
@@ -306,101 +340,338 @@ function parseIncludeFieldValues(matrixLines, fieldName) {
   if (includeIdx < 0) return [];
   const includeIndent = LEADING_SPACES_PATTERN.exec(matrixLines[includeIdx])[0].length;
   let itemIndent = null;
+  let currentRow = null;
   let entryPropIndent = null;
-  const values = [];
+  const rows = [];
 
   for (let index = includeIdx + 1; index < matrixLines.length; index += 1) {
     const line = matrixLines[index];
     const indent = LEADING_SPACES_PATTERN.exec(line)[0].length;
-    const itemMatch = YAML_LIST_ITEM_PATTERN.exec(line);
-    if (itemMatch && (itemIndent === null || indent === itemIndent)) {
-      if (itemIndent === null) {
-        itemIndent = indent;
-        entryPropIndent = indent + (line.indexOf(itemMatch[2]) - indent);
-      }
-      const inlineKey = YAML_KEY_LINE_PATTERN.exec(itemMatch[2]);
-      if (inlineKey && inlineKey[3] === fieldName) {
-        values.push(unquoteYamlScalar(inlineKey[4]));
+    const openMatch = YAML_LIST_ITEM_OPEN_PATTERN.exec(line);
+    const bareMatch = !openMatch ? BARE_LIST_ITEM_PATTERN.exec(line) : null;
+    const isListItem = Boolean(openMatch || bareMatch);
+
+    if (isListItem && (itemIndent === null ? indent >= includeIndent : indent === itemIndent)) {
+      if (itemIndent === null) itemIndent = indent;
+      if (currentRow !== null) rows.push(currentRow);
+      currentRow = new Map();
+      if (openMatch) {
+        // Compute property indent per row so varied spacing after `-` works on every row.
+        entryPropIndent = openMatch[1].length;
+        const inlineKey = YAML_KEY_LINE_PATTERN.exec(openMatch[2]);
+        assert.ok(inlineKey, `${jobLabel} include row has unrecognized inline property: ${line}`);
+        currentRow.set(inlineKey[3], unquoteYamlScalar(inlineKey[4]));
+      } else {
+        entryPropIndent = null;
       }
       continue;
     }
-    if (indent <= includeIndent && !itemMatch) break;
+
+    if (indent <= includeIndent && !isListItem) break;
+    if (currentRow === null) {
+      assert.fail(`${jobLabel} include block has unexpected line before first item: ${line}`);
+    }
+    if (entryPropIndent === null && indent > itemIndent) {
+      entryPropIndent = indent;
+    }
     if (entryPropIndent !== null && indent === entryPropIndent) {
       const propMatch = YAML_KEY_LINE_PATTERN.exec(line);
-      if (propMatch && propMatch[3] === fieldName) {
-        values.push(unquoteYamlScalar(propMatch[4]));
-      }
+      assert.ok(propMatch, `${jobLabel} include row has unrecognized property: ${line}`);
+      assert.ok(
+        !currentRow.has(propMatch[3]),
+        `${jobLabel} include row has duplicate property: ${propMatch[3]}`,
+      );
+      currentRow.set(propMatch[3], unquoteYamlScalar(propMatch[4]));
     }
+  }
+  if (currentRow !== null) rows.push(currentRow);
+  return rows;
+}
+
+function parseScalarListProperty(lines, keyName, jobLabel) {
+  const keyIdx = lines.findIndex((line) => {
+    const match = YAML_KEY_LINE_PATTERN.exec(line);
+    return match && match[3] === keyName;
+  });
+  if (keyIdx < 0) return [];
+  const keyMatch = YAML_KEY_LINE_PATTERN.exec(lines[keyIdx]);
+  const keyIndent = LEADING_SPACES_PATTERN.exec(lines[keyIdx])[0].length;
+  const inlineValue = stripYamlComment(keyMatch[4]);
+  if (inlineValue.length > 0) {
+    assert.ok(
+      inlineValue.startsWith("[") && inlineValue.endsWith("]"),
+      `${jobLabel} ${keyName} matrix must be a list: ${lines[keyIdx]}`,
+    );
+    return inlineValue
+      .slice(1, -1)
+      .split(LIST_SEPARATOR_PATTERN)
+      .map(unquoteYamlScalar)
+      .filter(Boolean);
+  }
+  const values = [];
+  let itemIndent = null;
+  for (let index = keyIdx + 1; index < lines.length; index += 1) {
+    const line = lines[index];
+    const indent = LEADING_SPACES_PATTERN.exec(line)[0].length;
+    const itemMatch = YAML_LIST_ITEM_PATTERN.exec(line);
+    if (itemMatch && (itemIndent === null ? indent >= keyIndent : indent === itemIndent)) {
+      if (itemIndent === null) itemIndent = indent;
+      values.push(unquoteYamlScalar(itemMatch[2]));
+      continue;
+    }
+    if (indent <= keyIndent) break;
   }
   return values;
 }
 
-function splitJobSteps(block) {
+function splitJobSteps(block, jobLabel) {
   const stepsBlock = extractJobPropertyBlock(block, "steps");
   if (!stepsBlock) return [];
-  const lines = structuralYamlLines(stepsBlock).slice(1);
-  let stepIndent = null;
-  const steps = [];
-  let current = null;
+  const rawLines = stepsBlock.split("\n").slice(1);
+  const stepsIndent = LEADING_SPACES_PATTERN.exec(stepsBlock.split("\n")[0])[0].length;
 
-  for (const line of lines) {
+  let inBlockScalar = false;
+  let blockScalarIndent = 0;
+  let stepIndent = null;
+  const rawSteps = [];
+  let currentStep = null;
+
+  for (const line of rawLines) {
+    const trimmed = line.trim();
     const indent = LEADING_SPACES_PATTERN.exec(line)[0].length;
-    const item = YAML_LIST_ITEM_PATTERN.exec(line);
-    if (item && (stepIndent === null || indent === stepIndent)) {
+    if (inBlockScalar) {
+      if (trimmed !== "" && indent <= blockScalarIndent) {
+        inBlockScalar = false;
+      } else {
+        if (currentStep !== null) currentStep.rawLines.push(line);
+        continue;
+      }
+    }
+    if (trimmed === "" || trimmed.startsWith("#")) {
+      if (currentStep !== null) currentStep.rawLines.push(line);
+      continue;
+    }
+
+    const openMatch = YAML_LIST_ITEM_OPEN_PATTERN.exec(line);
+    const bareMatch = !openMatch ? BARE_LIST_ITEM_PATTERN.exec(line) : null;
+    const isListItem = Boolean(openMatch || bareMatch);
+
+    if (isListItem && (stepIndent === null ? indent >= stepsIndent : indent === stepIndent)) {
       if (stepIndent === null) stepIndent = indent;
-      if (current !== null) steps.push(current);
-      current = [line];
-    } else if (current !== null) {
-      current.push(line);
+      if (currentStep !== null) rawSteps.push(currentStep);
+      currentStep = { rawLines: [line], structuralLines: [] };
+      const scalarMatch = BLOCK_SCALAR_HEADER_PATTERN.exec(line);
+      if (scalarMatch) {
+        inBlockScalar = true;
+        blockScalarIndent = scalarMatch[1].length;
+      }
+      currentStep.structuralLines.push(line);
+      continue;
+    }
+
+    if (currentStep !== null) {
+      currentStep.rawLines.push(line);
+      const scalarMatch = BLOCK_SCALAR_HEADER_PATTERN.exec(line);
+      if (scalarMatch) {
+        inBlockScalar = true;
+        blockScalarIndent = scalarMatch[1].length;
+      }
+      currentStep.structuralLines.push(line);
     }
   }
-  if (current !== null) steps.push(current);
+  if (currentStep !== null) rawSteps.push(currentStep);
 
-  return steps.map((stepLines) => {
+  return rawSteps.map(({ rawLines: stepRawLines, structuralLines: stepLines }) => {
     let name = "";
-    let condition = null;
-    for (const line of stepLines) {
-      const nameMatch = STEP_NAME_LINE_PATTERN.exec(line);
-      if (nameMatch && !name) name = unquoteYamlScalar(nameMatch[1]);
-      const ifMatch = STEP_IF_LINE_PATTERN.exec(line);
-      if (ifMatch) condition = unquoteYamlScalar(ifMatch[1]);
+    let hasName = false;
+    let uses = null;
+    const conditions = [];
+    let continueOnError = false;
+    const withProps = new Map();
+    let stepPropIndent = null;
+    let inWithBlock = false;
+    let withChildIndent = null;
+
+    const recordStepProp = (key, rawVal, line) => {
+      if (key === "name") {
+        assert.ok(!hasName, `${jobLabel} step has duplicate name key: ${line}`);
+        hasName = true;
+        name = unquoteYamlScalar(rawVal);
+      } else if (key === "if") {
+        conditions.push(unquoteYamlScalar(rawVal));
+      } else if (key === "continue-on-error") {
+        continueOnError = true;
+      } else if (key === "uses") {
+        uses = unquoteYamlScalar(rawVal);
+      } else if (key === "with") {
+        inWithBlock = true;
+        withChildIndent = null;
+      }
+    };
+
+    for (let index = 0; index < stepLines.length; index += 1) {
+      const line = stepLines[index];
+      if (index === 0) {
+        const openMatch = YAML_LIST_ITEM_OPEN_PATTERN.exec(line);
+        if (openMatch) {
+          stepPropIndent = openMatch[1].length;
+          const propMatch = YAML_KEY_LINE_PATTERN.exec(openMatch[2]);
+          assert.ok(propMatch, `${jobLabel} step has unrecognized property: ${line}`);
+          recordStepProp(propMatch[3], propMatch[4], line);
+        }
+        continue;
+      }
+
+      const indent = LEADING_SPACES_PATTERN.exec(line)[0].length;
+      if (stepPropIndent === null) {
+        assert.ok(indent > stepIndent, `${jobLabel} step has invalid indentation: ${line}`);
+        stepPropIndent = indent;
+      }
+      if (indent < stepPropIndent) {
+        assert.fail(`${jobLabel} step has misaligned property indentation: ${line}`);
+      }
+      if (indent === stepPropIndent) {
+        inWithBlock = false;
+        withChildIndent = null;
+        const propMatch = YAML_KEY_LINE_PATTERN.exec(line);
+        assert.ok(propMatch, `${jobLabel} step has unrecognized property: ${line}`);
+        recordStepProp(propMatch[3], propMatch[4], line);
+      } else if (inWithBlock) {
+        if (withChildIndent === null) withChildIndent = indent;
+        if (indent === withChildIndent) {
+          const withMatch = YAML_KEY_LINE_PATTERN.exec(line);
+          if (withMatch) {
+            withProps.set(withMatch[3], unquoteYamlScalar(withMatch[4]));
+          }
+        }
+      }
     }
-    return { name, condition, lines: stepLines };
+
+    return {
+      name,
+      uses,
+      conditions,
+      continueOnError,
+      withProps,
+      rawText: stepRawLines.join("\n"),
+    };
   });
 }
 
-function isAllowedQualificationStepCondition(jobLabel, stepName, expr) {
-  if (FAILURE_IF_PATTERN.test(expr)) {
-    return FAILURE_STEP_NAME_PATTERN.test(stepName);
-  }
-  if (ALWAYS_IF_PATTERN.test(expr)) {
-    return stepName === "Tear the stack down";
-  }
-  if (SCHEMA_HASH_IF_PATTERN.test(expr)) {
-    return stepName === "Hash the hosted schema producer export";
-  }
-  if (SCHEMA_UPLOAD_IF_PATTERN.test(expr)) {
-    return stepName === "Upload the hosted schema producer export";
-  }
-  if (GATEWAY_MODES_IF_PATTERN.test(expr)) {
-    return jobLabel.startsWith("Gateway Modes (");
-  }
-  return false;
+function parseGatewayModesStepCondition(expr) {
+  const match = GATEWAY_MODES_IF_PATTERN.exec(expr);
+  if (!match) return undefined;
+  const modeClause = match[1];
+  if (!modeClause) return null;
+  const modes = [...modeClause.matchAll(GATEWAY_MODE_LITERAL_PATTERN)].map((item) => item[1]);
+  if (modes.length === 0 || new Set(modes).size !== modes.length) return undefined;
+  return modes;
 }
 
-function assertSafeQualificationSteps(block, jobLabel) {
-  const lines = structuralYamlLines(block);
-  assert.doesNotMatch(
-    lines.join("\n"),
-    ANY_CONTINUE_ON_ERROR_PATTERN,
-    `${jobLabel} must not use continue-on-error on any step`,
+function assertAllowedQualificationStepCondition(jobLabel, step, context) {
+  assert.equal(
+    step.conditions.length,
+    1,
+    `${jobLabel} step "${step.name || "(unnamed)"}" must not define multiple if: conditions`,
   );
-  for (const step of splitJobSteps(block)) {
-    if (step.condition === null) continue;
-    assert.ok(
-      isAllowedQualificationStepCondition(jobLabel, step.name, step.condition),
-      `${jobLabel} step "${step.name || "(unnamed)"}" has disallowed step condition: ${step.condition}`,
+  const expr = step.conditions[0];
+  if (FAILURE_IF_PATTERN.test(expr)) {
+    assert.match(
+      step.name,
+      FAILURE_STEP_NAME_PATTERN,
+      `${jobLabel} step "${step.name || "(unnamed)"}" has disallowed step condition: ${expr}`,
     );
+    return;
+  }
+  if (ALWAYS_IF_PATTERN.test(expr)) {
+    assert.equal(
+      step.name,
+      "Tear the stack down",
+      `${jobLabel} step "${step.name || "(unnamed)"}" has disallowed step condition: ${expr}`,
+    );
+    return;
+  }
+  if (SCHEMA_HASH_IF_PATTERN.test(expr)) {
+    assert.equal(
+      step.name,
+      "Hash the hosted schema producer export",
+      `${jobLabel} step "${step.name || "(unnamed)"}" has disallowed step condition: ${expr}`,
+    );
+    return;
+  }
+  if (SCHEMA_UPLOAD_IF_PATTERN.test(expr)) {
+    assert.equal(
+      step.name,
+      "Upload the hosted schema producer export",
+      `${jobLabel} step "${step.name || "(unnamed)"}" has disallowed step condition: ${expr}`,
+    );
+    return;
+  }
+  if (jobLabel.startsWith("Gateway Modes (")) {
+    assert.ok(
+      GATEWAY_MODES_EXPECTED_STEPS.has(step.name),
+      `${jobLabel} step "${step.name || "(unnamed)"}" has disallowed step condition: ${expr}`,
+    );
+    const expectedModes = GATEWAY_MODES_EXPECTED_STEPS.get(step.name);
+    const actualModes = parseGatewayModesStepCondition(expr);
+    assert.notEqual(
+      actualModes,
+      undefined,
+      `${jobLabel} step "${step.name}" has invalid Gateway Modes condition: ${expr}`,
+    );
+    if (expectedModes === null) {
+      assert.equal(
+        actualModes,
+        null,
+        `${jobLabel} step "${step.name}" must run for every Gateway Mode once up`,
+      );
+    } else {
+      assert.ok(
+        Array.isArray(actualModes),
+        `${jobLabel} step "${step.name}" must bind to its expected Gateway Modes`,
+      );
+      for (const mode of actualModes) {
+        assert.ok(
+          context.declaredModes.includes(mode),
+          `${jobLabel} step "${step.name}" references undeclared matrix mode: ${mode}`,
+        );
+      }
+      assert.deepEqual(
+        [...actualModes].sort(),
+        [...expectedModes].sort(),
+        `${jobLabel} step "${step.name}" must match its expected Gateway Modes`,
+      );
+    }
+    return;
+  }
+  assert.fail(
+    `${jobLabel} step "${step.name || "(unnamed)"}" has disallowed step condition: ${expr}`,
+  );
+}
+
+function assertSafeQualificationSteps(block, jobLabel, context = {}) {
+  const steps = splitJobSteps(block, jobLabel);
+  const seenGatewaySteps = new Set();
+  for (const step of steps) {
+    assert.equal(
+      step.continueOnError,
+      false,
+      `${jobLabel} step "${step.name || "(unnamed)"}" must not use continue-on-error`,
+    );
+    if (step.conditions.length > 0) {
+      assertAllowedQualificationStepCondition(jobLabel, step, context);
+    }
+    if (GATEWAY_MODES_EXPECTED_STEPS.has(step.name)) {
+      seenGatewaySteps.add(step.name);
+    }
+  }
+  if (jobLabel.startsWith("Gateway Modes (")) {
+    for (const expectedName of GATEWAY_MODES_EXPECTED_STEPS.keys()) {
+      assert.ok(
+        seenGatewaySteps.has(expectedName),
+        `${jobLabel} is missing required verification step: ${expectedName}`,
+      );
+    }
   }
 }
 
@@ -413,27 +684,52 @@ function expandWorkflowJobNames(workflow) {
     const strategyText = structuralYamlLines(extractJobPropertyBlock(block, "strategy")).join("\n");
     const { hasMatrix, directKeys, matrixLines } = parseMatrixBlock(strategyText, name);
     let expanded;
+    let context = {};
     if (name === "Quality Gate (Node ${{ matrix.node }})") {
       assert.deepEqual(directKeys, ["include"], "Quality Gate matrix must only define include:");
-      const nodes = parseIncludeFieldValues(matrixLines, "node");
-      expanded = nodes.map((node) => `Quality Gate (Node ${node})`);
+      const rows = parseIncludeRows(matrixLines, name);
+      const steps = splitJobSteps(block, name);
+      const setupNodeStep = steps.find((step) => step.uses?.startsWith("actions/setup-node@"));
+      assert.ok(setupNodeStep, "Quality Gate must run actions/setup-node");
+      assert.equal(
+        setupNodeStep.withProps.get("node-version"),
+        "${{ matrix.node-version }}",
+        "Quality Gate Setup Node.js must install matrix.node-version",
+      );
+      expanded = rows.map((row) => {
+        const node = row.get("node") ?? "";
+        const nodeVersion = row.get("node-version") ?? "";
+        assert.match(node, NODE_MAJOR_PATTERN, `Quality Gate include row must declare a numeric node major: ${node}`);
+        assert.match(
+          nodeVersion,
+          new RegExp(`^${node}\\.\\d+\\.\\d+$`),
+          `Quality Gate Node ${node} row must use a Node ${node}.x.y runtime, not ${nodeVersion || "(missing)"}`,
+        );
+        return `Quality Gate (Node ${node})`;
+      });
     } else if (name === "Container Gate (${{ matrix.platform }})") {
       assert.deepEqual(directKeys, ["include"], "Container Gate matrix must only define include:");
-      const platforms = parseIncludeFieldValues(matrixLines, "platform");
-      expanded = platforms.map((platform) => `Container Gate (${platform})`);
+      const rows = parseIncludeRows(matrixLines, name);
+      expanded = rows.map((row) => {
+        const platform = row.get("platform") ?? "";
+        const archDir = row.get("arch_dir") ?? "";
+        const platformMatch = LINUX_PLATFORM_PATTERN.exec(platform);
+        assert.ok(platformMatch, `Container Gate include row must declare linux/<arch>, not ${platform}`);
+        assert.equal(
+          archDir,
+          platformMatch[1],
+          `Container Gate ${platform} row must use arch_dir=${platformMatch[1]}, not ${archDir || "(missing)"}`,
+        );
+        return `Container Gate (${platform})`;
+      });
     } else if (name === "Gateway Modes (${{ matrix.mode }})") {
       assert.deepEqual(directKeys, ["mode"], "Gateway Modes matrix must only define mode:");
-      const modes = (MODE_MATRIX_PATTERN.exec(matrixLines.join("\n"))?.[1] ?? "")
-        .split(LIST_SEPARATOR_PATTERN)
-        .map(unquoteYamlScalar)
-        .filter(Boolean);
+      const modes = parseScalarListProperty(matrixLines, "mode", name);
+      context = { declaredModes: modes };
       expanded = modes.map((mode) => `Gateway Modes (${mode})`);
     } else if (name === "Critical Journeys (${{ matrix.browser }})") {
       assert.deepEqual(directKeys, ["browser"], "Critical Journeys matrix must only define browser:");
-      const browsers = (BROWSER_MATRIX_PATTERN.exec(matrixLines.join("\n"))?.[1] ?? "")
-        .split(LIST_SEPARATOR_PATTERN)
-        .map(unquoteYamlScalar)
-        .filter(Boolean);
+      const browsers = parseScalarListProperty(matrixLines, "browser", name);
       expanded = browsers.map((browser) => `Critical Journeys (${browser})`);
     } else {
       if (QUALIFICATION_JOBS.includes(name) || id === "qualification-source") {
@@ -446,7 +742,7 @@ function expandWorkflowJobNames(workflow) {
         !expandedToJob.has(expandedName),
         `duplicate workflow job name: ${expandedName}`,
       );
-      expandedToJob.set(expandedName, { id, block });
+      expandedToJob.set(expandedName, { id, block, context });
     }
   }
   return expandedToJob;
@@ -468,33 +764,31 @@ function assertCiQualificationGates(workflow) {
 
   const expandedToJob = expandWorkflowJobNames(workflow);
   const requiredJobIds = new Set(["qualification-source"]);
-
-  for (const job of QUALIFICATION_JOBS) {
-    const entry = expandedToJob.get(job);
-    assert.ok(entry, `${job} is not a job in .github/workflows/ci.yml`);
-    assertNoObfuscatedYaml(entry.block, job);
+  for (const jobName of QUALIFICATION_JOBS) {
+    const found = expandedToJob.get(jobName);
+    assert.ok(found, `${jobName} is not a job in .github/workflows/ci.yml`);
+    assertNoObfuscatedYaml(found.block, jobName);
     assert.equal(
-      hasJobLevelConditionOrContinue(entry.block),
+      hasJobLevelConditionOrContinue(found.block),
       false,
-      `${job} must not be conditional or continue-on-error on workflow_call`,
+      `${jobName} must not be conditional or continue-on-error on workflow_call`,
     );
+    const strategyText = structuralYamlLines(extractJobPropertyBlock(found.block, "strategy")).join("\n");
     assert.doesNotMatch(
-      structuralYamlLines(entry.block).join("\n"),
+      strategyText,
       MATRIX_EXCLUDE_PATTERN,
-      `${job} must not exclude matrix legs`,
+      `${jobName} must not exclude matrix legs`,
     );
-    assertSafeQualificationSteps(entry.block, job);
-    requiredJobIds.add(entry.id);
+    assertSafeQualificationSteps(found.block, jobName, found.context);
+    requiredJobIds.add(found.id);
   }
 
-  // Transitive prerequisites (e.g., `image` for starter and browser jobs) must
-  // also run unconditionally so dependent qualification jobs are never skipped.
+  // Every transitive prerequisite job of Qualification Source or a qualification job must also
+  // run unconditionally on workflow_call and must not bypass verification steps.
   const queue = [...requiredJobIds];
   while (queue.length > 0) {
-    const jobId = queue.pop();
+    const jobId = queue.shift();
     const block = jobBlocks.get(jobId);
-    assert.ok(block, `required prerequisite job ${jobId} is missing from .github/workflows/ci.yml`);
-    assertNoObfuscatedYaml(block, jobId);
     for (const dep of parseJobNeeds(block)) {
       if (requiredJobIds.has(dep)) continue;
       const depBlock = jobBlocks.get(dep);
@@ -514,17 +808,20 @@ function assertCiQualificationGates(workflow) {
 
 function assertReleaseWorkflowGates(releaseWorkflow) {
   const jobs = splitWorkflowJobs(releaseWorkflow);
+  const releaseMetadata = jobs.get("release-metadata");
   const qualityGates = jobs.get("quality-gates");
   const docker = jobs.get("docker");
   const manifest = jobs.get("docker-manifest");
   const createRelease = jobs.get("create-release");
 
+  assert.ok(releaseMetadata, "release.yml must define release-metadata");
   assert.ok(qualityGates, "release.yml must define quality-gates");
   assert.ok(docker, "release.yml must define docker");
   assert.ok(manifest, "release.yml must define docker-manifest");
   assert.ok(createRelease, "release.yml must define create-release");
 
   for (const [name, block] of [
+    ["release-metadata", releaseMetadata],
     ["quality-gates", qualityGates],
     ["docker", docker],
     ["docker-manifest", manifest],
@@ -542,6 +839,71 @@ function assertReleaseWorkflowGates(releaseWorkflow) {
   assert.deepEqual(parseJobNeeds(docker), ["quality-gates", "release-metadata"]);
   assert.deepEqual(parseJobNeeds(manifest), ["docker", "release-metadata"]);
   assert.deepEqual(parseJobNeeds(createRelease), ["docker-manifest", "release-metadata"]);
+
+  for (const [name, block] of [
+    ["release-metadata", releaseMetadata],
+    ["docker", docker],
+    ["docker-manifest", manifest],
+    ["create-release", createRelease],
+  ]) {
+    for (const step of splitJobSteps(block, name)) {
+      assert.equal(
+        step.continueOnError,
+        false,
+        `${name} step "${step.name || "(unnamed)"}" must not use continue-on-error`,
+      );
+    }
+  }
+
+  const metadataSteps = splitJobSteps(releaseMetadata, "release-metadata");
+  const pairingStep = metadataSteps.find(
+    (step) => step.name === "Require the supported pairing and release notes for this version",
+  );
+  assert.ok(pairingStep, "release-metadata must validate the supported pairing and release notes");
+  assert.deepEqual(
+    pairingStep.conditions,
+    [],
+    "release-metadata pairing readiness step must run unconditionally",
+  );
+  assert.match(
+    pairingStep.rawText,
+    /node scripts\/supported-pairing\.mjs release-ready/,
+    "release-metadata pairing step must run supported-pairing.mjs release-ready",
+  );
+
+  const manifestSteps = splitJobSteps(manifest, "docker-manifest");
+  const orderStepIndex = manifestSteps.findIndex(
+    (step) => step.name === "Wait for earlier release runs",
+  );
+  assert.ok(orderStepIndex >= 0, "docker-manifest must run Wait for earlier release runs");
+  const orderStep = manifestSteps[orderStepIndex];
+  assert.deepEqual(
+    orderStep.conditions,
+    [],
+    "Wait for earlier release runs must run unconditionally",
+  );
+  assert.equal(
+    orderStep.continueOnError,
+    false,
+    "Wait for earlier release runs must stop publication on failure",
+  );
+  assert.match(
+    orderStep.rawText,
+    /node scripts\/release-run-order\.mjs wait/,
+    "Wait for earlier release runs must invoke release-run-order.mjs wait",
+  );
+  for (const publishStepName of [
+    "Log in to GitHub Container Registry",
+    "Log in to Docker Hub",
+    "Create and push multi-arch manifest (Docker Hub)",
+    "Create and push multi-arch manifest (GHCR)",
+  ]) {
+    const publishIdx = manifestSteps.findIndex((step) => step.name === publishStepName);
+    assert.ok(
+      publishIdx > orderStepIndex,
+      `Wait for earlier release runs must execute before ${publishStepName}`,
+    );
+  }
 }
 
 describe("qualification metadata validation", () => {
@@ -623,6 +985,26 @@ describe("pre-publication qualification gates", () => {
     const workflow = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
     assertCiQualificationGates(workflow);
 
+    // Valid YAML formatting variants accepted by actionlint must also pass qualification:
+    // quoted dependency in a block `needs` list, indentless `include:` sequence, and varied dash spacing.
+    const quotedBlockNeeds = workflow.replace("    needs: image\n", "    needs:\n      - 'image'\n");
+    assert.notEqual(quotedBlockNeeds, workflow);
+    assert.doesNotThrow(() => assertCiQualificationGates(quotedBlockNeeds));
+
+    const indentlessInclude = workflow.replace(
+      "        include:\n          - node: 22\n            node-version: 22.22.2\n          - node: 24\n            node-version: 24.15.0\n",
+      "        include:\n        - node: 22\n          node-version: 22.22.2\n        - node: 24\n          node-version: 24.15.0\n",
+    );
+    assert.notEqual(indentlessInclude, workflow);
+    assert.doesNotThrow(() => assertCiQualificationGates(indentlessInclude));
+
+    const variedIncludeDashSpacing = workflow.replace(
+      "          - node: 24\n            node-version: 24.15.0\n",
+      "          -   node: 24\n              node-version: 24.15.0\n",
+    );
+    assert.notEqual(variedIncludeDashSpacing, workflow);
+    assert.doesNotThrow(() => assertCiQualificationGates(variedIncludeDashSpacing));
+
     // Matrix expansion is scoped to each job block, so dropping linux/arm64 from
     // Container Gate cannot be masked by the main-only docker job's matrix.
     const containerStart = workflow.indexOf("\n  container:\n");
@@ -639,6 +1021,27 @@ describe("pre-publication qualification gates", () => {
     assert.throws(
       () => assertCiQualificationGates(withoutArm64Container),
       /Container Gate \(linux\/arm64\)/,
+    );
+
+    // Changing the Node 24 row's runtime version to Node 22 or hardcoding Setup Node.js must fail closed.
+    const mismatchedNode24Runtime = workflow.replace(
+      "          - node: 24\n            node-version: 24.15.0\n",
+      "          - node: 24\n            node-version: 22.22.2\n",
+    );
+    assert.notEqual(mismatchedNode24Runtime, workflow);
+    assert.throws(
+      () => assertCiQualificationGates(mismatchedNode24Runtime),
+      /Quality Gate Node 24 row must use a Node 24\.x\.y runtime/,
+    );
+
+    const hardcodedSetupNode = workflow.replace(
+      "          node-version: ${{ matrix.node-version }}\n",
+      "          node-version: 22.22.2\n",
+    );
+    assert.notEqual(hardcodedSetupNode, workflow);
+    assert.throws(
+      () => assertCiQualificationGates(hardcodedSetupNode),
+      /Quality Gate Setup Node\.js must install matrix\.node-version/,
     );
 
     // A nested `node: 24` under the Node 22 include row cannot impersonate a missing Node 24 leg.
@@ -712,11 +1115,25 @@ describe("pre-publication qualification gates", () => {
       /must only define browser/,
     );
 
-    // Making a verification step branch-only, failure-only, continue-on-error, or using escaped YAML keys must fail closed.
+    // Gateway Modes step predicates must match their exact expected modes (a typo like cp-dpp fails closed).
+    const typoGatewayMode = workflow.replace(
+      "        if: ${{ !cancelled() && steps.up.outcome == 'success' && matrix.mode == 'cp-dp' }}\n",
+      "        if: ${{ !cancelled() && steps.up.outcome == 'success' && matrix.mode == 'cp-dpp' }}\n",
+    );
+    assert.notEqual(typoGatewayMode, workflow);
+    assert.throws(
+      () => assertCiQualificationGates(typoGatewayMode),
+      /undeclared matrix mode: cp-dpp|must match its expected Gateway Modes/,
+    );
+
+    // Making a verification step branch-only, failure-only, continue-on-error, explicit-key,
+    // escaped-key, or masking a step condition with nested `env.if` must fail closed.
     const verifyStep = "      - name: Log in, and check the forwarded headers nginx sends oauth2-proxy\n";
     for (const [mutation, pattern] of [
       [`${verifyStep}        if: github.ref == 'refs/heads/main'\n`, /disallowed step condition/],
       [`${verifyStep}        if: failure()\n`, /disallowed step condition/],
+      [`${verifyStep}        if: false\n        env:\n          if: always()\n`, /disallowed step condition/],
+      [`${verifyStep}        ? "if"\n        : false\n`, /explicit YAML keys/],
       [`${verifyStep}        continue-on-error: true\n`, /must not use continue-on-error/],
       [`${verifyStep}        "\\x69f": github.ref == 'refs/heads/main'\n`, /quoted YAML keys/],
       [`${verifyStep}        "\\u0063ontinue-on-error": true\n`, /quoted YAML keys/],
@@ -873,13 +1290,14 @@ describe("pre-publication qualification gates", () => {
     );
     assertReleaseWorkflowGates(releaseWorkflow);
 
-    // Adding unquoted or quoted `if` / `continue-on-error` to docker would bypass failed gates.
+    // Adding unquoted, quoted, or explicit `if` / `continue-on-error` to docker would bypass failed gates.
     for (const bypassLine of [
       "    if: ${{ always() }}\n",
       '    "if": ${{ always() }}\n',
       "    'if': ${{ always() }}\n",
       '    "continue-on-error": true\n',
       '    "\\x69f": ${{ always() }}\n',
+      '    ? "if"\n    : ${{ always() }}\n',
     ]) {
       const mutated = releaseWorkflow.replace(
         "    needs: [quality-gates, release-metadata]\n",
@@ -888,8 +1306,30 @@ describe("pre-publication qualification gates", () => {
       assert.notEqual(mutated, releaseWorkflow);
       assert.throws(
         () => assertReleaseWorkflowGates(mutated),
-        /must not override gate failures|quoted YAML keys/,
+        /must not override gate failures|quoted YAML keys|explicit YAML keys/,
       );
+    }
+
+    // Making `Wait for earlier release runs` conditional or continue-on-error would let a tag
+    // publish without waiting for older release runs.
+    const orderStepHeader = "      - name: Wait for earlier release runs\n";
+    for (const [mutation, pattern] of [
+      [
+        `${orderStepHeader}        if: github.ref == 'refs/heads/main'\n`,
+        /Wait for earlier release runs must run unconditionally/,
+      ],
+      [
+        `${orderStepHeader}        continue-on-error: true\n`,
+        /must not use continue-on-error/,
+      ],
+      [
+        `${orderStepHeader}        ? "if"\n        : false\n`,
+        /explicit YAML keys/,
+      ],
+    ]) {
+      const mutated = releaseWorkflow.replace(orderStepHeader, mutation);
+      assert.notEqual(mutated, releaseWorkflow);
+      assert.throws(() => assertReleaseWorkflowGates(mutated), pattern);
     }
   });
 });
