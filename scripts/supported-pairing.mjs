@@ -307,7 +307,7 @@ export function missingRequiredReferences(record, root = REPO_ROOT) {
  * then any pre-recorded `qualification` metadata so a tag cannot carry stale
  * evidence from an earlier pairing. Qualification itself runs directly on the
  * tagged commit via `release.yml`'s `Pre-publication Gates` (`ci.yml`) before
- * anything is built or published.
+ * release images are built or published.
  */
 export function requireReleaseReady(record) {
   const unready = edgeReleaseErrors(record);

@@ -62,7 +62,8 @@ jobs:
         # refuses a record that is no longer the unreleased candidate, so a tag
         # moved onto a commit after the release step cannot publish the version
         # again. Pre-publication Gates (quality-gates) runs every required
-        # qualification job on this exact tagged commit before anything is built or published.
+        # qualification job on this exact tagged commit before release images
+        # are built or published.
         env:
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
           RELEASE_VERSION: ${{ steps.version.outputs.version }}

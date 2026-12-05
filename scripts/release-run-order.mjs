@@ -26,6 +26,7 @@ const PER_PAGE = 100;
 const MAX_PAGES = 10;
 const GITHUB_TOTAL_COUNT_CAP = 2500;
 const ACTIVE_WINDOW_DAYS = 65;
+const ACTIVE_STATUS_POLL_ORDER = ['pending', 'requested', 'queued', 'waiting', 'in_progress', 'waiting'];
 const MAX_WINDOW_SPLIT_DEPTH = 16;
 const MAX_API_REQUESTS_PER_POLL = 50;
 const DEFAULT_TIMEOUT_MS = 15_000;
@@ -263,10 +264,17 @@ export async function fetchReleaseRuns({
   const windowEndMs = Math.ceil(nowMs / 1000) * 1000;
   let requestCount = 0;
 
-  async function requestPage(createdFilter, page) {
+  class RunListingOverflowError extends Error {
+    constructor() {
+      super('GitHub Actions returned more release runs than supported');
+      this.name = 'RunListingOverflowError';
+    }
+  }
+
+  async function requestPage(createdFilter, page, status = null) {
     requestCount += 1;
     if (requestCount > MAX_API_REQUESTS_PER_POLL) {
-      throw new Error('GitHub Actions returned more release runs than supported');
+      throw new RunListingOverflowError();
     }
     const params = new URLSearchParams({
       event: 'push',
@@ -274,6 +282,9 @@ export async function fetchReleaseRuns({
       per_page: String(PER_PAGE),
       page: String(page),
     });
+    if (status !== null) {
+      params.set('status', status);
+    }
     const url = `https://api.github.com/repos/${repository}/actions/workflows/${workflowFile}/runs?${params.toString()}`;
     let response;
     try {
@@ -371,15 +382,15 @@ export async function fetchReleaseRuns({
     }
   }
 
-  async function fetchWindow(startMs, endMs, openEnded, depth) {
+  async function fetchWindow(startMs, endMs, openEnded, depth, status = null) {
     const createdFilter = openEnded
       ? `>=${depth === 0 ? formatUtcDate(startMs) : formatIsoSecond(startMs)}`
       : `${formatIsoSecond(startMs)}..${formatIsoSecond(endMs)}`;
 
-    const firstBody = await requestPage(createdFilter, 1);
+    const firstBody = await requestPage(createdFilter, 1, status);
     if (firstBody.total_count > MAX_PAGES * PER_PAGE) {
       if (depth >= MAX_WINDOW_SPLIT_DEPTH || endMs - startMs < 2000) {
-        throw new Error('GitHub Actions returned more release runs than supported');
+        throw new RunListingOverflowError();
       }
       const parentVisibleIds = new Set();
       for (const run of firstBody.workflow_runs) {
@@ -387,8 +398,8 @@ export async function fetchReleaseRuns({
         parentVisibleIds.add(run.id);
       }
       const midMs = Math.floor((startMs + endMs) / 2000) * 1000;
-      const older = await fetchWindow(startMs, midMs, false, depth + 1);
-      const newer = await fetchWindow(midMs + 1000, endMs, openEnded, depth + 1);
+      const older = await fetchWindow(startMs, midMs, false, depth + 1, status);
+      const newer = await fetchWindow(midMs + 1000, endMs, openEnded, depth + 1, status);
       const combined = [...older, ...newer];
       const combinedIds = new Set(combined.map((run) => run.id));
       const countMismatch = firstBody.total_count >= GITHUB_TOTAL_COUNT_CAP
@@ -434,7 +445,7 @@ export async function fetchReleaseRuns({
         );
       }
       for (let page = 2; page <= MAX_PAGES; page += 1) {
-        const body = await requestPage(createdFilter, page);
+        const body = await requestPage(createdFilter, page, status);
         if (body.total_count !== expectedTotal) {
           throw new TransientReleaseRunOrderError(
             'GitHub Actions response is incomplete',
@@ -461,7 +472,23 @@ export async function fetchReleaseRuns({
     return windowRuns;
   }
 
-  const runs = await fetchWindow(windowStartMs, windowEndMs, true, 0);
+  let runs;
+  try {
+    runs = await fetchWindow(windowStartMs, windowEndMs, true, 0, null);
+  } catch (error) {
+    if (!(error instanceof RunListingOverflowError)) {
+      throw error;
+    }
+    // High volume of completed release runs inside the 65-day window exceeded the
+    // unfiltered pagination budget; fall back to querying active statuses only so
+    // completed history never blocks publication.
+    requestCount = 0;
+    runs = [];
+    for (const status of ACTIVE_STATUS_POLL_ORDER) {
+      const statusRuns = await fetchWindow(windowStartMs, windowEndMs, true, 0, status);
+      runs.push(...statusRuns);
+    }
+  }
   const byId = new Map();
   for (const run of runs) {
     byId.set(run.id, run);

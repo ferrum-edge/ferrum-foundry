@@ -1080,3 +1080,62 @@ test('fetchReleaseRuns retries HTTP 408 Request Timeout through waitForEarlierRe
   assert.deepEqual(result, { attempts: 1, blockers: [] });
   assert.deepEqual(sleeps, [1000]);
 });
+
+test('fetchReleaseRuns falls back to active statuses when completed runs exceed the unfiltered budget', async () => {
+  const nowMs = Date.parse('2026-12-05T12:00:00Z');
+  const allRuns = Array.from({ length: 4401 }, (_, index) => ({
+    id: index + 1,
+    run_number: index + 1,
+    status: index === 4400 ? 'in_progress' : 'completed',
+    path: WORKFLOW_PATH,
+    createdMs: nowMs - ((4400 - index) * 1_000_000),
+  }));
+  const seenStatuses = [];
+
+  const payload = await fetchReleaseRuns({
+    repository: 'ferrum-edge/ferrum-foundry',
+    workflowPath: WORKFLOW_PATH,
+    token: 'secret-token',
+    now: () => nowMs,
+    fetchImpl: async (url) => {
+      const parsed = new URL(url);
+      const created = parsed.searchParams.get('created');
+      const status = parsed.searchParams.get('status');
+      const page = Number(parsed.searchParams.get('page'));
+      if (status) seenStatuses.push(status);
+      let matching = status ? allRuns.filter((run) => run.status === status) : allRuns;
+      if (created.startsWith('>=')) {
+        const lowerMs = Date.parse(created.slice(2));
+        matching = matching.filter((run) => run.createdMs >= lowerMs);
+      } else {
+        const [startStr, endStr] = created.split('..');
+        const startMs = Date.parse(startStr);
+        const endMs = Date.parse(endStr);
+        matching = matching.filter((run) => run.createdMs >= startMs && run.createdMs <= endMs);
+      }
+      const slice = matching
+        .slice((page - 1) * 100, page * 100)
+        .map(({ id, run_number, status: runStatus, path }) => ({
+          id,
+          run_number,
+          status: runStatus,
+          path,
+        }));
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({
+          total_count: Math.min(2500, matching.length),
+          workflow_runs: slice,
+        }),
+      };
+    },
+  });
+
+  assert.deepEqual(seenStatuses, ['pending', 'requested', 'queued', 'waiting', 'in_progress', 'waiting']);
+  assert.equal(payload.total_count, 1);
+  assert.deepEqual(
+    blockingReleaseRuns(payload, 4401, 4401, WORKFLOW_PATH, { requireCurrentRun: true }),
+    [],
+  );
+});
