@@ -805,7 +805,16 @@ function splitJobSteps(block, jobLabel) {
           const nestedMatch = YAML_KEY_LINE_PATTERN.exec(line);
           if (nestedMatch) {
             const resolved = resolveScalarValue(nestedMatch[4], index, nestedChildIndent);
-            activeNestedMap.set(nestedMatch[3], resolved.value);
+            const propKey = activeNestedMap === withProps
+              ? nestedMatch[3].toLowerCase()
+              : nestedMatch[3];
+            if (activeNestedMap === withProps) {
+              assert.ok(
+                !activeNestedMap.has(propKey),
+                `${jobLabel} step has duplicate with input: ${nestedMatch[3]}`,
+              );
+            }
+            activeNestedMap.set(propKey, resolved.value);
             index = resolved.lastIndex;
           }
         }
@@ -1500,15 +1509,15 @@ describe("pre-publication qualification gates", () => {
     assert.doesNotThrow(() => assertCiQualificationGates(quotedBlockNeeds));
 
     const indentlessInclude = workflow.replace(
-      "        include:\n          - node: 22\n            node-version: 22.22.2\n          - node: 24\n            node-version: 24.15.0\n",
-      "        include:\n        - node: 22\n          node-version: 22.22.2\n        - node: 24\n          node-version: 24.15.0\n",
+      /( {8}include:\n) {10}(- node: 22\n) {12}(node-version: \d+\.\d+\.\d+\n) {10}(- node: 24\n) {12}(node-version: \d+\.\d+\.\d+\n)/,
+      "$1        $2          $3        $4          $5",
     );
     assert.notEqual(indentlessInclude, workflow);
     assert.doesNotThrow(() => assertCiQualificationGates(indentlessInclude));
 
     const variedIncludeDashSpacing = workflow.replace(
-      "          - node: 24\n            node-version: 24.15.0\n",
-      "          -   node: 24\n              node-version: 24.15.0\n",
+      /( {10})- (node: 24\n) {12}(node-version: \d+\.\d+\.\d+\n)/,
+      "$1-   $2              $3",
     );
     assert.notEqual(variedIncludeDashSpacing, workflow);
     assert.doesNotThrow(() => assertCiQualificationGates(variedIncludeDashSpacing));
@@ -1562,8 +1571,8 @@ describe("pre-publication qualification gates", () => {
 
     // Changing the Node 24 row's runtime version to Node 22 or hardcoding Setup Node.js must fail closed.
     const mismatchedNode24Runtime = workflow.replace(
-      "          - node: 24\n            node-version: 24.15.0\n",
-      "          - node: 24\n            node-version: 22.22.2\n",
+      /( {10}- node: 24\n {12}node-version: )\d+\.\d+\.\d+\n/,
+      "$122.22.2\n",
     );
     assert.notEqual(mismatchedNode24Runtime, workflow);
     assert.throws(
@@ -1688,19 +1697,21 @@ describe("pre-publication qualification gates", () => {
       /Starter Production Profile must run e2e\/production-smoke\/run\.sh verify/,
     );
 
-    const gatewayCheckoutOverrideRef = workflow.replace(
-      "  gateway-contract:\n    name: Pinned Gateway Contract\n    runs-on: ubuntu-26.04\n    steps:\n      - uses: actions/checkout@",
-      "  gateway-contract:\n    name: Pinned Gateway Contract\n    runs-on: ubuntu-26.04\n    steps:\n      - with:\n          ref: refs/heads/main\n        uses: actions/checkout@",
-    );
-    assert.notEqual(gatewayCheckoutOverrideRef, workflow);
-    assert.throws(
-      () => assertCiQualificationGates(gatewayCheckoutOverrideRef),
-      /Pinned Gateway Contract checkout must test the workflow commit, not override ref/,
-    );
+    for (const refKey of ["ref", "Ref"]) {
+      const gatewayCheckoutOverrideRef = workflow.replace(
+        "  gateway-contract:\n    name: Pinned Gateway Contract\n    runs-on: ubuntu-26.04\n    steps:\n      - uses: actions/checkout@",
+        `  gateway-contract:\n    name: Pinned Gateway Contract\n    runs-on: ubuntu-26.04\n    steps:\n      - with:\n          ${refKey}: refs/heads/main\n        uses: actions/checkout@`,
+      );
+      assert.notEqual(gatewayCheckoutOverrideRef, workflow);
+      assert.throws(
+        () => assertCiQualificationGates(gatewayCheckoutOverrideRef),
+        /Pinned Gateway Contract checkout must test the workflow commit, not override ref/,
+      );
+    }
 
     // A nested `node: 24` under the Node 22 include row cannot impersonate a missing Node 24 leg.
     const nestedFakeNode24 = workflow.replace(
-      "          - node: 24\n            node-version: 24.15.0\n",
+      / {10}- node: 24\n {12}node-version: \d+\.\d+\.\d+\n/,
       "            labels:\n              - node: 24\n",
     );
     assert.notEqual(nestedFakeNode24, workflow);
