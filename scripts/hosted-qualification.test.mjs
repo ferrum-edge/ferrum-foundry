@@ -148,10 +148,13 @@ function parseJobNeeds(block) {
     const trimmed = line.trim();
     if (trimmed === "" || trimmed.startsWith("#")) continue;
     const indent = LEADING_SPACES_PATTERN.exec(line)[0].length;
-    if (indent <= propIndent) break;
     const item = YAML_LIST_ITEM_PATTERN.exec(line);
-    assert.ok(item, `unrecognized needs block line: ${line}`);
-    deps.push(parseYamlJobId(item[2]));
+    if (item && indent >= propIndent) {
+      deps.push(parseYamlJobId(item[2]));
+      continue;
+    }
+    if (indent <= propIndent) break;
+    assert.fail(`unrecognized needs block line: ${line}`);
   }
   assert.ok(deps.length > 0, "needs block has no dependencies");
   return deps;
@@ -204,7 +207,7 @@ function assertCiQualificationGates(workflow) {
   );
 
   const expandedToJob = expandWorkflowJobNames(workflow);
-  const requiredJobIds = new Set();
+  const requiredJobIds = new Set(["qualification-source"]);
 
   for (const job of QUALIFICATION_JOBS) {
     const entry = expandedToJob.get(job);
@@ -413,12 +416,31 @@ describe("pre-publication qualification gates", () => {
       /Qualification Source and its steps must not be conditional/,
     );
 
-    // Making a prerequisite job (including quoted, commented, or reindented needs)
+    const withConditionalSourcePrereq = workflow.replace(
+      "  qualification-source:\n",
+      "  source-preflight:\n    if: github.ref == 'refs/heads/main'\n    runs-on: ubuntu-26.04\n    steps: []\n\n  qualification-source:\n    needs: source-preflight\n",
+    );
+    assert.notEqual(withConditionalSourcePrereq, workflow);
+    assert.throws(
+      () => assertCiQualificationGates(withConditionalSourcePrereq),
+      /prerequisite job source-preflight must not be conditional/,
+    );
+
+    // Same-indent block-style YAML sequences under `needs:` are valid YAML and must parse cleanly.
+    const sameIndentNeedsValid = workflow.replace(
+      "    needs: image\n",
+      "    needs:\n    - image\n",
+    );
+    assert.notEqual(sameIndentNeedsValid, workflow);
+    assert.doesNotThrow(() => assertCiQualificationGates(sameIndentNeedsValid));
+
+    // Making a prerequisite job (including quoted, commented, same-indent block list, or reindented needs)
     // conditional would skip downstream gates on release tags.
     for (const needsLine of [
       "    needs: image-preflight\n",
       '    needs: "image-preflight"\n',
       "    needs: image-preflight # prereq\n",
+      "    needs:\n    - image-preflight\n",
     ]) {
       const withConditionalPrereq = workflow.replace(
         "  image:\n",

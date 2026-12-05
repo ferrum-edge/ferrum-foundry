@@ -282,6 +282,7 @@ test('fetchReleaseRuns reads a single status-unfiltered listing with pagination 
       const parsed = new URL(url);
       assert.equal(parsed.searchParams.get('event'), 'push');
       assert.equal(parsed.searchParams.get('status'), null);
+      assert.match(parsed.searchParams.get('created') ?? '', /^>=\d{4}-\d{2}-\d{2}$/);
       const page = Number(parsed.searchParams.get('page'));
       return {
         ok: true,
@@ -301,6 +302,54 @@ test('fetchReleaseRuns reads a single status-unfiltered listing with pagination 
   assert.deepEqual(blockingReleaseRuns(payload, 101, 101, WORKFLOW_PATH), [
     { id: 100, runNumber: 100, status: 'waiting' },
   ]);
+});
+
+test('fetchReleaseRuns handles >1,000 completed push runs by filtering and splitting created windows', async () => {
+  const nowMs = Date.parse('2026-12-05T10:00:00Z');
+  // 1,100 runs spread across the 65-day window (1,099 completed + 1 current in_progress)
+  const runs = Array.from({ length: 1100 }, (_, index) => ({
+    id: index + 1,
+    run_number: index + 1,
+    status: index === 1099 ? 'in_progress' : 'completed',
+    path: WORKFLOW_PATH,
+    createdMs: nowMs - ((1099 - index) * 3_600_000),
+  }));
+
+  const payload = await fetchReleaseRuns({
+    repository: 'ferrum-edge/ferrum-foundry',
+    workflowPath: WORKFLOW_PATH,
+    token: 'secret-token',
+    now: () => nowMs,
+    fetchImpl: async (url) => {
+      const parsed = new URL(url);
+      const created = parsed.searchParams.get('created');
+      const page = Number(parsed.searchParams.get('page'));
+      let matching;
+      if (created.startsWith('>=')) {
+        const lowerMs = Date.parse(created.slice(2));
+        matching = runs.filter((run) => run.createdMs >= lowerMs);
+      } else {
+        const [startStr, endStr] = created.split('..');
+        const startMs = Date.parse(startStr);
+        const endMs = Date.parse(endStr);
+        matching = runs.filter((run) => run.createdMs >= startMs && run.createdMs <= endMs);
+      }
+      const slice = matching
+        .slice((page - 1) * 100, page * 100)
+        .map(({ id, run_number, status, path }) => ({ id, run_number, status, path }));
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({
+          total_count: matching.length,
+          workflow_runs: slice,
+        }),
+      };
+    },
+  });
+
+  assert.equal(payload.total_count, 1100);
+  assert.deepEqual(blockingReleaseRuns(payload, 1100, 1100, WORKFLOW_PATH), []);
 });
 
 test('fetchReleaseRuns marks incomplete pages, rate limits, and transient HTTP/transport errors as retryable', async () => {
