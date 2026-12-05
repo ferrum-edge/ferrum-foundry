@@ -92,8 +92,8 @@ node scripts/demo-traffic-client.mjs mixed
 
 Run the Ferrum Edge image CI pins, by digest, so local results match CI. It is
 the published Ferrum Edge v1.0.1 release selected for the Foundry v1.0.0
-candidate; hosted pairing qualification is pending. Pre-1.0 pairings remain in
-history.
+pairing; hosted pairing qualification is recorded in `docs/compatibility.json`.
+Pre-1.0 pairings remain in history.
 `edge.image` in `docs/compatibility.json` is the single source: CI reads it
 (`node scripts/supported-pairing.mjs edge-image`), and
 `scripts/supported-pairing.test.mjs` fails if the starter, this command, or any

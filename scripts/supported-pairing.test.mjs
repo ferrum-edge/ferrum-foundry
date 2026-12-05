@@ -241,10 +241,10 @@ describe("the supported pairing record", () => {
     assert.match(semantics, EDGE_ISSUE_409_PATTERN);
   });
 
-  it("records the Foundry candidate against the verified Edge distribution", () => {
+  it("records the Foundry pairing against the verified Edge distribution", () => {
     assert.equal(record.foundry.version, "1.0.0");
     assert.equal(record.foundry.previous_release, "v0.5.6");
-    assert.equal(record.status, "candidate");
+    assert.ok(["candidate", "released"].includes(record.status));
     // A candidate record may keep qualification pending before tagging (the
     // release workflow runs Pre-publication Gates directly on the tagged commit)
     // or carry recorded hosted qualification evidence.

@@ -12,6 +12,7 @@ export const ACTIVE_RELEASE_RUN_STATUSES = [
 const REPOSITORY_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const WORKFLOW_PATH_PATTERN = /^\.github\/workflows\/([A-Za-z0-9_.-]+\.ya?ml)$/;
 const INTEGER_SECONDS_PATTERN = /^\d+$/;
+const SIGNED_INTEGER_PATTERN = /^[+-]?\d+$/;
 const RATE_LIMIT_MESSAGE_PATTERN = /rate limit/i;
 const TRANSIENT_HTTP_STATUSES = new Set([500, 502, 503, 504]);
 const PER_PAGE = 100;
@@ -74,22 +75,30 @@ async function isSecondaryRateLimitBody(response) {
 }
 
 function parseRateLimitDelayMs(headers, nowMs) {
+  let retryAfterDelayMs = null;
   const retryAfter = getHeader(headers, 'retry-after')?.trim();
   if (retryAfter) {
     if (INTEGER_SECONDS_PATTERN.test(retryAfter)) {
-      return Number(retryAfter) * 1000;
-    }
-    const retryDateMs = Date.parse(retryAfter);
-    if (Number.isFinite(retryDateMs)) {
-      return Math.max(0, retryDateMs - nowMs);
+      retryAfterDelayMs = Number(retryAfter) * 1000;
+    } else if (!SIGNED_INTEGER_PATTERN.test(retryAfter)) {
+      const retryDateMs = Date.parse(retryAfter);
+      if (Number.isFinite(retryDateMs)) {
+        retryAfterDelayMs = Math.max(0, retryDateMs - nowMs);
+      }
     }
   }
+
+  let resetDelayMs = null;
   const remaining = getHeader(headers, 'x-ratelimit-remaining')?.trim();
   const reset = getHeader(headers, 'x-ratelimit-reset')?.trim();
   if (remaining === '0' && reset && INTEGER_SECONDS_PATTERN.test(reset)) {
-    return Math.max(0, (Number(reset) * 1000) - nowMs);
+    resetDelayMs = Math.max(0, (Number(reset) * 1000) - nowMs);
   }
-  return null;
+
+  if (retryAfterDelayMs !== null && resetDelayMs !== null) {
+    return Math.max(retryAfterDelayMs, resetDelayMs);
+  }
+  return retryAfterDelayMs ?? resetDelayMs;
 }
 
 function validateIdentity(currentRunNumber, currentRunId, workflowPath) {

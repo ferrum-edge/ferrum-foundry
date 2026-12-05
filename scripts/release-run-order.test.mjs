@@ -493,6 +493,73 @@ test('fetchActiveReleaseRuns marks incomplete pages and transient HTTP/transport
     },
   );
 
+  // Malformed negative Retry-After must not parse via Date.parse into a 0ms retry;
+  // it yields null so waitForEarlierReleaseRuns applies the 60s minimum fallback.
+  await assert.rejects(
+    fetchActiveReleaseRuns({
+      repository: 'ferrum-edge/ferrum-foundry',
+      workflowPath: WORKFLOW_PATH,
+      token: 'secret-token',
+      fetchImpl: async () => ({
+        ok: false,
+        status: 429,
+        headers: new Headers({ 'Retry-After': '-1' }),
+      }),
+    }),
+    (error) => {
+      assert.ok(error instanceof TransientReleaseRunOrderError);
+      assert.equal(error.code, 'RATE_LIMITED');
+      assert.equal(error.retryAfterMs, null);
+      return true;
+    },
+  );
+
+  // When both Retry-After and x-ratelimit-reset are present, honor the later deadline.
+  await assert.rejects(
+    fetchActiveReleaseRuns({
+      repository: 'ferrum-edge/ferrum-foundry',
+      workflowPath: WORKFLOW_PATH,
+      token: 'secret-token',
+      now: () => 1_700_000_000_000,
+      fetchImpl: async () => ({
+        ok: false,
+        status: 429,
+        headers: new Headers({
+          'Retry-After': '2',
+          'x-ratelimit-remaining': '0',
+          'x-ratelimit-reset': '1700000120',
+        }),
+      }),
+    }),
+    (error) => {
+      assert.ok(error instanceof TransientReleaseRunOrderError);
+      assert.equal(error.code, 'RATE_LIMITED');
+      assert.equal(error.retryAfterMs, 120_000);
+      return true;
+    },
+  );
+
+  // HTTP-date Retry-After is honored relative to now().
+  await assert.rejects(
+    fetchActiveReleaseRuns({
+      repository: 'ferrum-edge/ferrum-foundry',
+      workflowPath: WORKFLOW_PATH,
+      token: 'secret-token',
+      now: () => Date.parse('Sat, 05 Dec 2026 09:50:00 GMT'),
+      fetchImpl: async () => ({
+        ok: false,
+        status: 429,
+        headers: new Headers({ 'Retry-After': 'Sat, 05 Dec 2026 09:51:30 GMT' }),
+      }),
+    }),
+    (error) => {
+      assert.ok(error instanceof TransientReleaseRunOrderError);
+      assert.equal(error.code, 'RATE_LIMITED');
+      assert.equal(error.retryAfterMs, 90_000);
+      return true;
+    },
+  );
+
   // Transient HTTP 503.
   await assert.rejects(
     fetchActiveReleaseRuns({

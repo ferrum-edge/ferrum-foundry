@@ -10,8 +10,9 @@ import {
 const JOB_HEADER_PATTERN = /^ {2}([a-z0-9_-]+):$/;
 const WORKFLOW_CALL_PATTERN = /^ {2}workflow_call:$/m;
 const JOB_NAME_PATTERN = /^ {4}name: (.+)$/m;
-const JOB_LEVEL_IF_OR_CONTINUE_PATTERN = /^ {4}(?:if|continue-on-error):/m;
-const MATRIX_EXCLUDE_PATTERN = /^ {8}exclude:/m;
+const QUALIFICATION_SOURCE_NAME_PATTERN = /^ {4}name: Qualification Source \(/m;
+const JOB_LEVEL_IF_OR_CONTINUE_PATTERN = /^ {4}['"]?(?:if|continue-on-error)['"]?\s*:/m;
+const MATRIX_EXCLUDE_PATTERN = /^\s+['"]?exclude['"]?\s*:/m;
 const NODE_MATRIX_PATTERN = /^ {10}- node: (\S+)$/gm;
 const PLATFORM_MATRIX_PATTERN = /^ {10}- platform: (\S+)$/gm;
 const MODE_MATRIX_PATTERN = /^ {8}mode: \[([^\]]+)\]$/m;
@@ -77,6 +78,16 @@ function expandWorkflowJobNames(workflow) {
 
 function assertCiQualificationGates(workflow) {
   assert.match(workflow, WORKFLOW_CALL_PATTERN, "ci.yml must be callable from release.yml");
+  const jobBlocks = splitWorkflowJobs(workflow);
+  const qualificationSource = jobBlocks.get("qualification-source");
+  assert.ok(qualificationSource, "qualification-source job is missing from .github/workflows/ci.yml");
+  assert.match(qualificationSource, QUALIFICATION_SOURCE_NAME_PATTERN);
+  assert.doesNotMatch(
+    qualificationSource,
+    JOB_LEVEL_IF_OR_CONTINUE_PATTERN,
+    "Qualification Source must not be conditional or continue-on-error on workflow_call",
+  );
+
   const expandedToBlock = expandWorkflowJobNames(workflow);
 
   for (const job of QUALIFICATION_JOBS) {
@@ -222,15 +233,28 @@ describe("pre-publication qualification gates", () => {
       /Container Gate \(linux\/arm64\)/,
     );
 
-    // Excluding a browser leg from Critical Journeys must fail closed.
-    const withExcludedWebkit = workflow.replace(
-      "        browser: [firefox, webkit]\n",
-      "        browser: [firefox, webkit]\n        exclude:\n          - browser: webkit\n",
+    // Excluding a browser leg from Critical Journeys (unquoted or quoted) must fail closed.
+    for (const excludeKey of ["exclude", '"exclude"', "'exclude'"]) {
+      const withExcludedWebkit = workflow.replace(
+        "        browser: [firefox, webkit]\n",
+        `        browser: [firefox, webkit]\n        ${excludeKey}:\n          - browser: webkit\n`,
+      );
+      assert.notEqual(withExcludedWebkit, workflow);
+      assert.throws(
+        () => assertCiQualificationGates(withExcludedWebkit),
+        /must not exclude matrix legs/,
+      );
+    }
+
+    // Disabling Qualification Source must fail closed.
+    const withDisabledSource = workflow.replace(
+      "  qualification-source:\n",
+      "  qualification-source:\n    if: false\n",
     );
-    assert.notEqual(withExcludedWebkit, workflow);
+    assert.notEqual(withDisabledSource, workflow);
     assert.throws(
-      () => assertCiQualificationGates(withExcludedWebkit),
-      /must not exclude matrix legs/,
+      () => assertCiQualificationGates(withDisabledSource),
+      /Qualification Source must not be conditional/,
     );
   });
 
@@ -241,15 +265,22 @@ describe("pre-publication qualification gates", () => {
     );
     assertReleaseWorkflowGates(releaseWorkflow);
 
-    // Adding `if: ${{ always() }}` to docker would let publication proceed after a failed gate.
-    const withAlwaysDocker = releaseWorkflow.replace(
-      "    needs: [quality-gates, release-metadata]\n",
-      "    needs: [quality-gates, release-metadata]\n    if: ${{ always() }}\n",
-    );
-    assert.notEqual(withAlwaysDocker, releaseWorkflow);
-    assert.throws(
-      () => assertReleaseWorkflowGates(withAlwaysDocker),
-      /must not override gate failures/,
-    );
+    // Adding unquoted or quoted `if` / `continue-on-error` to docker would bypass failed gates.
+    for (const bypassLine of [
+      "    if: ${{ always() }}\n",
+      '    "if": ${{ always() }}\n',
+      "    'if': ${{ always() }}\n",
+      '    "continue-on-error": true\n',
+    ]) {
+      const mutated = releaseWorkflow.replace(
+        "    needs: [quality-gates, release-metadata]\n",
+        `    needs: [quality-gates, release-metadata]\n${bypassLine}`,
+      );
+      assert.notEqual(mutated, releaseWorkflow);
+      assert.throws(
+        () => assertReleaseWorkflowGates(mutated),
+        /must not override gate failures/,
+      );
+    }
   });
 });
