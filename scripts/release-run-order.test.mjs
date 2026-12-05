@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   TransientReleaseRunOrderError,
   blockingReleaseRuns,
+  fetchReleaseRunById,
   fetchReleaseRuns,
   isTransientReleaseRunOrderError,
   waitForEarlierReleaseRuns,
@@ -1081,61 +1082,110 @@ test('fetchReleaseRuns retries HTTP 408 Request Timeout through waitForEarlierRe
   assert.deepEqual(sleeps, [1000]);
 });
 
-test('fetchReleaseRuns falls back to active statuses when completed runs exceed the unfiltered budget', async () => {
+test('waitForEarlierReleaseRuns handles 4,400+ completed runs via unfiltered listing and polls tracked blockers by ID', async () => {
   const nowMs = Date.parse('2026-12-05T12:00:00Z');
   const allRuns = Array.from({ length: 4401 }, (_, index) => ({
     id: index + 1,
     run_number: index + 1,
-    status: index === 4400 ? 'in_progress' : 'completed',
+    status: index === 4400 ? 'in_progress' : index === 4399 ? 'waiting' : 'completed',
     path: WORKFLOW_PATH,
     createdMs: nowMs - ((4400 - index) * 1_000_000),
   }));
-  const seenStatuses = [];
+  let totalRequests = 0;
+  let runByIdRequests = 0;
+  let listRequests = 0;
 
-  const payload = await fetchReleaseRuns({
-    repository: 'ferrum-edge/ferrum-foundry',
-    workflowPath: WORKFLOW_PATH,
-    token: 'secret-token',
-    now: () => nowMs,
-    fetchImpl: async (url) => {
-      const parsed = new URL(url);
-      const created = parsed.searchParams.get('created');
-      const status = parsed.searchParams.get('status');
-      const page = Number(parsed.searchParams.get('page'));
-      if (status) seenStatuses.push(status);
-      let matching = status ? allRuns.filter((run) => run.status === status) : allRuns;
-      if (created.startsWith('>=')) {
-        const lowerMs = Date.parse(created.slice(2));
-        matching = matching.filter((run) => run.createdMs >= lowerMs);
+  const fetchImpl = async (url) => {
+    totalRequests += 1;
+    const parsed = new URL(url);
+    const singleRunMatch = /\/actions\/runs\/(\d+)$/.exec(parsed.pathname);
+    if (singleRunMatch) {
+      runByIdRequests += 1;
+      const runId = Number(singleRunMatch[1]);
+      // Simulate the earlier blocker oscillating waiting <-> in_progress for 16 polls,
+      // then completing on poll 17.
+      const blocker = allRuns[runId - 1];
+      if (runByIdRequests < 17) {
+        blocker.status = runByIdRequests % 2 === 0 ? 'in_progress' : 'waiting';
       } else {
-        const [startStr, endStr] = created.split('..');
-        const startMs = Date.parse(startStr);
-        const endMs = Date.parse(endStr);
-        matching = matching.filter((run) => run.createdMs >= startMs && run.createdMs <= endMs);
+        blocker.status = 'completed';
       }
-      const slice = matching
-        .slice((page - 1) * 100, page * 100)
-        .map(({ id, run_number, status: runStatus, path }) => ({
-          id,
-          run_number,
-          status: runStatus,
-          path,
-        }));
       return {
         ok: true,
         status: 200,
         text: async () => JSON.stringify({
-          total_count: Math.min(2500, matching.length),
-          workflow_runs: slice,
+          id: blocker.id,
+          run_number: blocker.run_number,
+          status: blocker.status,
+          path: blocker.path,
         }),
       };
-    },
+    }
+
+    listRequests += 1;
+    assert.equal(parsed.searchParams.get('status'), null, 'listing must remain status-unfiltered');
+    const created = parsed.searchParams.get('created');
+    const page = Number(parsed.searchParams.get('page'));
+    let matching;
+    if (created.startsWith('>=')) {
+      const lowerMs = Date.parse(created.slice(2));
+      matching = allRuns.filter((run) => run.createdMs >= lowerMs);
+    } else {
+      const [startStr, endStr] = created.split('..');
+      const startMs = Date.parse(startStr);
+      const endMs = Date.parse(endStr);
+      matching = allRuns.filter((run) => run.createdMs >= startMs && run.createdMs <= endMs);
+    }
+    const slice = matching
+      .slice((page - 1) * 100, page * 100)
+      .map(({ id, run_number, status, path }) => ({ id, run_number, status, path }));
+    return {
+      ok: true,
+      status: 200,
+      text: async () => JSON.stringify({
+        total_count: Math.min(2500, matching.length),
+        workflow_runs: slice,
+      }),
+    };
+  };
+
+  const result = await waitForEarlierReleaseRuns({
+    workflowPath: WORKFLOW_PATH,
+    currentRunNumber: 4401,
+    currentRunId: 4401,
+    readRuns: () => fetchReleaseRuns({
+      repository: 'ferrum-edge/ferrum-foundry',
+      workflowPath: WORKFLOW_PATH,
+      token: 'secret-token',
+      now: () => nowMs,
+      fetchImpl,
+    }),
+    readRun: (runId) => fetchReleaseRunById({
+      repository: 'ferrum-edge/ferrum-foundry',
+      workflowPath: WORKFLOW_PATH,
+      runId,
+      token: 'secret-token',
+      now: () => nowMs,
+      fetchImpl,
+    }),
+    sleep: async () => {},
+    log: () => {},
   });
 
-  assert.deepEqual(seenStatuses, ['pending', 'requested', 'queued', 'waiting', 'in_progress', 'waiting']);
-  assert.equal(payload.total_count, 1);
-  assert.deepEqual(
-    blockingReleaseRuns(payload, 4401, 4401, WORKFLOW_PATH, { requireCurrentRun: true }),
-    [],
-  );
+  assert.deepEqual(result, { attempts: 18, blockers: [] });
+  assert.equal(runByIdRequests, 17);
+  // Only two full unfiltered listings (initial + final confirmation), keeping total
+  // API usage far below GitHub's 1,000 requests/hour GITHUB_TOKEN limit.
+  assert.ok(listRequests < 150, `expected < 150 listing requests, got ${listRequests}`);
+  assert.ok(totalRequests < 200, `expected < 200 total requests, got ${totalRequests}`);
+
+  // A 404 on a deleted tracked blocker falls back to a full unfiltered re-listing.
+  const deletedResult = await fetchReleaseRunById({
+    repository: 'ferrum-edge/ferrum-foundry',
+    workflowPath: WORKFLOW_PATH,
+    runId: 4400,
+    token: 'secret-token',
+    fetchImpl: async () => ({ ok: false, status: 404, headers: new Headers(), text: async () => '' }),
+  });
+  assert.equal(deletedResult, null);
 });

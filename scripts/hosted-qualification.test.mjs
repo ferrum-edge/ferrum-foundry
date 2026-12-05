@@ -934,6 +934,18 @@ function assertSafeQualificationSteps(block, jobLabel, context = {}) {
       false,
       `${jobLabel} step "${step.name || "(unnamed)"}" must not use continue-on-error`,
     );
+    if (step.uses?.toLowerCase().startsWith("actions/checkout@")) {
+      assert.equal(
+        step.withProps.has("ref"),
+        false,
+        `${jobLabel} checkout must test the workflow commit, not override ref`,
+      );
+      assert.equal(
+        step.withProps.has("repository"),
+        false,
+        `${jobLabel} checkout must test this repository, not override repository`,
+      );
+    }
     if (step.conditions.length > 0) {
       assertAllowedQualificationStepCondition(jobLabel, step, context);
     } else if (isGatewayModes && GATEWAY_MODES_EXPECTED_STEPS.has(step.name)) {
@@ -1213,6 +1225,7 @@ function assertCiQualificationGates(workflow) {
     ANY_IF_OR_CONTINUE_PATTERN,
     "Qualification Source and its steps must not be conditional or continue-on-error",
   );
+  assertSafeQualificationSteps(qualificationSource, "qualification-source");
 
   const expandedToJob = expandWorkflowJobNames(workflow);
   const requiredJobIds = new Set(["qualification-source"]);
@@ -1324,6 +1337,18 @@ function assertReleaseWorkflowGates(releaseWorkflow) {
         false,
         `${name} step "${step.name || "(unnamed)"}" must not use continue-on-error`,
       );
+      if (step.uses?.toLowerCase().startsWith("actions/checkout@")) {
+        assert.equal(
+          step.withProps.has("ref"),
+          false,
+          `${name} checkout must test the tagged commit, not override ref`,
+        );
+        assert.equal(
+          step.withProps.has("repository"),
+          false,
+          `${name} checkout must test this repository, not override repository`,
+        );
+      }
     }
   }
 
@@ -1661,6 +1686,16 @@ describe("pre-publication qualification gates", () => {
     assert.throws(
       () => assertCiQualificationGates(smokeLogsInsteadOfVerify),
       /Starter Production Profile must run e2e\/production-smoke\/run\.sh verify/,
+    );
+
+    const gatewayCheckoutOverrideRef = workflow.replace(
+      "  gateway-contract:\n    name: Pinned Gateway Contract\n    runs-on: ubuntu-26.04\n    steps:\n      - uses: actions/checkout@",
+      "  gateway-contract:\n    name: Pinned Gateway Contract\n    runs-on: ubuntu-26.04\n    steps:\n      - with:\n          ref: refs/heads/main\n        uses: actions/checkout@",
+    );
+    assert.notEqual(gatewayCheckoutOverrideRef, workflow);
+    assert.throws(
+      () => assertCiQualificationGates(gatewayCheckoutOverrideRef),
+      /Pinned Gateway Contract checkout must test the workflow commit, not override ref/,
     );
 
     // A nested `node: 24` under the Node 22 include row cannot impersonate a missing Node 24 leg.
