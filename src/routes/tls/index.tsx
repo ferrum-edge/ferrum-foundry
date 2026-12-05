@@ -5,7 +5,7 @@
 /* ------------------------------------------------------------------ */
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/Tabs";
 import { Card } from "@/components/ui/Card";
@@ -253,6 +253,20 @@ const MANAGED_TABS: ManagedTabConfig[] = [
   },
 ];
 
+// Conflicted managed-TLS rotations stay tied to the QueryClient cache rather
+// than mounted tab state so switching tabs cannot reopen Rotate on a stale row
+// before its invalidated list query finishes refreshing.
+const staleManagedRotations = new WeakMap<QueryClient, Map<string, number>>();
+
+function getStaleManagedRotations(client: QueryClient): Map<string, number> {
+  let map = staleManagedRotations.get(client);
+  if (!map) {
+    map = new Map<string, number>();
+    staleManagedRotations.set(client, map);
+  }
+  return map;
+}
+
 function ManagedRecordsTab({ config }: { config: ManagedTabConfig }) {
   const formId = useId();
   const { toast } = useToast();
@@ -277,17 +291,22 @@ function ManagedRecordsTab({ config }: { config: ManagedTabConfig }) {
   // changed: reported inside the dialog, which then offers no second submit.
   const [dialogNotice, setDialogNotice] = useState<string | null>(null);
   const listQueryKey = ["tls", "managed", config.collection, { offset, limit: TLS_PAGE_SIZE }] as const;
-  // Conflicted record IDs stay blocked from reopening Rotate until the
-  // invalidated list page resolves with a newer fetch count.
-  const [staleRotateSnapshots, setStaleRotateSnapshots] = useState<
-    ReadonlyMap<string, { offset: number; count: number }>
-  >(() => new Map());
+  const [, setStaleRevision] = useState(0);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
   const writing = createRecord.isPending || rotateRecord.isPending;
 
-  const currentDataUpdateCount = queryClient.getQueryState(listQueryKey)?.dataUpdateCount ?? 0;
+  const listQuery = queryClient.getQueryCache().find({ queryKey: listQueryKey, exact: true });
+  const staleMap = staleManagedRotations.get(queryClient);
   const isRotateAwaitingRefresh = (id: string) => {
-    const stale = staleRotateSnapshots.get(id);
-    return stale !== undefined && stale.offset === offset && stale.count === currentDataUpdateCount;
+    if (!listQuery || !staleMap) return false;
+    const staleCount = staleMap.get(`${listQuery.queryHash}:${id}`);
+    return staleCount !== undefined && staleCount === listQuery.state.dataUpdateCount;
   };
 
   const records = data?.data ?? [];
@@ -375,25 +394,33 @@ function ManagedRecordsTab({ config }: { config: ManagedTabConfig }) {
       if (err instanceof ManagedRecordChangedError) {
         if (rotateTarget) {
           const staleId = rotateTarget.id;
-          const staleOffset = offset;
-          const count = queryClient.getQueryState(listQueryKey)?.dataUpdateCount ?? 0;
-          setStaleRotateSnapshots((prev) => {
-            const next = new Map(prev);
-            next.set(staleId, { offset: staleOffset, count });
-            return next;
-          });
+          const map = getStaleManagedRotations(queryClient);
+          const snapshots: Array<[string, string, number]> = [];
+          for (const query of queryClient.getQueryCache().findAll({ queryKey: ["tls", "managed", config.collection] })) {
+            const key = `${query.queryHash}:${staleId}`;
+            const count = query.state.dataUpdateCount;
+            map.set(key, count);
+            snapshots.push([key, query.queryHash, count]);
+          }
+          setStaleRevision((revision) => revision + 1);
           void queryClient
             .invalidateQueries({ queryKey: ["tls", "managed", config.collection] })
             .finally(() => {
-              const latestCount = queryClient.getQueryState(listQueryKey)?.dataUpdateCount ?? 0;
-              if (latestCount !== count) {
-                setStaleRotateSnapshots((prev) => {
-                  const current = prev.get(staleId);
-                  if (!current || current.offset !== staleOffset || current.count !== count) return prev;
-                  const next = new Map(prev);
-                  next.delete(staleId);
-                  return next;
-                });
+              let cleared = false;
+              const cachedQueries = queryClient
+                .getQueryCache()
+                .findAll({ queryKey: ["tls", "managed", config.collection] });
+              for (const [key, queryHash, count] of snapshots) {
+                const query = cachedQueries.find((entry) => entry.queryHash === queryHash);
+                if (!query || query.state.dataUpdateCount !== count) {
+                  if (map.get(key) === count) {
+                    map.delete(key);
+                    cleared = true;
+                  }
+                }
+              }
+              if (cleared && mountedRef.current) {
+                setStaleRevision((revision) => revision + 1);
               }
             });
         } else {

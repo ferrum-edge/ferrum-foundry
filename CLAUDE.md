@@ -312,9 +312,11 @@ See `docs/concurrent-edits.md`.
   (proxies, upstreams, consumers, plugin configs), on managed TLS item `PUT`
   rotations (`replaceManagedRecord`, Edge v1.0.1+), and on the indexed
   credential delete, and only with a strong tag from a fresh read. Edge v1.0.1
-  also evaluates `If-Match` on managed TLS and ACME certificate deletes and
-  `allow_overwrite` `POST` writes, and returns `400` on routes that do not
-  evaluate preconditions or for malformed or empty values.
+  also accepts `If-Match` on managed TLS and ACME certificate `PUT`/`DELETE`
+  and `allow_overwrite` `POST` writes, per-type credential mutations, and
+  `POST /restore`, and returns `400` on mutating routes without precondition
+  support or for malformed or empty `If-Match` headers on routes that evaluate
+  them.
 - The indexed credential delete (`consumers.deleteCredentialByIndex`) carries
   the consumer `ETag` of the read the operator selected the index from
   (`consumerEtag`, kept on the rendered consumer by `shareTaggedRead`). A

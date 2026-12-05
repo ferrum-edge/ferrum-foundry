@@ -30,10 +30,19 @@ this walkthrough, the build fails.
 
 ## 1. Bring the stack up
 
+Until Foundry v1.0.0 is published to Docker Hub and GHCR,
+[`deploy/starter/compose.yaml`](../deploy/starter/compose.yaml) keeps its
+default `FOUNDRY_IMAGE` pinned to the last published release (`v0.5.6`), while
+the demo gateway already runs published Edge `v1.0.1`. To run the documented
+**Foundry v1.0.0 / Edge v1.0.1** pairing from this checkout, build the local
+Foundry image first and pass it via `FOUNDRY_IMAGE` (or pass the published
+`v1.0.0` digest once released):
+
 ```bash
+docker build -f docker/Dockerfile -t ferrum-foundry:v1.0.0-local .
 cd deploy/starter
 ./bootstrap-demo.sh
-docker compose --profile demo up -d
+FOUNDRY_IMAGE=ferrum-foundry:v1.0.0-local docker compose --profile demo up -d
 ```
 
 `bootstrap-demo.sh` writes throwaway secrets and refuses to overwrite an

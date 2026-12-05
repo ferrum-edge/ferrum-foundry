@@ -787,10 +787,16 @@ describe("managed TLS material", () => {
     });
     await click("Close", dialog());
     expect(document.querySelector('[role="dialog"]')).toBeNull();
-    // Rotate stays disabled while the cached row is still stale.
+    // Rotate stays disabled while the cached row is still stale, even across tab remounts.
     const staleRotate = getByRole(panel(), "button", { name: "Rotate certificate Edge Certificate" });
     expect(staleRotate.disabled).toBe(true);
     await act(async () => staleRotate.click());
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await selectTab("Inventory");
+    await selectTab("Certificates");
+    const remountedStaleRotate = getByRole(panel(), "button", { name: "Rotate certificate Edge Certificate" });
+    expect(remountedStaleRotate.disabled).toBe(true);
+    await act(async () => remountedStaleRotate.click());
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     // Once the list refresh finishes, Rotate re-enables seeded with the current record.
     await act(async () => releaseRefresh!());
