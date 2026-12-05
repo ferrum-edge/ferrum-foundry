@@ -11,6 +11,7 @@ const JOB_HEADER_PATTERN = /^ {2}([a-z0-9_-]+):$/;
 const WORKFLOW_CALL_PATTERN = /^ {2}workflow_call:$/m;
 const JOB_NAME_PATTERN = /^ {4}name: (.+)$/m;
 const JOB_LEVEL_IF_OR_CONTINUE_PATTERN = /^ {4}(?:if|continue-on-error):/m;
+const MATRIX_EXCLUDE_PATTERN = /^ {8}exclude:/m;
 const NODE_MATRIX_PATTERN = /^ {10}- node: (\S+)$/gm;
 const PLATFORM_MATRIX_PATTERN = /^ {10}- platform: (\S+)$/gm;
 const MODE_MATRIX_PATTERN = /^ {8}mode: \[([^\]]+)\]$/m;
@@ -18,6 +19,8 @@ const BROWSER_MATRIX_PATTERN = /^ {8}browser: \[([^\]]+)\]$/m;
 const LIST_SEPARATOR_PATTERN = /,\s*/;
 const USES_CI_WORKFLOW_PATTERN = /^ {4}uses: \.\/\.github\/workflows\/ci\.yml$/m;
 const DOCKER_NEEDS_GATES_PATTERN = /^ {4}needs: \[quality-gates, release-metadata\]$/m;
+const MANIFEST_NEEDS_PATTERN = /^ {4}needs: \[docker, release-metadata\]$/m;
+const CREATE_RELEASE_NEEDS_PATTERN = /^ {4}needs: \[docker-manifest, release-metadata\]$/m;
 
 function splitWorkflowJobs(workflow) {
   const jobsSection = workflow.slice(workflow.indexOf("\njobs:\n") + "\njobs:\n".length);
@@ -70,6 +73,57 @@ function expandWorkflowJobNames(workflow) {
     }
   }
   return expandedToBlock;
+}
+
+function assertCiQualificationGates(workflow) {
+  assert.match(workflow, WORKFLOW_CALL_PATTERN, "ci.yml must be callable from release.yml");
+  const expandedToBlock = expandWorkflowJobNames(workflow);
+
+  for (const job of QUALIFICATION_JOBS) {
+    const block = expandedToBlock.get(job);
+    assert.ok(block, `${job} is not a job in .github/workflows/ci.yml`);
+    assert.doesNotMatch(
+      block,
+      JOB_LEVEL_IF_OR_CONTINUE_PATTERN,
+      `${job} must not be conditional or continue-on-error on workflow_call`,
+    );
+    assert.doesNotMatch(
+      block,
+      MATRIX_EXCLUDE_PATTERN,
+      `${job} must not exclude matrix legs`,
+    );
+  }
+}
+
+function assertReleaseWorkflowGates(releaseWorkflow) {
+  const jobs = splitWorkflowJobs(releaseWorkflow);
+  const qualityGates = jobs.get("quality-gates");
+  const docker = jobs.get("docker");
+  const manifest = jobs.get("docker-manifest");
+  const createRelease = jobs.get("create-release");
+
+  assert.ok(qualityGates, "release.yml must define quality-gates");
+  assert.ok(docker, "release.yml must define docker");
+  assert.ok(manifest, "release.yml must define docker-manifest");
+  assert.ok(createRelease, "release.yml must define create-release");
+
+  assert.match(qualityGates, USES_CI_WORKFLOW_PATTERN);
+  assert.match(docker, DOCKER_NEEDS_GATES_PATTERN);
+  assert.match(manifest, MANIFEST_NEEDS_PATTERN);
+  assert.match(createRelease, CREATE_RELEASE_NEEDS_PATTERN);
+
+  for (const [name, block] of [
+    ["quality-gates", qualityGates],
+    ["docker", docker],
+    ["docker-manifest", manifest],
+    ["create-release", createRelease],
+  ]) {
+    assert.doesNotMatch(
+      block,
+      JOB_LEVEL_IF_OR_CONTINUE_PATTERN,
+      `${name} must not override gate failures with if: or continue-on-error:`,
+    );
+  }
 }
 
 describe("qualification metadata validation", () => {
@@ -149,18 +203,7 @@ describe("pre-publication qualification gates", () => {
 
   it("runs every qualification job unconditionally in ci.yml on workflow_call", () => {
     const workflow = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
-    assert.match(workflow, WORKFLOW_CALL_PATTERN, "ci.yml must be callable from release.yml");
-    const expandedToBlock = expandWorkflowJobNames(workflow);
-
-    for (const job of QUALIFICATION_JOBS) {
-      const block = expandedToBlock.get(job);
-      assert.ok(block, `${job} is not a job in .github/workflows/ci.yml`);
-      assert.doesNotMatch(
-        block,
-        JOB_LEVEL_IF_OR_CONTINUE_PATTERN,
-        `${job} must not be conditional or continue-on-error on workflow_call`,
-      );
-    }
+    assertCiQualificationGates(workflow);
 
     // Matrix expansion is scoped to each job block, so dropping linux/arm64 from
     // Container Gate cannot be masked by the main-only docker job's matrix.
@@ -174,8 +217,21 @@ describe("pre-publication qualification gates", () => {
         "",
       )
       + workflow.slice(dockerStart);
-    const expandedWithoutArm64 = expandWorkflowJobNames(withoutArm64Container);
-    assert.equal(expandedWithoutArm64.has("Container Gate (linux/arm64)"), false);
+    assert.throws(
+      () => assertCiQualificationGates(withoutArm64Container),
+      /Container Gate \(linux\/arm64\)/,
+    );
+
+    // Excluding a browser leg from Critical Journeys must fail closed.
+    const withExcludedWebkit = workflow.replace(
+      "        browser: [firefox, webkit]\n",
+      "        browser: [firefox, webkit]\n        exclude:\n          - browser: webkit\n",
+    );
+    assert.notEqual(withExcludedWebkit, workflow);
+    assert.throws(
+      () => assertCiQualificationGates(withExcludedWebkit),
+      /must not exclude matrix legs/,
+    );
   });
 
   it("gates release builds on Pre-publication Gates running ci.yml on the tagged commit", () => {
@@ -183,13 +239,17 @@ describe("pre-publication qualification gates", () => {
       new URL("../.github/workflows/release.yml", import.meta.url),
       "utf8",
     );
-    const jobs = splitWorkflowJobs(releaseWorkflow);
-    const qualityGates = jobs.get("quality-gates");
-    const docker = jobs.get("docker");
-    assert.ok(qualityGates, "release.yml must define quality-gates");
-    assert.ok(docker, "release.yml must define docker");
-    assert.match(qualityGates, USES_CI_WORKFLOW_PATTERN);
-    assert.doesNotMatch(qualityGates, JOB_LEVEL_IF_OR_CONTINUE_PATTERN);
-    assert.match(docker, DOCKER_NEEDS_GATES_PATTERN);
+    assertReleaseWorkflowGates(releaseWorkflow);
+
+    // Adding `if: ${{ always() }}` to docker would let publication proceed after a failed gate.
+    const withAlwaysDocker = releaseWorkflow.replace(
+      "    needs: [quality-gates, release-metadata]\n",
+      "    needs: [quality-gates, release-metadata]\n    if: ${{ always() }}\n",
+    );
+    assert.notEqual(withAlwaysDocker, releaseWorkflow);
+    assert.throws(
+      () => assertReleaseWorkflowGates(withAlwaysDocker),
+      /must not override gate failures/,
+    );
   });
 });

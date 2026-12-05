@@ -5,7 +5,7 @@ with that image says nothing about any other Edge build, older or newer.
 [`compatibility.json`](compatibility.json) is the machine-readable current
 pairing record, and CI reads the gateway image from it.
 
-**Record version 2, status: candidate; qualification: pending.** The Foundry
+**Record version 2, status: candidate; qualification: qualified.** The Foundry
 v1.0.0 candidate pins published Ferrum Edge v1.0.1 and vendors canonical
 `contracts-edge-1.0.1`. Pre-1.0 pairings and their final publication records are
 archived at commit
@@ -20,7 +20,7 @@ see [History](#history).
 | Source commit | *release step* | `a2974b9f1594de32fec3722612f899946486a8ab`, immutable `v1.0.1` tag target |
 | Image | *release step* | `ferrumedge/ferrum-edge@sha256:c86003cf66cf4906e9c9753f6570525c9b5a477b32eeebdf313a1821e9bce631` |
 | Platforms | `linux/amd64`, `linux/arm64` (*release step*) | `linux/amd64` `sha256:cb3a77389103ceb12a9ace9ad5e55e55e6061031f977dcccd14fb5090d077977`; `linux/arm64` `sha256:55b1bfcbc57159a179ce0edaa2af1ce7e961384e76f962ac5f678c0b18085ebb` |
-| Qualification | Pending | [Edge release run 47410697525](https://github.com/ferrum-edge/ferrum-edge/actions/runs/47410697525) (attempt 2); distribution evidence only |
+| Qualification | [Main push run 47456785305](https://github.com/ferrum-edge/ferrum-foundry/actions/runs/47456785305) (attempt 1, commit `2c59f7575d8332e77bcdb36d03ce67e027419e2b`) | [Edge release run 47410697525](https://github.com/ferrum-edge/ferrum-edge/actions/runs/47410697525) (attempt 2); distribution evidence only |
 | Publication | *release step* | GitHub release 469798939, published 2026-12-04 22:42:08 UTC |
 
 Ferrum Edge v1.0.1 is the paired GA Edge release. It adds `HEAD` probes on

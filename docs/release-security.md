@@ -53,7 +53,8 @@ workflow (`.github/workflows/ci.yml`) has passed:
 
 Passing these gates qualifies Foundry with that one Ferrum Edge image and no
 other build. The current v1.0.0 candidate pins published Edge v1.0.1 and
-`contracts-edge-1.0.1` (qualification pending); pre-1.0 published pairings and
+`contracts-edge-1.0.1` (qualification recorded on `main` push run
+`47456785305`; post-release record update pending); pre-1.0 published pairings and
 their final immutable records are archived at commit
 [`211192e6`](https://github.com/ferrum-edge/ferrum-foundry/tree/211192e61476a21204e5ee93e089d4af1ce454ec/docs/release-notes)
 (see [history](compatibility.md#history)).
@@ -100,9 +101,9 @@ Every third-party GitHub Action is pinned to a full commit SHA.
 Each release's publication evidence is in its immutable record and the
 [compatibility record](compatibility.md). For v0.5.6, release PR #742 merged
 as `618a75f619a1d1beb44d97852c9795bd19551b8f`, which main push run
-`44967080032`, attempt 1, qualified (pull-request runs come from the
-required-workflow ruleset under another workflow id, which `release-ready`
-refuses). Qualification PR #745 then merged as protected commit
+`44967080032`, attempt 1, qualified (pull-request runs came from the
+required-workflow ruleset under another workflow id, which the pre-1.0
+`release-ready` check refused). Qualification PR #745 then merged as protected commit
 `05df8c6cee1718fdd54fc923f2b2d7cf33490398`, whose second parent is
 `ac272d630519790909eaea63b12740f9f554808b`; that commit is the `v0.5.6` tag
 target. Release run `44968397446` succeeded; GitHub release `454098852` was

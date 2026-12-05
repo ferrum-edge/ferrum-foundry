@@ -22,7 +22,7 @@
   },
   "edge": {
     "image": "ferrumedge/ferrum-edge@sha256:c86003cf66cf4906e9c9753f6570525c9b5a477b32eeebdf313a1821e9bce631",
-    "build": "published release v1.0.1; verified distribution at a2974b9f1594de32fec3722612f899946486a8ab. Foundry v1.0.0 candidate qualification and publication are pending; prior release evidence does not qualify this pairing",
+    "build": "published release v1.0.1; verified distribution at a2974b9f1594de32fec3722612f899946486a8ab. Foundry v1.0.0 candidate qualification recorded at run 47456785305; post-release record update pending; prior release evidence does not qualify this pairing",
     "source_commit": "a2974b9f1594de32fec3722612f899946486a8ab",
     "source_evidence": "https://github.com/ferrum-edge/ferrum-edge/actions/runs/47410697525",
     "platform_manifests": {

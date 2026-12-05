@@ -12,6 +12,7 @@ export const ACTIVE_RELEASE_RUN_STATUSES = [
 const REPOSITORY_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const WORKFLOW_PATH_PATTERN = /^\.github\/workflows\/([A-Za-z0-9_.-]+\.ya?ml)$/;
 const INTEGER_SECONDS_PATTERN = /^\d+$/;
+const RATE_LIMIT_MESSAGE_PATTERN = /rate limit/i;
 const TRANSIENT_HTTP_STATUSES = new Set([500, 502, 503, 504]);
 const PER_PAGE = 100;
 const MAX_PAGES_PER_STATUS = 10;
@@ -21,7 +22,8 @@ const DEFAULT_WAIT_DELAY_MS = 120_000;
 const DEFAULT_MAX_TRANSIENT_RETRIES = 5;
 const DEFAULT_RETRY_BASE_DELAY_MS = 2_000;
 const DEFAULT_RETRY_MAX_DELAY_MS = 30_000;
-const DEFAULT_MAX_RATE_LIMIT_DELAY_MS = 300_000;
+const DEFAULT_RATE_LIMIT_FALLBACK_DELAY_MS = 60_000;
+const DEFAULT_MAX_RATE_LIMIT_DELAY_MS = 900_000;
 
 export class TransientReleaseRunOrderError extends Error {
   constructor(message, code = 'TRANSIENT_API_ERROR', retryAfterMs = null) {
@@ -49,12 +51,26 @@ function getHeader(headers, name) {
   return null;
 }
 
-function isRateLimitedResponse(response) {
-  if (response.status === 429) return true;
-  if (response.status !== 403) return false;
+function hasRateLimitHeaders(response) {
   const retryAfter = getHeader(response.headers, 'retry-after');
   const remaining = getHeader(response.headers, 'x-ratelimit-remaining');
   return (retryAfter !== null && retryAfter.trim() !== '') || remaining?.trim() === '0';
+}
+
+async function isSecondaryRateLimitBody(response) {
+  if (typeof response.text !== 'function') return false;
+  let text;
+  try {
+    text = await response.text();
+  } catch {
+    return false;
+  }
+  try {
+    const parsed = JSON.parse(text);
+    return typeof parsed?.message === 'string' && RATE_LIMIT_MESSAGE_PATTERN.test(parsed.message);
+  } catch {
+    return false;
+  }
 }
 
 function parseRateLimitDelayMs(headers, nowMs) {
@@ -188,7 +204,11 @@ export async function fetchActiveReleaseRuns({
       }
 
       if (!response.ok) {
-        if (isRateLimitedResponse(response)) {
+        const rateLimited = response.status === 429
+          || (response.status === 403 && (
+            hasRateLimitHeaders(response) || await isSecondaryRateLimitBody(response)
+          ));
+        if (rateLimited) {
           const retryAfterMs = parseRateLimitDelayMs(response.headers, now());
           throw new TransientReleaseRunOrderError(
             `GitHub Actions API rate limited (HTTP ${response.status})`,
@@ -261,6 +281,15 @@ export async function fetchActiveReleaseRuns({
         ) {
           throw new Error('GitHub Actions response contains an invalid release run');
         }
+        if (run.path !== workflowPath) {
+          throw new Error('GitHub Actions response contains a run from an unexpected workflow');
+        }
+        if (run.status !== runStatus) {
+          throw new TransientReleaseRunOrderError(
+            'GitHub Actions response has inconsistent run status',
+            'INCOMPLETE_RESPONSE',
+          );
+        }
         if (seenIds.has(run.id)) {
           throw new TransientReleaseRunOrderError(
             'GitHub Actions response is incomplete',
@@ -307,6 +336,7 @@ export async function waitForEarlierReleaseRuns({
   maxTransientRetries = DEFAULT_MAX_TRANSIENT_RETRIES,
   retryBaseDelayMs = DEFAULT_RETRY_BASE_DELAY_MS,
   retryMaxDelayMs = DEFAULT_RETRY_MAX_DELAY_MS,
+  rateLimitFallbackDelayMs = DEFAULT_RATE_LIMIT_FALLBACK_DELAY_MS,
   maxRateLimitDelayMs = DEFAULT_MAX_RATE_LIMIT_DELAY_MS,
   waitDelayMs = DEFAULT_WAIT_DELAY_MS,
   sleep = defaultSleep,
@@ -332,10 +362,24 @@ export async function waitForEarlierReleaseRuns({
           throw error;
         }
         const backoffMs = Math.min(retryBaseDelayMs * (2 ** transientAttempt), retryMaxDelayMs);
-        const requestedDelayMs = Number.isFinite(error.retryAfterMs) && error.retryAfterMs >= 0
-          ? Math.min(error.retryAfterMs, maxRateLimitDelayMs)
-          : 0;
-        const delayMs = Math.max(backoffMs, requestedDelayMs);
+        let delayMs = backoffMs;
+        if (error.code === 'RATE_LIMITED') {
+          if (error.retryAfterMs !== null) {
+            if (!Number.isFinite(error.retryAfterMs) || error.retryAfterMs < 0) {
+              throw new Error('GitHub Actions API returned an invalid rate-limit delay', { cause: error });
+            }
+            if (error.retryAfterMs > maxRateLimitDelayMs) {
+              throw new Error('GitHub Actions API rate-limit reset exceeds maximum wait budget', { cause: error });
+            }
+            delayMs = Math.max(backoffMs, error.retryAfterMs);
+          } else {
+            const fallbackMs = Math.min(
+              rateLimitFallbackDelayMs * (2 ** transientAttempt),
+              maxRateLimitDelayMs,
+            );
+            delayMs = Math.max(backoffMs, fallbackMs);
+          }
+        }
         log(
           `Transient release-run poll error (${error.message}); `
           + `retrying in ${delayMs}ms (retry ${transientAttempt + 1}/${maxTransientRetries})`,

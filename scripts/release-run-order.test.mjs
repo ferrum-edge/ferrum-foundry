@@ -22,6 +22,9 @@ const WORKFLOW_PATH_ERROR_PATTERN = /RELEASE_WORKFLOW_PATH/;
 const TOKEN_REQUIRED_PATTERN = /GH_TOKEN is required/;
 const UNREADABLE_JSON_PATTERN = /unreadable JSON/;
 const TOO_MANY_RUNS_PATTERN = /more active release runs than supported/;
+const UNEXPECTED_WORKFLOW_PATTERN = /unexpected workflow/;
+const INCONSISTENT_STATUS_PATTERN = /inconsistent run status/;
+const EXCEEDS_WAIT_BUDGET_PATTERN = /exceeds maximum wait budget/;
 
 const WORKFLOW_PATH = '.github/workflows/release.yml';
 
@@ -352,7 +355,7 @@ test('fetchActiveReleaseRuns marks incomplete pages and transient HTTP/transport
           text: async () => JSON.stringify({
             total_count: pageCalls === 1 ? 101 : 100,
             workflow_runs: pageCalls === 1
-              ? Array.from({ length: 100 }, (_, index) => ({ id: index + 1, run_number: index + 1, status: 'queued', path: WORKFLOW_PATH }))
+              ? Array.from({ length: 100 }, (_, index) => ({ id: index + 1, run_number: index + 1, status: 'requested', path: WORKFLOW_PATH }))
               : [],
           }),
         };
@@ -384,10 +387,10 @@ test('fetchActiveReleaseRuns marks incomplete pages and transient HTTP/transport
               ? Array.from({ length: 100 }, (_, index) => ({
                 id: index + 1,
                 run_number: index + 1,
-                status: 'queued',
+                status: 'requested',
                 path: WORKFLOW_PATH,
               }))
-              : [{ id: 100, run_number: 100, status: 'queued', path: WORKFLOW_PATH }],
+              : [{ id: 100, run_number: 100, status: 'requested', path: WORKFLOW_PATH }],
           }),
         };
       },
@@ -395,6 +398,53 @@ test('fetchActiveReleaseRuns marks incomplete pages and transient HTTP/transport
     (error) => {
       assert.ok(error instanceof TransientReleaseRunOrderError);
       assert.match(error.message, INCOMPLETE_PATTERN);
+      return true;
+    },
+  );
+
+  // Contradictory run status (e.g., completed returned on an active-status query)
+  // is retried as transient instead of silently clearing the gate.
+  await assert.rejects(
+    fetchActiveReleaseRuns({
+      repository: 'ferrum-edge/ferrum-foundry',
+      workflowPath: WORKFLOW_PATH,
+      token: 'secret-token',
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({
+          total_count: 1,
+          workflow_runs: [{ id: 10, run_number: 1, status: 'completed', path: WORKFLOW_PATH }],
+        }),
+      }),
+    }),
+    (error) => {
+      assert.ok(error instanceof TransientReleaseRunOrderError);
+      assert.match(error.message, INCONSISTENT_STATUS_PATTERN);
+      return true;
+    },
+  );
+
+  // Secondary rate-limit 403 identified only by GitHub's message body.
+  await assert.rejects(
+    fetchActiveReleaseRuns({
+      repository: 'ferrum-edge/ferrum-foundry',
+      workflowPath: WORKFLOW_PATH,
+      token: 'secret-token',
+      fetchImpl: async () => ({
+        ok: false,
+        status: 403,
+        headers: new Headers({ 'x-ratelimit-remaining': '99' }),
+        text: async () => JSON.stringify({
+          message: 'You have exceeded a secondary rate limit (secret-token)',
+        }),
+      }),
+    }),
+    (error) => {
+      assert.ok(error instanceof TransientReleaseRunOrderError);
+      assert.equal(error.code, 'RATE_LIMITED');
+      assert.equal(error.retryAfterMs, null);
+      assert.ok(!error.message.includes('secret-token'));
       return true;
     },
   );
@@ -527,7 +577,12 @@ test('fetchActiveReleaseRuns fails closed as non-transient on auth, config, JSON
       repository: 'ferrum-edge/ferrum-foundry',
       workflowPath: WORKFLOW_PATH,
       token: 'secret-token',
-      fetchImpl: async () => ({ ok: false, status: 403 }),
+      fetchImpl: async () => ({
+        ok: false,
+        status: 403,
+        headers: new Headers({ 'x-ratelimit-remaining': '99' }),
+        text: async () => JSON.stringify({ message: 'Resource not accessible by integration' }),
+      }),
     }),
     (error) => {
       assert.match(error.message, HTTP_403_PATTERN);
@@ -589,9 +644,29 @@ test('fetchActiveReleaseRuns fails closed as non-transient on auth, config, JSON
       return true;
     },
   );
+  await assert.rejects(
+    fetchActiveReleaseRuns({
+      repository: 'ferrum-edge/ferrum-foundry',
+      workflowPath: WORKFLOW_PATH,
+      token: 'secret-token',
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({
+          total_count: 1,
+          workflow_runs: [{ id: 10, run_number: 1, status: 'requested', path: '.github/workflows/ci.yml' }],
+        }),
+      }),
+    }),
+    (error) => {
+      assert.match(error.message, UNEXPECTED_WORKFLOW_PATTERN);
+      assert.equal(isTransientReleaseRunOrderError(error), false);
+      return true;
+    },
+  );
 });
 
-test('waitForEarlierReleaseRuns honors bounded rate-limit retryAfterMs delays', async () => {
+test('waitForEarlierReleaseRuns honors server rate-limit deadlines and 60s fallback, failing closed past budget', async () => {
   const sleeps = [];
   let reads = 0;
 
@@ -599,10 +674,10 @@ test('waitForEarlierReleaseRuns honors bounded rate-limit retryAfterMs delays', 
     readRuns: async () => {
       reads += 1;
       if (reads === 1) {
-        throw new TransientReleaseRunOrderError('rate limited', 'RATE_LIMITED', 120_000);
+        throw new TransientReleaseRunOrderError('rate limited', 'RATE_LIMITED', null);
       }
       if (reads === 2) {
-        throw new TransientReleaseRunOrderError('rate limited', 'RATE_LIMITED', 9_999_000);
+        throw new TransientReleaseRunOrderError('rate limited', 'RATE_LIMITED', 600_000);
       }
       return {
         total_count: 1,
@@ -616,11 +691,31 @@ test('waitForEarlierReleaseRuns honors bounded rate-limit retryAfterMs delays', 
     maxTransientRetries: 3,
     retryBaseDelayMs: 2000,
     retryMaxDelayMs: 30_000,
-    maxRateLimitDelayMs: 300_000,
+    rateLimitFallbackDelayMs: 60_000,
+    maxRateLimitDelayMs: 900_000,
     sleep: async (ms) => { sleeps.push(ms); },
     log: () => {},
   });
 
   assert.deepEqual(result, { attempts: 1, blockers: [] });
-  assert.deepEqual(sleeps, [120_000, 300_000]);
+  assert.deepEqual(sleeps, [60_000, 600_000]);
+
+  const overBudgetSleeps = [];
+  await assert.rejects(
+    waitForEarlierReleaseRuns({
+      readRuns: async () => {
+        throw new TransientReleaseRunOrderError('rate limited', 'RATE_LIMITED', 901_000);
+      },
+      currentRunNumber: 6,
+      currentRunId: 60,
+      workflowPath: WORKFLOW_PATH,
+      maxAttempts: 3,
+      maxTransientRetries: 3,
+      maxRateLimitDelayMs: 900_000,
+      sleep: async (ms) => { overBudgetSleeps.push(ms); },
+      log: () => {},
+    }),
+    EXCEEDS_WAIT_BUDGET_PATTERN,
+  );
+  assert.deepEqual(overBudgetSleeps, []);
 });
