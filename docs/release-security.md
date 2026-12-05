@@ -141,18 +141,19 @@ Before any registry login or build, the release workflow requires that:
   is structurally valid, `edge.release` names a published Edge release and
   `edge.image`, `edge.source_commit`, and `edge.platform_manifests` match it,
   and the record is still the unreleased `candidate` with `foundry.source_commit`,
-  `image`, and `ci_evidence` null. Because the release workflow itself runs all
+  `image`, and `ci_evidence` null and `qualification.status: "pending"` (all
+  four hosted evidence fields null, preventing stale qualification metadata from
+  being carried onto a new tag). Because the release workflow itself runs all
   required qualification jobs in `.github/workflows/ci.yml` (`Pre-publication
   Gates`, including `Qualification Source`, all `QUALIFICATION_JOBS`, and their
   prerequisites; only the `main`-push-only Docker publishing jobs are skipped on
   `workflow_call`) directly on the tagged commit before `docker`,
   `docker-manifest`, or `create-release` can start, a single merged release PR
   (passing CI) followed by pushing the `vX.Y.Z` tag qualifies and publishes
-  without requiring a second qualification-recording PR. For a release tagged
-  with `qualification.status: "pending"`, the tag's `Release` workflow run is
-  the hosted qualification evidence, and the post-release update on `main`
-  records it in `qualification` alongside `foundry.{source_commit,image,ci_evidence}`
-  and `status: "released"`;
+  without requiring a second qualification-recording PR. The tag's `Release`
+  workflow run is the hosted qualification evidence, and the post-release update
+  on `main` records it in `qualification` alongside
+  `foundry.{source_commit,image,ci_evidence}` and `status: "released"`;
 - the version has no GitHub release yet;
 - neither `vX.Y.Z` nor `X.Y.Z` exists on Docker Hub or GHCR with an image whose
   `org.opencontainers.image.revision` is another commit

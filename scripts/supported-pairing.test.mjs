@@ -630,14 +630,14 @@ describe("requireReleaseReady", () => {
     });
   });
 
-  it("also passes an unreleased candidate that already carries valid qualification metadata", () => {
-    const qualifiedCandidate = candidateRecord();
-    qualifiedCandidate.qualification = structuredClone(QUALIFIED_FIXTURE);
-    assert.deepEqual(requireReleaseReady(qualifiedCandidate), {
-      ready: true,
-      edge: qualifiedCandidate.edge.release.version,
-      image: qualifiedCandidate.edge.image,
-    });
+  it("refuses an unreleased candidate that carries pre-recorded qualification metadata", () => {
+    const staleQualifiedCandidate = candidateRecord();
+    staleQualifiedCandidate.qualification = structuredClone(QUALIFIED_FIXTURE);
+    assert.deepEqual(validatePairing(staleQualifiedCandidate), []);
+    assert.throws(
+      () => requireReleaseReady(staleQualifiedCandidate),
+      /carries pre-recorded qualification metadata/,
+    );
   });
 
   it("refuses a published version through foundryReleaseErrors", () => {

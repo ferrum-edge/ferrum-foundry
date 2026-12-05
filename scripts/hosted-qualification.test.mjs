@@ -1504,7 +1504,7 @@ describe("pre-publication qualification gates", () => {
 
     const secondOverrideSetupNode = workflow.replace(
       "      - name: Install locked dependencies\n",
-      "      - name: Override Node.js\n        uses: Actions/Setup-Node@949feb2413d6458794dcd2491c4babbbce0c15c1\n        with:\n          node-version: 22.22.2\n\n      - name: Install locked dependencies\n",
+      "      - name: Override Node.js\n        uses: Actions/Setup-Node@v7\n        with:\n          node-version: 22.22.2\n\n      - name: Install locked dependencies\n",
     );
     assert.notEqual(secondOverrideSetupNode, workflow);
     assert.throws(
@@ -1513,8 +1513,8 @@ describe("pre-publication qualification gates", () => {
     );
 
     const setupNodeAfterTests = workflow.replace(
-      "      - name: Setup Node.js\n        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7\n        with:\n          node-version: ${{ matrix.node-version }}\n          cache: npm\n\n      - name: Install locked dependencies\n        run: npm ci\n",
-      "      - name: Install locked dependencies\n        run: npm ci\n\n      - name: Setup Node.js\n        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7\n        with:\n          node-version: ${{ matrix.node-version }}\n          cache: npm\n",
+      /( {6}- name: Setup Node\.js\n(?: {8}[^\n]*\n)+)\n( {6}- name: Install locked dependencies\n {8}run: npm ci\n)/,
+      "$2\n$1",
     );
     assert.notEqual(setupNodeAfterTests, workflow);
     assert.throws(

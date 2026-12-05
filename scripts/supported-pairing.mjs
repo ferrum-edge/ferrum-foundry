@@ -303,9 +303,11 @@ export function missingRequiredReferences(record, root = REPO_ROOT) {
 /**
  * The `release-ready` gate. It refuses a record that does not name a recorded
  * Edge release matching `edge.image`, then one that is no longer the unreleased
- * candidate (`foundryReleaseErrors`), then any structural validation error.
- * Qualification itself runs directly on the tagged commit via `release.yml`'s
- * `Pre-publication Gates` (`ci.yml`) before anything is built or published.
+ * candidate (`foundryReleaseErrors`), then any structural validation error,
+ * then any pre-recorded `qualification` metadata so a tag cannot carry stale
+ * evidence from an earlier pairing. Qualification itself runs directly on the
+ * tagged commit via `release.yml`'s `Pre-publication Gates` (`ci.yml`) before
+ * anything is built or published.
  */
 export function requireReleaseReady(record) {
   const unready = edgeReleaseErrors(record);
@@ -327,6 +329,12 @@ export function requireReleaseReady(record) {
   const invalid = validatePairing(record);
   if (invalid.length > 0) {
     throw new Error(`${RECORD_PATH} is invalid:\n${invalid.join("\n")}`);
+  }
+  if (record.qualification.status !== "pending") {
+    throw new Error([
+      `${RECORD_PATH} carries pre-recorded qualification metadata (qualification.status is ${JSON.stringify(record.qualification.status)}):`,
+      '  keep qualification.status "pending" with null evidence fields before tagging so the tag\'s Pre-publication Gates run is the recorded qualification evidence.',
+    ].join("\n"));
   }
   return { ready: true, edge: record.edge.release.version, image: record.edge.image };
 }

@@ -161,9 +161,10 @@ building. The release workflow refuses a tag while `edge.release` still holds
 `RELEASE-STEP` placeholders or `edge.image` is not that release.
 It also refuses a record that is no longer the unreleased `candidate`: tag the
 merged release commit whose `foundry.source_commit`, `image`, and
-`ci_evidence` are still null (with `qualification` either `pending` or already
-recorded). The tag's `Release` workflow run (`Pre-publication Gates`) is the
-hosted qualification evidence for a release tagged with `qualification.status: "pending"`.
+`ci_evidence` are still null and whose `qualification.status` is `pending` (with
+all four hosted evidence fields null, so a tag cannot carry stale qualification
+metadata from an earlier pairing). The tag's `Release` workflow run
+(`Pre-publication Gates`) is the hosted qualification evidence.
 The post-release update on `main` fills `foundry.source_commit`, `foundry.image`,
 and `foundry.ci_evidence`, sets `status: "released"`, and records that
 qualifying run in `qualification`, so no later commit can publish the same
