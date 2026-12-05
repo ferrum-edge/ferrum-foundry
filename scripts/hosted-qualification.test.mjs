@@ -8,7 +8,6 @@ import {
 } from "./hosted-qualification.mjs";
 
 const LEADING_SPACES_PATTERN = /^ */;
-const WORKFLOW_CALL_PATTERN = /^ {2}workflow_call:$/m;
 const ANY_IF_OR_CONTINUE_PATTERN = /(?:^|[\s,{]|-\s+)['"]?(?:if|continue-on-error)['"]?\s*:/m;
 const QUOTED_YAML_KEY_PATTERN = /^\s*(?:-\s+)?(?:"(?:\\.|[^"\\])*"|'(?:''|[^'])*')\s*:/;
 const LEADING_QUOTE_LINE_PATTERN = /^\s*(?:-\s+)?['"]/;
@@ -50,7 +49,7 @@ const MATRIX_PLATFORM_EXPR_PATTERN = /^\$\{\{\s*matrix\.platform\s*\}\}$/;
 const WORKFLOW_DEFAULTS_PATTERN = /^defaults\s*:/m;
 const QUALITY_REQUIRED_COMMANDS = [
   "npm ci",
-  "npm run lint",
+  "npm run lint -- --max-warnings 0",
   "npm run typecheck",
   "npm run test:coverage",
 ];
@@ -1024,9 +1023,14 @@ function expandWorkflowJobNames(workflow) {
       const firstSetupNodeIdx = setupNodeIndices[0];
       for (const requiredCmd of QUALITY_REQUIRED_COMMANDS) {
         const cmdIdx = steps.findIndex(
-          (step) => step.run !== null && nonEmptyShellLines(step.run).some((line) => line.startsWith(requiredCmd)),
+          (step) => step.run !== null && nonEmptyShellLines(step.run).join("\n") === requiredCmd,
         );
-        assert.ok(cmdIdx >= 0, `Quality Gate must run ${requiredCmd}`);
+        assert.ok(cmdIdx >= 0, `Quality Gate must run standalone ${requiredCmd}`);
+        assert.equal(
+          steps[cmdIdx].shell,
+          null,
+          `Quality Gate step running ${requiredCmd} must use default fail-fast bash shell`,
+        );
         assert.ok(
           firstSetupNodeIdx < cmdIdx,
           `Quality Gate Setup Node.js must run before ${requiredCmd}`,
@@ -1154,12 +1158,50 @@ function expandWorkflowJobNames(workflow) {
   return expandedToJob;
 }
 
+function assertHasWorkflowCallTrigger(workflowHeader) {
+  const lines = structuralYamlLines(workflowHeader);
+  const onIdx = lines.findIndex((line) => {
+    const indent = LEADING_SPACES_PATTERN.exec(line)[0].length;
+    if (indent !== 0) return false;
+    const match = YAML_KEY_LINE_PATTERN.exec(line);
+    return Boolean(match && match[3] === "on");
+  });
+  assert.ok(onIdx >= 0, "ci.yml must define an on: trigger section");
+  const onMatch = YAML_KEY_LINE_PATTERN.exec(lines[onIdx]);
+  const inlineValue = stripYamlComment(onMatch[4]);
+  if (inlineValue.length > 0) {
+    const events = inlineValue.startsWith("[") && inlineValue.endsWith("]")
+      ? inlineValue.slice(1, -1).split(LIST_SEPARATOR_PATTERN).map(unquoteYamlScalar)
+      : [unquoteYamlScalar(inlineValue)];
+    assert.ok(events.includes("workflow_call"), "ci.yml must be callable from release.yml");
+    return;
+  }
+  let childIndent = null;
+  for (let index = onIdx + 1; index < lines.length; index += 1) {
+    const line = lines[index];
+    const indent = LEADING_SPACES_PATTERN.exec(line)[0].length;
+    if (indent === 0) break;
+    if (childIndent === null) childIndent = indent;
+    if (indent !== childIndent) continue;
+    const itemMatch = YAML_LIST_ITEM_PATTERN.exec(line);
+    if (itemMatch && unquoteYamlScalar(itemMatch[2]) === "workflow_call") return;
+    const keyMatch = YAML_KEY_LINE_PATTERN.exec(line);
+    if (keyMatch && keyMatch[3] === "workflow_call") return;
+  }
+  assert.fail("ci.yml must be callable from release.yml");
+}
+
 function assertCiQualificationGates(workflow) {
   const jobsHeader = workflow.indexOf("\njobs:\n");
   assert.ok(jobsHeader >= 0, "ci.yml must have a jobs: section");
   const workflowHeader = workflow.slice(0, jobsHeader);
   assertNoObfuscatedYaml(workflowHeader, "ci.yml header");
-  assert.match(workflow, WORKFLOW_CALL_PATTERN, "ci.yml must be callable from release.yml");
+  assert.doesNotMatch(
+    structuralYamlLines(workflowHeader).join("\n"),
+    WORKFLOW_DEFAULTS_PATTERN,
+    "ci.yml must not override default fail-fast shell with workflow defaults:",
+  );
+  assertHasWorkflowCallTrigger(workflowHeader);
   const jobBlocks = splitWorkflowJobs(workflow);
   const qualificationSource = jobBlocks.get("qualification-source");
   assert.ok(qualificationSource, "qualification-source job is missing from .github/workflows/ci.yml");
@@ -1182,6 +1224,11 @@ function assertCiQualificationGates(workflow) {
       hasJobLevelConditionOrContinue(found.block),
       false,
       `${jobName} must not be conditional or continue-on-error on workflow_call`,
+    );
+    assert.equal(
+      jobProperties(found.block).entries.some((item) => item.key === "defaults"),
+      false,
+      `${jobName} must not override default fail-fast shell with job defaults:`,
     );
     const strategyText = structuralYamlLines(extractJobPropertyBlock(found.block, "strategy")).join("\n");
     assert.doesNotMatch(
@@ -1463,6 +1510,13 @@ describe("pre-publication qualification gates", () => {
     assert.notEqual(multilinePlainExprCondition, workflow);
     assert.doesNotThrow(() => assertCiQualificationGates(multilinePlainExprCondition));
 
+    const commentedWorkflowCall = workflow.replace(
+      "  workflow_call:\n",
+      "  workflow_call: # Reused by Release\n",
+    );
+    assert.notEqual(commentedWorkflowCall, workflow);
+    assert.doesNotThrow(() => assertCiQualificationGates(commentedWorkflowCall));
+
     // Matrix expansion is scoped to each job block, so dropping linux/arm64 from
     // Container Gate cannot be masked by the main-only docker job's matrix.
     const containerStart = workflow.indexOf("\n  container:\n");
@@ -1520,6 +1574,16 @@ describe("pre-publication qualification gates", () => {
     assert.throws(
       () => assertCiQualificationGates(setupNodeAfterTests),
       /Quality Gate Setup Node\.js must run before npm ci/,
+    );
+
+    const ignoredLintFailure = workflow.replace(
+      "        run: npm run lint -- --max-warnings 0\n",
+      "        run: npm run lint -- --max-warnings 0 || true\n",
+    );
+    assert.notEqual(ignoredLintFailure, workflow);
+    assert.throws(
+      () => assertCiQualificationGates(ignoredLintFailure),
+      /Quality Gate must run standalone npm run lint -- --max-warnings 0/,
     );
 
     const hardcodedContainerPlatform = workflow.replace(

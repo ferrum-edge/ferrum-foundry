@@ -152,7 +152,7 @@ qualifies only if:
    MongoDB), and Container Gate.
    `QUALIFICATION_JOBS` in `scripts/hosted-qualification.mjs` is that list;
    `.github/workflows/release.yml` calls `.github/workflows/ci.yml` as
-   **Pre-publication Gates** directly on the tagged commit and blocks all
+   **Pre-publication Gates** directly on the tagged commit and blocks release
    image builds and publication until every job succeeds. No separate
    qualification-recording pull request is needed before tagging.
 
