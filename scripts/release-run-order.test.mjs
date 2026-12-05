@@ -1282,3 +1282,83 @@ test('fetchReleaseRuns splits down to second-level windows for a 15-second burst
     [],
   );
 });
+
+test('fetchReleaseRuns handles 5,015 completed runs across five separated bursts both with and without created_at', async () => {
+  const nowMs = Date.parse('2026-12-05T12:00:00Z');
+  const burstStarts = [
+    Date.parse('2026-10-05T00:00:00Z'),
+    Date.parse('2026-10-18T00:00:00Z'),
+    Date.parse('2026-10-31T00:00:00Z'),
+    Date.parse('2026-11-13T00:00:00Z'),
+    Date.parse('2026-11-26T00:00:00Z'),
+  ];
+  const runs = [];
+  let nextId = 1;
+  for (const burstStart of burstStarts) {
+    for (let index = 0; index < 1003; index += 1) {
+      const createdMs = burstStart + (Math.floor(index / 67) * 1000);
+      runs.push({
+        id: nextId,
+        run_number: nextId,
+        status: 'completed',
+        path: WORKFLOW_PATH,
+        createdMs,
+        created_at: new Date(createdMs).toISOString().replace(/\.\d{3}Z$/, 'Z'),
+      });
+      nextId += 1;
+    }
+  }
+  runs.push({
+    id: nextId,
+    run_number: nextId,
+    status: 'in_progress',
+    path: WORKFLOW_PATH,
+    createdMs: nowMs,
+    created_at: new Date(nowMs).toISOString().replace(/\.\d{3}Z$/, 'Z'),
+  });
+  const newestFirst = [...runs].reverse();
+
+  for (const includeCreatedAt of [true, false]) {
+    let requests = 0;
+    const payload = await fetchReleaseRuns({
+      repository: 'ferrum-edge/ferrum-foundry',
+      workflowPath: WORKFLOW_PATH,
+      token: 'secret-token',
+      now: () => nowMs,
+      fetchImpl: async (url) => {
+        requests += 1;
+        const parsed = new URL(url);
+        const created = parsed.searchParams.get('created');
+        const page = Number(parsed.searchParams.get('page'));
+        const [startMs, endMs] = created.startsWith('>=')
+          ? [Date.parse(created.slice(2)), Infinity]
+          : created.split('..').map(Date.parse);
+        const matching = newestFirst.filter((run) => run.createdMs >= startMs && run.createdMs <= endMs);
+        const slice = matching
+          .slice((page - 1) * 100, page * 100)
+          .map(({ id, run_number, status, path, created_at }) => (
+            includeCreatedAt
+              ? { id, run_number, status, path, created_at }
+              : { id, run_number, status, path }
+          ));
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({
+            total_count: Math.min(2500, matching.length),
+            workflow_runs: slice,
+          }),
+        };
+      },
+    });
+    assert.equal(payload.total_count, 5016);
+    assert.deepEqual(
+      blockingReleaseRuns(payload, nextId, nextId, WORKFLOW_PATH, { requireCurrentRun: true }),
+      [],
+    );
+    if (includeCreatedAt) {
+      // With real GitHub `created_at` timestamps, page-10 cursor splits skip empty gaps directly.
+      assert.ok(requests < 90, `expected < 90 requests with created_at, got ${requests}`);
+    }
+  }
+});

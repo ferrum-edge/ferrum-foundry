@@ -26,9 +26,10 @@ const PER_PAGE = 100;
 const MAX_PAGES = 10;
 const GITHUB_TOTAL_COUNT_CAP = 2500;
 const ACTIVE_WINDOW_DAYS = 65;
-// 65 days = 5,616,000s; ceil(log2(5,616,000)) = 23 splits down to 1-second windows.
-const MAX_WINDOW_SPLIT_DEPTH = 24;
-const MAX_API_REQUESTS_PER_POLL = 200;
+// 65 days = 5,616,000s; ceil(log2(5,616,000)) = 23 binary splits down to 1-second windows,
+// and up to 48 sequential 1,000-run cursor splits when `created_at` timestamps are present.
+const MAX_WINDOW_SPLIT_DEPTH = 48;
+const MAX_API_REQUESTS_PER_POLL = 500;
 const DEFAULT_TIMEOUT_MS = 15_000;
 const DEFAULT_MAX_ATTEMPTS = 90;
 const DEFAULT_WAIT_DELAY_MS = 120_000;
@@ -371,6 +372,13 @@ export async function fetchReleaseRunById({
   return run;
 }
 
+function parseCreatedAtSecondMs(run) {
+  if (typeof run?.created_at !== 'string' || run.created_at.length === 0) return null;
+  const ms = Date.parse(run.created_at);
+  if (!Number.isFinite(ms)) return null;
+  return Math.floor(ms / 1000) * 1000;
+}
+
 export async function fetchReleaseRuns({
   repository,
   workflowPath,
@@ -436,11 +444,40 @@ export async function fetchReleaseRuns({
         throw new Error('GitHub Actions returned more release runs than supported');
       }
       const parentVisibleIds = new Set();
+      let allHaveCreatedAt = firstBody.workflow_runs.length > 0;
       for (const run of firstBody.workflow_runs) {
         validateRunRecord(run, workflowPath);
         parentVisibleIds.add(run.id);
+        if (parseCreatedAtSecondMs(run) === null) allHaveCreatedAt = false;
       }
-      const midMs = Math.floor((startMs + endMs) / 2000) * 1000;
+
+      // When GitHub `created_at` timestamps are present, peek page 10 to split right
+      // at the 1,000th run's timestamp instead of blindly bisecting empty gaps.
+      let midMs = Math.floor((startMs + endMs) / 2000) * 1000;
+      if (allHaveCreatedAt && firstBody.workflow_runs.length === PER_PAGE) {
+        const pageTen = await requestPage(createdFilter, MAX_PAGES);
+        if (pageTen.workflow_runs.length === 0) {
+          throw new TransientReleaseRunOrderError(
+            'GitHub Actions response is incomplete',
+            'INCOMPLETE_RESPONSE',
+          );
+        }
+        let pivotMs = Infinity;
+        for (const run of pageTen.workflow_runs) {
+          validateRunRecord(run, workflowPath);
+          parentVisibleIds.add(run.id);
+          const createdMs = parseCreatedAtSecondMs(run);
+          if (createdMs === null) {
+            pivotMs = null;
+            break;
+          }
+          if (createdMs < pivotMs) pivotMs = createdMs;
+        }
+        if (pivotMs !== null && Number.isFinite(pivotMs) && pivotMs >= startMs && pivotMs < endMs) {
+          midMs = pivotMs;
+        }
+      }
+
       const older = await fetchWindow(startMs, midMs, false, depth + 1);
       const newer = await fetchWindow(midMs + 1000, endMs, openEnded, depth + 1);
       const combined = [...older, ...newer];
