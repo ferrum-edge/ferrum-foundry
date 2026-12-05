@@ -21,7 +21,7 @@ const IMF_MONTHS = {
   Dec: 11,
 };
 const RATE_LIMIT_MESSAGE_PATTERN = /rate limit/i;
-const TRANSIENT_HTTP_STATUSES = new Set([500, 502, 503, 504]);
+const TRANSIENT_HTTP_STATUSES = new Set([408, 500, 502, 503, 504]);
 const PER_PAGE = 100;
 const MAX_PAGES = 10;
 const GITHUB_TOTAL_COUNT_CAP = 2500;

@@ -1045,3 +1045,38 @@ test('waitForEarlierReleaseRuns honors server retry deadlines and 60s fallback, 
   );
   assert.deepEqual(overBudgetSleeps, []);
 });
+
+test('fetchReleaseRuns retries HTTP 408 Request Timeout through waitForEarlierReleaseRuns', async () => {
+  const sleeps = [];
+  let calls = 0;
+  const current = { id: 70, run_number: 7, status: 'in_progress', path: WORKFLOW_PATH };
+
+  const result = await waitForEarlierReleaseRuns({
+    workflowPath: WORKFLOW_PATH,
+    currentRunNumber: current.run_number,
+    currentRunId: current.id,
+    readRuns: () => fetchReleaseRuns({
+      repository: 'ferrum-edge/ferrum-foundry',
+      workflowPath: WORKFLOW_PATH,
+      token: 'secret-token',
+      fetchImpl: async () => {
+        calls += 1;
+        if (calls === 1) {
+          return { ok: false, status: 408, headers: new Headers(), text: async () => '' };
+        }
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({ total_count: 1, workflow_runs: [current] }),
+        };
+      },
+    }),
+    retryBaseDelayMs: 1000,
+    sleep: async (ms) => { sleeps.push(ms); },
+    log: () => {},
+  });
+
+  assert.equal(calls, 2);
+  assert.deepEqual(result, { attempts: 1, blockers: [] });
+  assert.deepEqual(sleeps, [1000]);
+});
