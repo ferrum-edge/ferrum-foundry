@@ -697,9 +697,10 @@ function splitJobSteps(block, jobLabel) {
     const conditions = [];
     let continueOnError = false;
     const withProps = new Map();
+    const envProps = new Map();
     let stepPropIndent = null;
-    let inWithBlock = false;
-    let withChildIndent = null;
+    let activeNestedMap = null;
+    let nestedChildIndent = null;
 
     const resolveScalarValue = (rawVal, lineIndex, ownerIndent) => {
       const blockScalar = parseYamlBlockScalar(rawVal, stepRawLines, lineIndex, ownerIndent);
@@ -737,11 +738,13 @@ function splitJobSteps(block, jobLabel) {
 
     const recordStepProp = (key, rawVal, line, lineIndex, ownerIndent) => {
       if (key === "with") {
-        inWithBlock = true;
-        withChildIndent = null;
+        activeNestedMap = withProps;
+        nestedChildIndent = null;
         return lineIndex;
       }
       if (key === "env") {
+        activeNestedMap = envProps;
+        nestedChildIndent = null;
         return lineIndex;
       }
       const { value, lastIndex } = resolveScalarValue(rawVal, lineIndex, ownerIndent);
@@ -792,18 +795,18 @@ function splitJobSteps(block, jobLabel) {
         assert.fail(`${jobLabel} step has misaligned property indentation: ${line}`);
       }
       if (indent === stepPropIndent) {
-        inWithBlock = false;
-        withChildIndent = null;
+        activeNestedMap = null;
+        nestedChildIndent = null;
         const propMatch = YAML_KEY_LINE_PATTERN.exec(line);
         assert.ok(propMatch, `${jobLabel} step has unrecognized property: ${line}`);
         index = recordStepProp(propMatch[3], propMatch[4], line, index, stepPropIndent);
-      } else if (inWithBlock) {
-        if (withChildIndent === null) withChildIndent = indent;
-        if (indent === withChildIndent) {
-          const withMatch = YAML_KEY_LINE_PATTERN.exec(line);
-          if (withMatch) {
-            const resolved = resolveScalarValue(withMatch[4], index, withChildIndent);
-            withProps.set(withMatch[3], resolved.value);
+      } else if (activeNestedMap !== null) {
+        if (nestedChildIndent === null) nestedChildIndent = indent;
+        if (indent === nestedChildIndent) {
+          const nestedMatch = YAML_KEY_LINE_PATTERN.exec(line);
+          if (nestedMatch) {
+            const resolved = resolveScalarValue(nestedMatch[4], index, nestedChildIndent);
+            activeNestedMap.set(nestedMatch[3], resolved.value);
             index = resolved.lastIndex;
           }
         }
@@ -825,6 +828,7 @@ function splitJobSteps(block, jobLabel) {
       conditions,
       continueOnError,
       withProps,
+      envProps,
     };
   });
 }
@@ -962,6 +966,32 @@ function assertSafeQualificationSteps(block, jobLabel, context = {}) {
       );
     }
   }
+  if (jobLabel === "Starter Production Profile") {
+    const configureIdx = steps.findIndex(
+      (step) => nonEmptyShellLines(step.run ?? "").join("\n") === "e2e/production-smoke/run.sh configure",
+    );
+    const upIdx = steps.findIndex(
+      (step) => nonEmptyShellLines(step.run ?? "").join("\n") === "e2e/production-smoke/run.sh up",
+    );
+    const verifyIdx = steps.findIndex(
+      (step) => nonEmptyShellLines(step.run ?? "").join("\n") === "e2e/production-smoke/run.sh verify",
+    );
+    assert.ok(configureIdx >= 0, "Starter Production Profile must run e2e/production-smoke/run.sh configure");
+    assert.ok(upIdx > configureIdx, "Starter Production Profile must run e2e/production-smoke/run.sh up");
+    assert.ok(verifyIdx > upIdx, "Starter Production Profile must run e2e/production-smoke/run.sh verify");
+    for (const stepIndex of [configureIdx, upIdx, verifyIdx]) {
+      assert.deepEqual(
+        steps[stepIndex].conditions,
+        [],
+        `Starter Production Profile step "${steps[stepIndex].name}" must run unconditionally`,
+      );
+      assert.equal(
+        steps[stepIndex].shell,
+        null,
+        `Starter Production Profile step "${steps[stepIndex].name}" must use default fail-fast shell`,
+      );
+    }
+  }
 }
 
 function expandWorkflowJobNames(workflow) {
@@ -1075,6 +1105,37 @@ function expandWorkflowJobNames(workflow) {
     } else if (name === "Critical Journeys (${{ matrix.browser }})") {
       assert.deepEqual(directKeys, ["browser"], "Critical Journeys matrix must only define browser:");
       const browsers = parseScalarListProperty(matrixLines, "browser", name);
+      const steps = splitJobSteps(block, name);
+      const installIdx = steps.findIndex((step) => step.name === "Install the browser");
+      assert.ok(installIdx >= 0, "Critical Journeys browser matrix must install matrix.browser");
+      assert.deepEqual(
+        steps[installIdx].conditions,
+        [],
+        "Critical Journeys Install the browser step must run unconditionally",
+      );
+      const installWords = tokenizeShellWords(nonEmptyShellLines(steps[installIdx].run ?? "").join("\n"));
+      assert.deepEqual(
+        installWords,
+        ["npx", "playwright", "install", "--with-deps", "${{ matrix.browser }}"],
+        "Critical Journeys Install the browser step must install ${{ matrix.browser }}",
+      );
+      const runIdx = steps.findIndex((step) => step.name === "Run the critical journeys");
+      assert.ok(runIdx > installIdx, "Critical Journeys must run journeys after installing matrix.browser");
+      assert.deepEqual(
+        steps[runIdx].conditions,
+        [],
+        "Critical Journeys Run the critical journeys step must run unconditionally",
+      );
+      assert.equal(
+        steps[runIdx].envProps.get("FERRUM_E2E_BROWSER"),
+        "${{ matrix.browser }}",
+        "Critical Journeys must pass FERRUM_E2E_BROWSER=${{ matrix.browser }}",
+      );
+      assert.deepEqual(
+        nonEmptyShellLines(steps[runIdx].run ?? ""),
+        ["npm run e2e"],
+        "Critical Journeys must run npm run e2e",
+      );
       expanded = browsers.map((browser) => `Critical Journeys (${browser})`);
     } else {
       if (QUALIFICATION_JOBS.includes(name) || id === "qualification-source") {
@@ -1094,6 +1155,10 @@ function expandWorkflowJobNames(workflow) {
 }
 
 function assertCiQualificationGates(workflow) {
+  const jobsHeader = workflow.indexOf("\njobs:\n");
+  assert.ok(jobsHeader >= 0, "ci.yml must have a jobs: section");
+  const workflowHeader = workflow.slice(0, jobsHeader);
+  assertNoObfuscatedYaml(workflowHeader, "ci.yml header");
   assert.match(workflow, WORKFLOW_CALL_PATTERN, "ci.yml must be callable from release.yml");
   const jobBlocks = splitWorkflowJobs(workflow);
   const qualificationSource = jobBlocks.get("qualification-source");
@@ -1155,6 +1220,7 @@ function assertReleaseWorkflowGates(releaseWorkflow) {
   const jobsHeader = releaseWorkflow.indexOf("\njobs:\n");
   assert.ok(jobsHeader >= 0, "release.yml must have a jobs: section");
   const workflowHeader = releaseWorkflow.slice(0, jobsHeader);
+  assertNoObfuscatedYaml(workflowHeader, "release.yml header");
   assert.doesNotMatch(
     structuralYamlLines(workflowHeader).join("\n"),
     WORKFLOW_DEFAULTS_PATTERN,
@@ -1503,6 +1569,36 @@ describe("pre-publication qualification gates", () => {
       /must define an unconditional startup step with id: up/,
     );
 
+    const hardcodedBrowserInstall = workflow.replace(
+      '        run: npx playwright install --with-deps "${{ matrix.browser }}"\n',
+      '        run: npx playwright install --with-deps chromium\n',
+    );
+    assert.notEqual(hardcodedBrowserInstall, workflow);
+    assert.throws(
+      () => assertCiQualificationGates(hardcodedBrowserInstall),
+      /Critical Journeys Install the browser step must install \$\{\{ matrix\.browser \}\}/,
+    );
+
+    const hardcodedBrowserEnv = workflow.replace(
+      "          FERRUM_E2E_BROWSER: ${{ matrix.browser }}\n",
+      "          FERRUM_E2E_BROWSER: chromium\n",
+    );
+    assert.notEqual(hardcodedBrowserEnv, workflow);
+    assert.throws(
+      () => assertCiQualificationGates(hardcodedBrowserEnv),
+      /Critical Journeys must pass FERRUM_E2E_BROWSER=\$\{\{ matrix\.browser \}\}/,
+    );
+
+    const smokeLogsInsteadOfVerify = workflow.replace(
+      "        run: e2e/production-smoke/run.sh verify\n",
+      "        run: e2e/production-smoke/run.sh logs\n",
+    );
+    assert.notEqual(smokeLogsInsteadOfVerify, workflow);
+    assert.throws(
+      () => assertCiQualificationGates(smokeLogsInsteadOfVerify),
+      /Starter Production Profile must run e2e\/production-smoke\/run\.sh verify/,
+    );
+
     // A nested `node: 24` under the Node 22 include row cannot impersonate a missing Node 24 leg.
     const nestedFakeNode24 = workflow.replace(
       "          - node: 24\n            node-version: 24.15.0\n",
@@ -1819,15 +1915,17 @@ describe("pre-publication qualification gates", () => {
     assert.notEqual(foldedOrderCommand, releaseWorkflow);
     assert.doesNotThrow(() => assertReleaseWorkflowGates(foldedOrderCommand));
 
-    const workflowDefaultsShell = releaseWorkflow.replace(
-      "\njobs:\n",
-      "\ndefaults:\n  run:\n    shell: 'bash {0}'\n\njobs:\n",
-    );
-    assert.notEqual(workflowDefaultsShell, releaseWorkflow);
-    assert.throws(
-      () => assertReleaseWorkflowGates(workflowDefaultsShell),
-      /must not override default fail-fast shell with workflow defaults/,
-    );
+    for (const defaultsKey of ["defaults", "'defaults'", '"defaults"']) {
+      const workflowDefaultsShell = releaseWorkflow.replace(
+        "\njobs:\n",
+        `\n${defaultsKey}:\n  run:\n    shell: 'bash {0}'\n\njobs:\n`,
+      );
+      assert.notEqual(workflowDefaultsShell, releaseWorkflow);
+      assert.throws(
+        () => assertReleaseWorkflowGates(workflowDefaultsShell),
+        /must not override default fail-fast shell with workflow defaults|quoted YAML keys/,
+      );
+    }
 
     const jobDefaultsShell = releaseWorkflow.replace(
       "  docker-manifest:\n",
