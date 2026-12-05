@@ -807,6 +807,46 @@ describe("managed TLS material", () => {
     expect(inputByLabel(dialog(), "Name").value).toBe("Edge Certificate v2");
   });
 
+  it("re-enables Rotate when a failed conflict refresh is evicted and reloaded cleanly", async () => {
+    const stored = managedRecord("certificates", "certificate");
+    collections.certificates = [stored];
+    mutate.mockImplementation(async () => {
+      collections.certificates = [{ ...stored, name: "Edge Certificate v2", updated_at: "2026-09-03T00:00:00Z" }];
+      readFailureStatus = 404;
+      failReads = true;
+      return Response.json(
+        { error: "managed TLS record 'edge-cert' has changed since the supplied If-Match entity-tag was issued" },
+        { status: 412 },
+      );
+    });
+    await mount("Certificates");
+    await settle(() => expect(panel().textContent).toContain(stored.source_uri));
+    await openRotation("certificate");
+    await fill(getByRole(dialog(), "textbox", { name: "Certificate (PEM)" }), certPem);
+    await fill(getByRole(dialog(), "textbox", { name: "Private Key (PEM)" }), keyPem);
+    await click("Rotate", dialog());
+    await settle(() => expect(dialog().textContent).toContain("changed after you opened Rotate"));
+    await click("Close", dialog());
+    // The conflict refresh failed, so Rotate stays disabled on the stale cached row.
+    await settle(() => expect(panel().textContent).toContain("Managed Certificates could not refresh"));
+    expect(getByRole(panel(), "button", { name: "Rotate certificate Edge Certificate" }).disabled).toBe(true);
+    // Switch away, evict the failed query instance from the cache, restore reads, and return.
+    await selectTab("Inventory");
+    ui.client.removeQueries({ queryKey: ["tls", "managed", "certificates"] });
+    failReads = false;
+    await selectTab("Certificates");
+    await settle(() => expect(panel().textContent).toContain("Edge Certificate v2"));
+    const reloadedQuery = ui.client.getQueryCache().find({
+      queryKey: ["tls", "managed", "certificates", { offset: 0, limit: 20 }],
+      exact: true,
+    });
+    expect(reloadedQuery?.state.dataUpdateCount).toBe(1);
+    const rotate = getByRole(panel(), "button", { name: "Rotate certificate Edge Certificate v2" });
+    expect(rotate.disabled).toBe(false);
+    await act(async () => rotate.click());
+    expect(inputByLabel(dialog(), "Name").value).toBe("Edge Certificate v2");
+  });
+
   it("refuses a rotation before PUT when the verification read carries no strong ETag", async () => {
     const stored = managedRecord("certificates", "certificate");
     collections.certificates = [stored];

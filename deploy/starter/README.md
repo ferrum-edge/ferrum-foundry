@@ -61,14 +61,14 @@ config grows its own copy.
 ## Demo
 
 Until Foundry v1.0.0 is published, build the local candidate image at the
-repository root and pass it via `FOUNDRY_IMAGE` so the demo exercises the
-**Foundry v1.0.0 / Edge v1.0.1** pairing rather than the default `v0.5.6`
-Foundry image:
+repository root and pass `FOUNDRY_IMAGE` to `bootstrap-demo.sh` so `.env`
+persists the **Foundry v1.0.0 / Edge v1.0.1** pairing across Compose runs
+rather than falling back to the default `v0.5.6` Foundry image:
 
 ```bash
 (cd ../.. && docker build -f docker/Dockerfile -t ferrum-foundry:v1.0.0-local .)
-./bootstrap-demo.sh
-FOUNDRY_IMAGE=ferrum-foundry:v1.0.0-local docker compose --profile demo up -d
+FOUNDRY_IMAGE=ferrum-foundry:v1.0.0-local ./bootstrap-demo.sh
+docker compose --profile demo up -d
 
 (cd ../.. && npm ci)   # once per checkout: the dependencies the preflight imports
 FERRUM_ADMIN_URL=http://127.0.0.1:9000 \

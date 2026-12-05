@@ -5,7 +5,7 @@
 /* ------------------------------------------------------------------ */
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useQueryClient, type Query } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/Tabs";
 import { Card } from "@/components/ui/Card";
@@ -253,16 +253,17 @@ const MANAGED_TABS: ManagedTabConfig[] = [
   },
 ];
 
-// Conflicted managed-TLS rotations stay tied to the QueryClient cache rather
-// than mounted tab state so switching tabs cannot reopen Rotate on a stale row
-// before its invalidated list query finishes refreshing.
-const staleManagedRotations = new WeakMap<QueryClient, Map<string, number>>();
+// Conflicted managed-TLS rotations are keyed by the live TanStack Query
+// instance rather than mounted tab state or queryHash: the guard survives tab
+// remounts while that cached page stays alive, and expires automatically if
+// the query is evicted and replaced by a fresh Query instance.
+const staleManagedRotations = new WeakMap<Query, Map<string, number>>();
 
-function getStaleManagedRotations(client: QueryClient): Map<string, number> {
-  let map = staleManagedRotations.get(client);
+function getStaleManagedRotations(query: Query): Map<string, number> {
+  let map = staleManagedRotations.get(query);
   if (!map) {
     map = new Map<string, number>();
-    staleManagedRotations.set(client, map);
+    staleManagedRotations.set(query, map);
   }
   return map;
 }
@@ -302,10 +303,9 @@ function ManagedRecordsTab({ config }: { config: ManagedTabConfig }) {
   const writing = createRecord.isPending || rotateRecord.isPending;
 
   const listQuery = queryClient.getQueryCache().find({ queryKey: listQueryKey, exact: true });
-  const staleMap = staleManagedRotations.get(queryClient);
   const isRotateAwaitingRefresh = (id: string) => {
-    if (!listQuery || !staleMap) return false;
-    const staleCount = staleMap.get(`${listQuery.queryHash}:${id}`);
+    if (!listQuery) return false;
+    const staleCount = staleManagedRotations.get(listQuery)?.get(id);
     return staleCount !== undefined && staleCount === listQuery.state.dataUpdateCount;
   };
 
@@ -394,27 +394,22 @@ function ManagedRecordsTab({ config }: { config: ManagedTabConfig }) {
       if (err instanceof ManagedRecordChangedError) {
         if (rotateTarget) {
           const staleId = rotateTarget.id;
-          const map = getStaleManagedRotations(queryClient);
-          const snapshots: Array<[string, string, number]> = [];
+          const snapshots: Array<[Query, number]> = [];
           for (const query of queryClient.getQueryCache().findAll({ queryKey: ["tls", "managed", config.collection] })) {
-            const key = `${query.queryHash}:${staleId}`;
             const count = query.state.dataUpdateCount;
-            map.set(key, count);
-            snapshots.push([key, query.queryHash, count]);
+            getStaleManagedRotations(query).set(staleId, count);
+            snapshots.push([query, count]);
           }
           setStaleRevision((revision) => revision + 1);
           void queryClient
             .invalidateQueries({ queryKey: ["tls", "managed", config.collection] })
             .finally(() => {
               let cleared = false;
-              const cachedQueries = queryClient
-                .getQueryCache()
-                .findAll({ queryKey: ["tls", "managed", config.collection] });
-              for (const [key, queryHash, count] of snapshots) {
-                const query = cachedQueries.find((entry) => entry.queryHash === queryHash);
-                if (!query || query.state.dataUpdateCount !== count) {
-                  if (map.get(key) === count) {
-                    map.delete(key);
+              for (const [query, count] of snapshots) {
+                if (query.state.dataUpdateCount !== count) {
+                  const map = staleManagedRotations.get(query);
+                  if (map?.get(staleId) === count) {
+                    map.delete(staleId);
                     cleared = true;
                   }
                 }
