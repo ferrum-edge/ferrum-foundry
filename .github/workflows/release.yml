@@ -14,7 +14,6 @@ jobs:
     name: Validate Release Tag
     runs-on: ubuntu-26.04
     permissions:
-      actions: read
       contents: read
     outputs:
       tag: ${{ steps.version.outputs.tag }}
@@ -57,15 +56,14 @@ jobs:
           fi
 
       - name: Require the supported pairing and release notes for this version
-        # Every release names the published Ferrum Edge release it was
-        # qualified against (docs/compatibility.md): release-ready refuses the
-        # tag until edge.release is recorded and CI's edge.image is that
-        # release. It also refuses a record that is no longer the unreleased
-        # candidate, so a tag moved onto a commit after the release step cannot
-        # publish the version again. The record and the notes are prepared on
-        # main before tagging; nothing here edits them.
+        # Every release names the published Ferrum Edge release it pairs with
+        # (docs/compatibility.md): release-ready refuses the tag until
+        # edge.release is recorded and CI's edge.image is that release. It also
+        # refuses a record that is no longer the unreleased candidate, so a tag
+        # moved onto a commit after the release step cannot publish the version
+        # again. Pre-publication Gates (quality-gates) runs every required
+        # qualification job on this exact tagged commit before anything is built or published.
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_TAG: ${{ steps.version.outputs.tag }}
           RELEASE_VERSION: ${{ steps.version.outputs.version }}
         run: |
@@ -117,9 +115,9 @@ jobs:
   docker:
     name: Docker (${{ matrix.platform }})
     needs: [quality-gates, release-metadata]
-    # Every job that holds registry credentials or publishes waits on the
-    # protected `release` environment, so its required reviewers approve a
-    # release before anything is pushed (docs/release-security.md).
+    # Every job that holds registry credentials or publishes runs in the
+    # protected `release` environment (v* tag deployment policy and
+    # environment-scoped registry secrets; docs/release-security.md).
     environment: release
     runs-on: ubuntu-26.04
     permissions:
@@ -215,34 +213,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_WORKFLOW_PATH: .github/workflows/release.yml
-        run: |
-          set -euo pipefail
-          for _attempt in $(seq 1 90); do
-            blocking_runs="$(
-              {
-                for run_status in requested pending queued waiting in_progress; do
-                  gh api --paginate --slurp --method GET \
-                    "repos/${GITHUB_REPOSITORY}/actions/workflows/release.yml/runs" \
-                    -f event=push \
-                    -f status="$run_status" \
-                    -f per_page=100 \
-                    || exit 1
-                done
-              } \
-                | jq -s '{
-                    total_count: ([.[] | (.[0].total_count // 0)] | add // 0),
-                    workflow_runs: [.[][] | .workflow_runs[]]
-                  }' \
-                | node scripts/release-run-order.mjs
-            )"
-            if [[ -z "$blocking_runs" ]]; then
-              exit 0
-            fi
-            echo "Waiting for earlier release runs: $blocking_runs"
-            sleep 120
-          done
-          echo "Timed out waiting for earlier release runs" >&2
-          exit 1
+        run: node scripts/release-run-order.mjs wait
 
       - name: Download digests
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8

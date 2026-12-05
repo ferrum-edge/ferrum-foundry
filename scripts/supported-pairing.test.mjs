@@ -18,7 +18,6 @@ import {
   requireReleaseReady,
   validatePairing,
 } from "./supported-pairing.mjs";
-import { hostedQualificationFixture } from "./fixtures/hosted-qualification.mjs";
 
 const RELEASE_ENVIRONMENT_PATTERN = /^ {4}environment: release$/m;
 const FERRUMEDGE_FERRUM_EDGE_SHA256_PATTERN = /^ferrumedge\/ferrum-edge@sha256:[0-9a-f]{64}$/;
@@ -26,16 +25,14 @@ const SEMVER_TAG_PATTERN = /^v\d+\.\d+\.\d+$/;
 const V1_0_1_PATTERN = /v1\.0\.1/;
 const EDGE_COMMIT_5DB1D77A8_PATTERN = /5db1d77a8/;
 const EDGE_ISSUE_409_PATTERN = /#409/;
-const HOSTED_QUALIFICATION_IS_STILL_PENDING_PATTERN = /hosted qualification is still pending/;
-const RUN_DOES_NOT_MATCH_PATTERN = /run does not match/;
 const RELEASED_RETAINED_IN_FERRUM_EDGE_PATTERN = /(?:released|retained) in Ferrum Edge (.+)$/;
 const LIST_SEPARATOR_PATTERN = /,\s*(?:and\s+)?|\s+and\s+/;
-const COMPLETED_AND_SUCCESSFUL_PATTERN = /completed and successful/;
+const INVALID_RECORD_PATTERN = /is invalid:/;
 const IS_NOT_AN_UNRELEASED_CANDIDATE_PATTERN = /is not an unreleased candidate/;
 const TAG_THE_COMMIT_THAT_PREPARED_PATTERN = /Tag the commit that prepared this version/;
 const DOES_NOT_NAME_A_QUALIFIED_PATTERN = /does not name a qualified Ferrum Edge release/;
-const COMMAND_RELEASE_READY_CONST_EVIDENCE_PATTERN =
-  /command === "release-ready"\) \{\n\s+const evidence = await readHostedQualification\(record\);\n\s+console\.log\(JSON\.stringify\(requireReleaseReady\(record, evidence\)\)\)/;
+const COMMAND_RELEASE_READY_PATTERN =
+  /command === "release-ready"\) \{\n\s+console\.log\(JSON\.stringify\(requireReleaseReady\(record\)\)\)/;
 const DOCKER_RUN_PATTERN = /docker run [^\n]*\\\n(?:[^\n]*\\\n)*[^\n]*\n/g;
 const FERRUM_MODE_DATABASE_PATTERN = /FERRUM_MODE=database/;
 const FERRUM_EDGE_IMAGE_PATTERN = /"\$FERRUM_EDGE_IMAGE"\s*$/;
@@ -43,9 +40,11 @@ const NODE_SCRIPTS_SUPPORTED_PAIRING_MJS_PATTERN =
   /node scripts\/supported-pairing\.mjs edge-image/;
 const NODE_SCRIPTS_SUPPORTED_PAIRING_MJS_RELEASE_PATTERN =
   /node scripts\/supported-pairing\.mjs release-ready\n/;
-const READ_ONLY_PERMISSIONS_PATTERN = /permissions:\n\s+actions: read\n\s+contents: read\n/;
-const GH_TOKEN_SECRETS_GITHUB_TOKEN_PATTERN = /GH_TOKEN: \$\{\{ secrets\.GITHUB_TOKEN \}\}/;
-const WRITE_PERMISSION_PATTERN = /actions: write|contents: write/;
+const READ_ONLY_PERMISSIONS_PATTERN = /permissions:\n\s+contents: read\n/;
+const MANIFEST_PERMISSIONS_PATTERN =
+  /permissions:\n\s+actions: read\n\s+contents: read\n\s+packages: write\n/;
+const WAIT_RELEASE_RUN_ORDER_PATTERN = /node scripts\/release-run-order\.mjs wait\n/;
+const WRITE_PERMISSION_PATTERN = /actions: write|contents: write|packages: write/;
 const NEXT_JOB_PATTERN = /\n {2}[a-z-]+:\n/;
 const GIT_FETCH_NO_TAGS_ORIGIN_PATTERN =
   /git fetch --no-tags origin "\+refs\/tags\/\$\{RELEASE_TAG\}:refs\/release-check\/tag"/;
@@ -95,7 +94,30 @@ const RANGE_PREFIX_PATTERN = /^[\^~]/;
 const BROWSER_ROW_PATTERN = /^\|\s*Browser\s*\|.*$/m;
 
 const record = readSupportedPairing();
-const qualifiedFixture = hostedQualificationFixture(record);
+
+const PENDING_QUALIFICATION = {
+  status: "pending",
+  ci_evidence: null,
+  source_commit: null,
+  tested_commit: null,
+  run_attempt: null,
+};
+
+const QUALIFIED_FIXTURE = {
+  status: "qualified",
+  ci_evidence: "https://github.com/ferrum-edge/ferrum-foundry/actions/runs/123",
+  source_commit: "a".repeat(40),
+  tested_commit: "b".repeat(40),
+  run_attempt: 1,
+};
+
+function candidateRecord(base = record) {
+  const copy = structuredClone(base);
+  copy.status = "candidate";
+  Object.assign(copy.foundry, { source_commit: null, image: null, ci_evidence: null });
+  copy.qualification = structuredClone(PENDING_QUALIFICATION);
+  return copy;
+}
 
 /** A rejected entry for fixtures; the live record currently rejects nothing. */
 const REJECTED_FIXTURE = {
@@ -219,12 +241,13 @@ describe("the supported pairing record", () => {
     assert.match(semantics, EDGE_ISSUE_409_PATTERN);
   });
 
-  it("records the Foundry candidate against the verified Edge distribution", () => {
+  it("records the Foundry pairing against the verified Edge distribution", () => {
     assert.equal(record.foundry.version, "1.0.0");
     assert.equal(record.foundry.previous_release, "v0.5.6");
-    assert.equal(record.status, "candidate");
-    // The qualification pull request records its hosted qualification on the
-    // candidate before tagging; only that object changes (release-ready).
+    assert.ok(["candidate", "released"].includes(record.status));
+    // A candidate record may keep qualification pending before tagging (the
+    // release workflow runs Pre-publication Gates directly on the tagged commit)
+    // or carry recorded hosted qualification evidence.
     assert.ok(["pending", "qualified"].includes(record.qualification.status));
     const pkg = JSON.parse(repoFile("package.json"));
     const lock = JSON.parse(repoFile("package-lock.json"));
@@ -384,26 +407,22 @@ describe("the supported pairing record", () => {
     ]);
   });
 
-  it("refuses pending or mismatched prior qualification evidence", () => {
-    // Published upstream distribution cannot make a pending Foundry source releasable.
-    const pending = structuredClone(qualifiedFixture.record);
-    pending.qualification = {
-      status: "pending",
+  it("accepts a pending candidate for single-PR tagging while rejecting malformed qualification", () => {
+    const pending = candidateRecord();
+    assert.deepEqual(requireReleaseReady(pending), {
+      ready: true,
+      edge: pending.edge.release.version,
+      image: pending.edge.image,
+    });
+    const malformed = candidateRecord();
+    malformed.qualification = {
+      status: "qualified",
       ci_evidence: null,
       source_commit: null,
       tested_commit: null,
       run_attempt: null,
     };
-    assert.throws(() => requireReleaseReady(pending), HOSTED_QUALIFICATION_IS_STILL_PENDING_PATTERN);
-    const reused = structuredClone(qualifiedFixture.record);
-    reused.qualification = {
-      status: "qualified",
-      ci_evidence: "https://github.com/ferrum-edge/ferrum-foundry/actions/runs/44967080032",
-      source_commit: "618a75f619a1d1beb44d97852c9795bd19551b8f",
-      tested_commit: "618a75f619a1d1beb44d97852c9795bd19551b8f",
-      run_attempt: 1,
-    };
-    assert.throws(() => requireReleaseReady(reused, qualifiedFixture.evidence), RUN_DOES_NOT_MATCH_PATTERN);
+    assert.throws(() => requireReleaseReady(malformed), INVALID_RECORD_PATTERN);
   });
 
   it("records the Edge changes the pairing depends on as released in it", () => {
@@ -522,7 +541,7 @@ describe("validatePairing", () => {
   it("allows null artifact fields only until the record is marked released", () => {
     const released = structuredClone(valid);
     released.status = "released";
-    released.qualification = structuredClone(qualifiedFixture.record.qualification);
+    released.qualification = structuredClone(QUALIFIED_FIXTURE);
     for (const field of FOUNDRY_RELEASE_STEP_FIELDS) {
       released.foundry[field] = null;
       assert.ok(validatePairing(released).includes(`foundry.${field} is still null`));
@@ -601,24 +620,24 @@ describe("validatePairing", () => {
 });
 
 describe("requireReleaseReady", () => {
-  // Fictitious successful hosted evidence for the pending tree, followed only
-  // by an evidence record, applied to a candidate copy of the live record. The
-  // live record itself is already released and cannot release again.
-  const { record: candidate, evidence } = qualifiedFixture;
+  const candidate = candidateRecord();
 
-  it("passes the unreleased candidate the release workflow tags", () => {
-    assert.deepEqual(requireReleaseReady(candidate, evidence), {
+  it("passes an unreleased candidate with pending qualification for tag-time Pre-publication Gates", () => {
+    assert.deepEqual(requireReleaseReady(candidate), {
       ready: true,
       edge: candidate.edge.release.version,
       image: candidate.edge.image,
     });
   });
 
-  it("refuses a URL without verified hosted evidence", () => {
-    assert.throws(() => requireReleaseReady(candidate), RUN_DOES_NOT_MATCH_PATTERN);
-    const failed = structuredClone(evidence);
-    failed.run.conclusion = "failure";
-    assert.throws(() => requireReleaseReady(candidate, failed), COMPLETED_AND_SUCCESSFUL_PATTERN);
+  it("refuses an unreleased candidate that carries pre-recorded qualification metadata", () => {
+    const staleQualifiedCandidate = candidateRecord();
+    staleQualifiedCandidate.qualification = structuredClone(QUALIFIED_FIXTURE);
+    assert.deepEqual(validatePairing(staleQualifiedCandidate), []);
+    assert.throws(
+      () => requireReleaseReady(staleQualifiedCandidate),
+      /carries pre-recorded qualification metadata/,
+    );
   });
 
   it("refuses a published version through foundryReleaseErrors", () => {
@@ -629,15 +648,16 @@ describe("requireReleaseReady", () => {
       image: `ferrumedge/ferrum-foundry@sha256:${"b".repeat(64)}`,
       ci_evidence: "https://github.com/ferrum-edge/ferrum-foundry/actions/runs/123",
     };
-    const publishedStatus = structuredClone(candidate);
+    const publishedStatus = candidateRecord();
     publishedStatus.status = "released";
+    publishedStatus.qualification = structuredClone(QUALIFIED_FIXTURE);
     Object.assign(publishedStatus.foundry, recorded);
-    const publishedArtifact = structuredClone(candidate);
+    const publishedArtifact = candidateRecord();
     Object.assign(publishedArtifact.foundry, recorded);
     for (const published of [publishedStatus, publishedArtifact]) {
       assert.deepEqual(validatePairing(published), []);
       assert.throws(
-        () => requireReleaseReady(published, evidence),
+        () => requireReleaseReady(published),
         (error) => {
           assert.match(error.message, IS_NOT_AN_UNRELEASED_CANDIDATE_PATTERN);
           assert.match(error.message, TAG_THE_COMMIT_THAT_PREPARED_PATTERN);
@@ -648,22 +668,23 @@ describe("requireReleaseReady", () => {
   });
 
   it("refuses an unqualified Edge release before it checks the candidate status", () => {
-    const unqualified = structuredClone(candidate);
+    const unqualified = candidateRecord();
     unqualified.edge.release.image = `${PLACEHOLDER_PREFIX}: edge release image`;
     assert.throws(
-      () => requireReleaseReady(unqualified, evidence),
+      () => requireReleaseReady(unqualified),
       DOES_NOT_NAME_A_QUALIFIED_PATTERN,
     );
   });
 
-  it("refuses a draft pairing even when the verified Edge distribution is pinned", () => {
+  it("refuses a candidate with malformed qualification metadata", () => {
     for (const qualification of [
-      { status: "pending", ci_evidence: null },
+      { status: "pending", ci_evidence: "https://github.com/ferrum-edge/ferrum-foundry/actions/runs/123" },
       { status: "qualified", ci_evidence: null },
+      {},
     ]) {
       assert.throws(
-        () => requireReleaseReady({ ...candidate, qualification }, evidence),
-        HOSTED_QUALIFICATION_IS_STILL_PENDING_PATTERN,
+        () => requireReleaseReady({ ...candidate, qualification }),
+        INVALID_RECORD_PATTERN,
       );
     }
   });
@@ -673,7 +694,7 @@ describe("requireReleaseReady", () => {
     // main() actually calls it rather than reverting to an inline edge check.
     assert.match(
       repoFile("scripts/supported-pairing.mjs"),
-      COMMAND_RELEASE_READY_CONST_EVIDENCE_PATTERN,
+      COMMAND_RELEASE_READY_PATTERN,
     );
   });
 });
@@ -702,7 +723,7 @@ describe("repository alignment", () => {
     assert.match(workflow, NODE_SCRIPTS_SUPPORTED_PAIRING_MJS_PATTERN);
   });
 
-  it("has the release workflow refuse a tag until the Edge release is qualified", () => {
+  it("has the release workflow validate pairing readiness with least-privilege permissions and retryable run ordering", () => {
     const workflow = repoFile(".github/workflows/release.yml");
     assert.match(workflow, NODE_SCRIPTS_SUPPORTED_PAIRING_MJS_RELEASE_PATTERN);
     const metadata = workflow.slice(
@@ -710,9 +731,13 @@ describe("repository alignment", () => {
       workflow.indexOf("  quality-gates:"),
     );
     assert.match(metadata, READ_ONLY_PERMISSIONS_PATTERN);
-    const pairingStep = metadata.slice(metadata.indexOf("Require the supported pairing"));
-    assert.match(pairingStep, GH_TOKEN_SECRETS_GITHUB_TOKEN_PATTERN);
     assert.doesNotMatch(metadata, WRITE_PERMISSION_PATTERN);
+    const manifest = workflow.slice(
+      workflow.indexOf("  docker-manifest:"),
+      workflow.indexOf("  create-release:"),
+    );
+    assert.match(manifest, MANIFEST_PERMISSIONS_PATTERN);
+    assert.match(manifest, WAIT_RELEASE_RUN_ORDER_PATTERN);
   });
 
   describe("the release workflow never reassigns a release (GHSA-rw8r-hrr2-vpc2)", () => {
@@ -729,8 +754,8 @@ describe("repository alignment", () => {
     const release = job("create-release");
 
     it("holds every publishing job behind the protected release environment", () => {
-      // Required reviewers gate only jobs that name the environment, so a job
-      // that pushes or releases without it would publish unapproved.
+      // Environment-scoped registry secrets and the v* tag deployment policy
+      // apply only to jobs that name the release environment.
       for (const publishing of [build, manifest, release]) {
         assert.match(publishing, RELEASE_ENVIRONMENT_PATTERN);
       }
