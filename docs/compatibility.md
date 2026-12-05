@@ -5,7 +5,7 @@ with that image says nothing about any other Edge build, older or newer.
 [`compatibility.json`](compatibility.json) is the machine-readable current
 pairing record, and CI reads the gateway image from it.
 
-**Record version 2, status: candidate; qualification: pending.** The Foundry
+**Record version 2, status: candidate; qualification: qualified.** The Foundry
 v1.0.0 candidate pins published Ferrum Edge v1.0.1 and vendors canonical
 `contracts-edge-1.0.1`. Pre-1.0 pairings and their final publication records are
 archived at commit
@@ -20,7 +20,7 @@ see [History](#history).
 | Source commit | *release step* | `a2974b9f1594de32fec3722612f899946486a8ab`, immutable `v1.0.1` tag target |
 | Image | *release step* | `ferrumedge/ferrum-edge@sha256:c86003cf66cf4906e9c9753f6570525c9b5a477b32eeebdf313a1821e9bce631` |
 | Platforms | `linux/amd64`, `linux/arm64` (*release step*) | `linux/amd64` `sha256:cb3a77389103ceb12a9ace9ad5e55e55e6061031f977dcccd14fb5090d077977`; `linux/arm64` `sha256:55b1bfcbc57159a179ce0edaa2af1ce7e961384e76f962ac5f678c0b18085ebb` |
-| Qualification | Pending | [Edge release run 47410697525](https://github.com/ferrum-edge/ferrum-edge/actions/runs/47410697525) (attempt 2); distribution evidence only |
+| Qualification | [Main push run 47456785305](https://github.com/ferrum-edge/ferrum-foundry/actions/runs/47456785305) (attempt 1, commit `2c59f7575d8332e77bcdb36d03ce67e027419e2b`) | [Edge release run 47410697525](https://github.com/ferrum-edge/ferrum-edge/actions/runs/47410697525) (attempt 2); distribution evidence only |
 | Publication | *release step* | GitHub release 469798939, published 2026-12-04 22:42:08 UTC |
 
 Ferrum Edge v1.0.1 is the paired GA Edge release. It adds `HEAD` probes on
@@ -99,15 +99,21 @@ The raw canonical OpenAPI at the immutable Edge source has SHA-256
    `54c76ecf58faa1bf0206d6c1e411e9b28094701e7afffceb5e34d952bb2c9a2b`), and
    `docs/admin-api-coverage.md` classifies all 121 operations across 75 paths
    (adding `HEAD /live`, `HEAD /health`, and `HEAD /status`).
-4. **Hosted pairing qualification pending.** Every job in `QUALIFICATION_JOBS`
-   must run and pass on the candidate source before v1.0.0 is tagged:
+4. **Hosted pairing qualification.** Every job in `QUALIFICATION_JOBS` runs as
+   **Pre-publication Gates** (`.github/workflows/ci.yml`) inside
+   `.github/workflows/release.yml` directly on the tagged commit before any
+   image or GitHub release is published:
    Qualification Source, Quality Gate (Node 22 and Node 24), Pinned Gateway
    Contract (including writable and read-only capability parity), Deployment
    Starter, Starter Production Profile, Critical Journeys (Chromium, Firefox,
    and WebKit), Gateway Modes (`file`, `cp-dp`, `mesh`, `postgres`, `mysql`,
    and `mongodb`), and both Container Gates (`linux/amd64` and `linux/arm64`).
-   Prior v0.5.6 evidence cannot qualify this pin.
-5. **Foundry publication pending.** *release step* after qualification passes.
+   Prior v0.5.6 evidence cannot qualify this pin. For v1.0.0, hosted
+   qualification was also recorded on `main` push run `47456785305`.
+5. **Foundry publication.** *release step* after `Pre-publication Gates` pass.
+   The post-release update on `main` records the published `foundry` artifacts,
+   flips `status` to `"released"`, and records the tag's qualifying `Release`
+   workflow run (or prior `main` CI run) in `qualification`.
 
 The database profiles, Node floors and `viewer` / `operator` / `admin` tiers are
 unchanged. Like v0.5.2 through v0.5.6, this candidate includes the initial
@@ -145,22 +151,28 @@ qualifies only if:
    and WebKit), Gateway Modes (file, CP + DP, mesh, PostgreSQL, MySQL and
    MongoDB), and Container Gate.
    `QUALIFICATION_JOBS` in `scripts/hosted-qualification.mjs` is that list;
-   release readiness refuses a run in which any of them did not succeed. The
-   release evidence recorded in `qualification` is a successful hosted run of
-   `ci.yml` itself: a `main` push run of the candidate source. Pull-request
-   runs come from the required-workflow ruleset under another workflow id,
-   which release readiness refuses, so they are required checks only.
+   `.github/workflows/release.yml` calls `.github/workflows/ci.yml` as
+   **Pre-publication Gates** directly on the tagged commit, runs **Verify
+   Pre-publication Gates** (`node scripts/hosted-qualification.mjs verify-current-run`)
+   to confirm every required job plus `Qualification Source` completed with
+   `conclusion: "success"` (never `skipped`), and blocks release image builds
+   and publication until every job succeeds. No separate
+   qualification-recording pull request is needed before tagging.
 
-`node scripts/supported-pairing.mjs release-ready` verifies this through hosted
-GitHub Actions with `actions: read` and `contents: read`. The release workflow
-refuses a tag while `edge.release` still holds `RELEASE-STEP` placeholders or
-`edge.image` is not that release.
+`node scripts/supported-pairing.mjs release-ready` validates the record before
+building. The release workflow refuses a tag while `edge.release` still holds
+`RELEASE-STEP` placeholders or `edge.image` is not that release.
 It also refuses a record that is no longer the unreleased `candidate`: tag the
-commit that prepares the release, whose `foundry.source_commit`, `image`, and
-`ci_evidence` are still null and `qualification` names the successful hosted
-run. The release step fills them and sets `status: "released"` on `main`
-afterwards, so no later commit can publish the same version again (see
-`docs/release-security.md`, "Release version tags are never reassigned").
+merged release commit whose `foundry.source_commit`, `image`, and
+`ci_evidence` are still null and whose `qualification.status` is `pending` (with
+all four hosted evidence fields null, so a tag cannot carry stale qualification
+metadata from an earlier pairing). The tag's `Release` workflow run
+(`Pre-publication Gates`) is the hosted qualification evidence.
+The post-release update on `main` fills `foundry.source_commit`, `foundry.image`,
+and `foundry.ci_evidence`, sets `status: "released"`, and records that
+qualifying run in `qualification`, so no later commit can publish the same
+version again (see `docs/release-security.md`, "Release version tags are never
+reassigned").
 
 Plugin-config `PUT`/`DELETE` also send Edge's `expected_proxy_ids` association
 precondition
@@ -367,10 +379,11 @@ release notes.
   those answers; no real node agent runs in CI.
 - Support applies to published releases only: any published Foundry release
   against an Edge release other than the one its immutable record names
-  ([History](#history)) is unsupported, as is any unpublished build. Hosted
-  qualification is a separate gate before publication: the prepared release
-  (`status: "candidate"` in [`compatibility.json`](compatibility.json)) must
-  pass it, with the run recorded in `qualification`, before it can be tagged
+  ([History](#history)) is unsupported, as is any unpublished build. The tagged
+  candidate commit (`status: "candidate"` in
+  [`compatibility.json`](compatibility.json)) must pass all **Pre-publication
+  Gates** (`.github/workflows/ci.yml`) in `.github/workflows/release.yml` before
+  any image or GitHub release is published
   (see [The Edge release to pair with](#the-edge-release-to-pair-with)).
   Previous successful qualification cannot qualify a moved pin.
 - For the version in `foundry.version`, any Ferrum Edge release other than

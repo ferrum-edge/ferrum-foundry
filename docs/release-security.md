@@ -53,7 +53,8 @@ workflow (`.github/workflows/ci.yml`) has passed:
 
 Passing these gates qualifies Foundry with that one Ferrum Edge image and no
 other build. The current v1.0.0 candidate pins published Edge v1.0.1 and
-`contracts-edge-1.0.1` (qualification pending); pre-1.0 published pairings and
+`contracts-edge-1.0.1` (qualification recorded on `main` push run
+`47456785305`; post-release record update pending); pre-1.0 published pairings and
 their final immutable records are archived at commit
 [`211192e6`](https://github.com/ferrum-edge/ferrum-foundry/tree/211192e61476a21204e5ee93e089d4af1ce454ec/docs/release-notes)
 (see [history](compatibility.md#history)).
@@ -100,9 +101,9 @@ Every third-party GitHub Action is pinned to a full commit SHA.
 Each release's publication evidence is in its immutable record and the
 [compatibility record](compatibility.md). For v0.5.6, release PR #742 merged
 as `618a75f619a1d1beb44d97852c9795bd19551b8f`, which main push run
-`44967080032`, attempt 1, qualified (pull-request runs come from the
-required-workflow ruleset under another workflow id, which `release-ready`
-refuses). Qualification PR #745 then merged as protected commit
+`44967080032`, attempt 1, qualified (pull-request runs came from the
+required-workflow ruleset under another workflow id, which the pre-1.0
+`release-ready` check refused). Qualification PR #745 then merged as protected commit
 `05df8c6cee1718fdd54fc923f2b2d7cf33490398`, whose second parent is
 `ac272d630519790909eaea63b12740f9f554808b`; that commit is the `v0.5.6` tag
 target. Release run `44968397446` succeeded; GitHub release `454098852` was
@@ -136,22 +137,27 @@ Before any registry login or build, the release workflow requires that:
   `/api/health/live` and `/api/health/ready`;
 - `foundry.version` in `docs/compatibility.json` equals that version;
 - `docs/release-notes/vX.Y.Z.md` exists and is not empty;
-- `node scripts/supported-pairing.mjs release-ready` passes in hosted Actions:
-  `edge.release` names
-  a published Edge release and `edge.image` is that release, and the record is
-  still the unreleased `candidate`, with `foundry.source_commit`, `image`, and
-  `ci_evidence` null, and `qualification` names its verified successful hosted
-  CI run, attempt, actual head and tested checkout SHA. The metadata job uses
-  only `actions: read` and `contents: read` for those GitHub API reads. It
-  requires every pairing job and checkout-identity job to pass in that attempt,
-  complete source trees, matching pairing records, PR merge-parent binding and
-  release ancestry. The immutable checkout job captures the original source,
-  base and main ref; live embedded PR metadata cannot invalidate historical
-  evidence after its evidence-only commit. API failure is a fixed, redacted
-  refusal. After the earlier pending source passes, only its `qualification`
-  object may change: other code, pin, workflow, record or documentation changes
-  require qualification again. See
-  [qualification recording](compatibility.md#qualification-evidence);
+- `node scripts/supported-pairing.mjs release-ready` passes: `docs/compatibility.json`
+  is structurally valid, `edge.release` names a published Edge release and
+  `edge.image`, `edge.source_commit`, and `edge.platform_manifests` match it,
+  and the record is still the unreleased `candidate` with `foundry.source_commit`,
+  `image`, and `ci_evidence` null and `qualification.status: "pending"` (all
+  four hosted evidence fields null, preventing stale qualification metadata from
+  being carried onto a new tag). Because the release workflow itself runs all
+  required qualification jobs in `.github/workflows/ci.yml` (`Pre-publication
+  Gates`, including `Qualification Source`, all `QUALIFICATION_JOBS`, and their
+  prerequisites; only the `main`-push-only Docker publishing jobs are skipped on
+  `workflow_call`) directly on the tagged commit, and `Verify Pre-publication
+  Gates` (`node scripts/hosted-qualification.mjs verify-current-run`) explicitly
+  confirms via the GitHub Actions API that every required job in
+  `QUALIFICATION_JOBS` plus `Qualification Source` completed with
+  `conclusion: "success"` for that exact tag commit and run attempt before
+  `docker`, `docker-manifest`, or `create-release` can start, a single merged release PR
+  (passing CI) followed by pushing the `vX.Y.Z` tag qualifies and publishes
+  without requiring a second qualification-recording PR. The tag's `Release`
+  workflow run is the hosted qualification evidence, and the post-release update
+  on `main` records it in `qualification` alongside
+  `foundry.{source_commit,image,ci_evidence}` and `status: "released"`;
 - the version has no GitHub release yet;
 - neither `vX.Y.Z` nor `X.Y.Z` exists on Docker Hub or GHCR with an image whose
   `org.opencontainers.image.revision` is another commit
@@ -234,19 +240,19 @@ survives 90 days — `retention-days: 90` in the workflow equals GitHub's maximu
 for a public repository.
 
 Every job that holds registry credentials or publishes (`docker`,
-`docker-manifest`, `create-release`) runs in the `release` environment, so a
-reviewer approves each release before anything is pushed;
-`scripts/supported-pairing.test.mjs` fails if one of them stops naming it.
+`docker-manifest`, `create-release`) runs in the `release` environment, which
+enforces the `v*` tag deployment policy and holds the environment-scoped Docker
+Hub secrets; `scripts/supported-pairing.test.mjs` fails if one of them stops
+naming it.
 
 The workflow cannot stop someone with registry credentials from writing a tag
 directly. These controls live outside the repository and are owner settings:
 immutable-tag rules on Docker Hub for release version tags (never for `main`,
 `X.Y`, or `latest`, which must move), the `release` environment's protection
-(required reviewers, and the Docker Hub secrets held as environment secrets
-rather than repository secrets), and the bypass list on the tag ruleset that
-blocks updating or deleting `v*` tags. Until the environment has required
-reviewers, GitHub creates it unprotected on first use and the jobs run without
-waiting.
+(the `v*` tag deployment branch policy, optional required reviewers, and the
+Docker Hub secrets held as environment secrets rather than repository secrets),
+and the bypass list on the tag ruleset that blocks updating or deleting `v*`
+tags.
 
 ## Coverage floors
 
