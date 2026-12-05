@@ -57,7 +57,7 @@ const IMAGE_REPOSITORIES_FERRUMEDGE_FERRUM_FOUNDRY_PATTERN =
   /IMAGE_REPOSITORIES: ferrumedge\/ferrum-foundry ghcr\.io\/\$\{\{ github\.repository \}\}\n/;
 const SOURCE_REVISION_GITHUB_SHA_PATTERN = /SOURCE_REVISION: \$\{\{ github\.sha \}\}\n/;
 const LOGIN_ACTION_SECRETS_DOCKERHUB_PATTERN = /login-action|secrets\.DOCKERHUB/;
-const NEEDS_PATTERN = /needs: \[quality-gates, release-metadata\]/;
+const NEEDS_PATTERN = /needs: \[verify-qualification-gates, release-metadata\]/;
 const IMAGETOOLS_CREATE_DRY_RUN_PATTERN = /imagetools create (?!--dry-run)/;
 const IMAGETOOLS_CREATE_DRY_RUN_2_PATTERN = /imagetools create --dry-run/;
 const FOR_REPOSITORY_IN_FERRUMEDGE_FERRUM_PATTERN =

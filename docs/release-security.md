@@ -147,8 +147,12 @@ Before any registry login or build, the release workflow requires that:
   required qualification jobs in `.github/workflows/ci.yml` (`Pre-publication
   Gates`, including `Qualification Source`, all `QUALIFICATION_JOBS`, and their
   prerequisites; only the `main`-push-only Docker publishing jobs are skipped on
-  `workflow_call`) directly on the tagged commit before `docker`,
-  `docker-manifest`, or `create-release` can start, a single merged release PR
+  `workflow_call`) directly on the tagged commit, and `Verify Pre-publication
+  Gates` (`node scripts/hosted-qualification.mjs verify-current-run`) explicitly
+  confirms via the GitHub Actions API that every required job in
+  `QUALIFICATION_JOBS` plus `Qualification Source` completed with
+  `conclusion: "success"` for that exact tag commit and run attempt before
+  `docker`, `docker-manifest`, or `create-release` can start, a single merged release PR
   (passing CI) followed by pushing the `vX.Y.Z` tag qualifies and publishes
   without requiring a second qualification-recording PR. The tag's `Release`
   workflow run is the hosted qualification evidence, and the post-release update

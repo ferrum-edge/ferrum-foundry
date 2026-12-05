@@ -113,9 +113,25 @@ jobs:
       contents: read
       packages: write
 
+  verify-qualification-gates:
+    name: Verify Pre-publication Gates
+    needs: [quality-gates, release-metadata]
+    runs-on: ubuntu-26.04
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Require every qualification job to have succeeded in this release run
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.release-metadata.outputs.tag }}
+        run: node scripts/hosted-qualification.mjs verify-current-run
+
   docker:
     name: Docker (${{ matrix.platform }})
-    needs: [quality-gates, release-metadata]
+    needs: [verify-qualification-gates, release-metadata]
     # Every job that holds registry credentials or publishes runs in the
     # protected `release` environment (v* tag deployment policy and
     # environment-scoped registry secrets; docs/release-security.md).

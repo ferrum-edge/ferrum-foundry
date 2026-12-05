@@ -152,8 +152,11 @@ qualifies only if:
    MongoDB), and Container Gate.
    `QUALIFICATION_JOBS` in `scripts/hosted-qualification.mjs` is that list;
    `.github/workflows/release.yml` calls `.github/workflows/ci.yml` as
-   **Pre-publication Gates** directly on the tagged commit and blocks release
-   image builds and publication until every job succeeds. No separate
+   **Pre-publication Gates** directly on the tagged commit, runs **Verify
+   Pre-publication Gates** (`node scripts/hosted-qualification.mjs verify-current-run`)
+   to confirm every required job plus `Qualification Source` completed with
+   `conclusion: "success"` (never `skipped`), and blocks release image builds
+   and publication until every job succeeds. No separate
    qualification-recording pull request is needed before tagging.
 
 `node scripts/supported-pairing.mjs release-ready` validates the record before

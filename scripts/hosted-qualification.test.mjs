@@ -2,9 +2,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import {
+  QUALIFICATION_CALLER_JOB,
   QUALIFICATION_JOBS,
   QUALIFICATION_WORKFLOW,
+  fetchCurrentRunJobs,
   qualificationErrors,
+  requiredReleaseGateJobNames,
+  verifyCurrentRunGates,
+  verifyReleaseGateJobs,
 } from "./hosted-qualification.mjs";
 
 const LEADING_SPACES_PATTERN = /^ */;
@@ -1317,12 +1322,14 @@ function assertReleaseWorkflowGates(releaseWorkflow) {
   const jobs = splitWorkflowJobs(releaseWorkflow);
   const releaseMetadata = jobs.get("release-metadata");
   const qualityGates = jobs.get("quality-gates");
+  const verifyGates = jobs.get("verify-qualification-gates");
   const docker = jobs.get("docker");
   const manifest = jobs.get("docker-manifest");
   const createRelease = jobs.get("create-release");
 
   assert.ok(releaseMetadata, "release.yml must define release-metadata");
   assert.ok(qualityGates, "release.yml must define quality-gates");
+  assert.ok(verifyGates, "release.yml must define verify-qualification-gates");
   assert.ok(docker, "release.yml must define docker");
   assert.ok(manifest, "release.yml must define docker-manifest");
   assert.ok(createRelease, "release.yml must define create-release");
@@ -1330,6 +1337,7 @@ function assertReleaseWorkflowGates(releaseWorkflow) {
   for (const [name, block] of [
     ["release-metadata", releaseMetadata],
     ["quality-gates", qualityGates],
+    ["verify-qualification-gates", verifyGates],
     ["docker", docker],
     ["docker-manifest", manifest],
     ["create-release", createRelease],
@@ -1347,13 +1355,20 @@ function assertReleaseWorkflowGates(releaseWorkflow) {
     );
   }
 
+  assert.equal(getJobScalarProperty(qualityGates, "name"), QUALIFICATION_CALLER_JOB);
   assert.equal(getJobScalarProperty(qualityGates, "uses"), "./.github/workflows/ci.yml");
-  assert.deepEqual(parseJobNeeds(docker), ["quality-gates", "release-metadata"]);
+  assert.deepEqual(parseJobNeeds(verifyGates), ["quality-gates", "release-metadata"]);
+  const verifyPerms = extractJobPropertyBlock(verifyGates, "permissions");
+  assert.match(verifyPerms, /\bactions:\s*read\b/);
+  assert.match(verifyPerms, /\bcontents:\s*read\b/);
+  assert.doesNotMatch(verifyPerms, /\bwrite\b/);
+  assert.deepEqual(parseJobNeeds(docker), ["verify-qualification-gates", "release-metadata"]);
   assert.deepEqual(parseJobNeeds(manifest), ["docker", "release-metadata"]);
   assert.deepEqual(parseJobNeeds(createRelease), ["docker-manifest", "release-metadata"]);
 
   for (const [name, block] of [
     ["release-metadata", releaseMetadata],
+    ["verify-qualification-gates", verifyGates],
     ["docker", docker],
     ["docker-manifest", manifest],
     ["create-release", createRelease],
@@ -1378,6 +1393,32 @@ function assertReleaseWorkflowGates(releaseWorkflow) {
       }
     }
   }
+
+  const verifySteps = splitJobSteps(verifyGates, "verify-qualification-gates");
+  const verifyGateStep = verifySteps.find(
+    (step) => step.name === "Require every qualification job to have succeeded in this release run",
+  );
+  assert.ok(verifyGateStep, "verify-qualification-gates must verify every required qualification job");
+  assert.deepEqual(
+    verifyGateStep.conditions,
+    [],
+    "verify-qualification-gates step must run unconditionally",
+  );
+  assert.equal(
+    verifyGateStep.shell,
+    null,
+    "verify-qualification-gates step must use default fail-fast bash shell",
+  );
+  assert.deepEqual(
+    nonEmptyShellLines(verifyGateStep.run ?? ""),
+    ["node scripts/hosted-qualification.mjs verify-current-run"],
+    "verify-qualification-gates must invoke standalone hosted-qualification.mjs verify-current-run",
+  );
+  assert.equal(
+    verifyGateStep.envProps.get("RELEASE_TAG"),
+    "${{ needs.release-metadata.outputs.tag }}",
+    "verify-qualification-gates must pass validated RELEASE_TAG from release-metadata",
+  );
 
   const metadataSteps = splitJobSteps(releaseMetadata, "release-metadata");
   const pairingStep = metadataSteps.find(
@@ -2013,8 +2054,8 @@ describe("pre-publication qualification gates", () => {
       '    ? "if"\n    : ${{ always() }}\n',
     ]) {
       const mutated = releaseWorkflow.replace(
-        "    needs: [quality-gates, release-metadata]\n",
-        `    needs: [quality-gates, release-metadata]\n${bypassLine}`,
+        "    needs: [verify-qualification-gates, release-metadata]\n",
+        `    needs: [verify-qualification-gates, release-metadata]\n${bypassLine}`,
       );
       assert.notEqual(mutated, releaseWorkflow);
       assert.throws(
@@ -2022,6 +2063,17 @@ describe("pre-publication qualification gates", () => {
         /must not override gate failures|quoted YAML keys|explicit YAML keys/,
       );
     }
+
+    // Swallowing failures in verify-qualification-gates must fail closed.
+    const swallowedGateVerify = releaseWorkflow.replace(
+      "        run: node scripts/hosted-qualification.mjs verify-current-run\n",
+      "        run: node scripts/hosted-qualification.mjs verify-current-run || true\n",
+    );
+    assert.notEqual(swallowedGateVerify, releaseWorkflow);
+    assert.throws(
+      () => assertReleaseWorkflowGates(swallowedGateVerify),
+      /verify-qualification-gates must invoke standalone hosted-qualification\.mjs verify-current-run/,
+    );
 
     // Making `Wait for earlier release runs` conditional or continue-on-error would let a tag
     // publish without waiting for older release runs.
@@ -2122,5 +2174,244 @@ describe("pre-publication qualification gates", () => {
       assert.notEqual(mutated, releaseWorkflow);
       assert.throws(() => assertReleaseWorkflowGates(mutated), pattern);
     }
+  });
+});
+
+describe("runtime release-gate job verification", () => {
+  const sha = "a".repeat(40);
+  const refName = "v1.0.1";
+  const runId = 47458265401;
+  const runAttempt = 2;
+
+  function buildPassingJobsPayload() {
+    const required = requiredReleaseGateJobNames(sha, refName);
+    const jobs = required.map((name, index) => ({
+      id: 1000 + index,
+      name,
+      run_id: runId,
+      run_attempt: runAttempt,
+      head_sha: sha,
+      status: "completed",
+      conclusion: "success",
+    }));
+    // Include realistic non-qualification jobs from the same release run (skipped main-only
+    // Docker jobs in ci.yml and the currently-running verifier job itself).
+    jobs.push(
+      {
+        id: 2001,
+        name: `${QUALIFICATION_CALLER_JOB} / Docker (\${{ matrix.platform }})`,
+        run_id: runId,
+        run_attempt: runAttempt,
+        head_sha: sha,
+        status: "completed",
+        conclusion: "skipped",
+      },
+      {
+        id: 2002,
+        name: `${QUALIFICATION_CALLER_JOB} / Docker Manifest`,
+        run_id: runId,
+        run_attempt: runAttempt,
+        head_sha: sha,
+        status: "completed",
+        conclusion: "skipped",
+      },
+      {
+        id: 2003,
+        name: "Verify Pre-publication Gates",
+        run_id: runId,
+        run_attempt: runAttempt,
+        head_sha: sha,
+        status: "in_progress",
+        conclusion: null,
+      },
+    );
+    return { total_count: jobs.length, jobs };
+  }
+
+  it("verifies all 17 required jobs succeeded in the current release run attempt", () => {
+    const payload = buildPassingJobsPayload();
+    const result = verifyReleaseGateJobs(payload, { runId, runAttempt, sha, refName });
+    assert.deepEqual(result, {
+      verified: true,
+      runId,
+      runAttempt,
+      sha,
+      refName,
+      jobCount: QUALIFICATION_JOBS.length + 1,
+    });
+  });
+
+  it("refuses any skipped, failed, missing, duplicated, or identity-mismatched qualification job", () => {
+    for (const [label, mutate, pattern] of [
+      [
+        "skipped Quality Gate (Node 22)",
+        (payload) => {
+          const target = payload.jobs.find((job) => job.name.endsWith("Quality Gate (Node 22)"));
+          target.conclusion = "skipped";
+        },
+        /required qualification job did not succeed.*Quality Gate \(Node 22\).*conclusion=skipped/,
+      ],
+      [
+        "failed Starter Production Profile",
+        (payload) => {
+          const target = payload.jobs.find((job) => job.name.endsWith("Starter Production Profile"));
+          target.conclusion = "failure";
+        },
+        /required qualification job did not succeed.*Starter Production Profile.*conclusion=failure/,
+      ],
+      [
+        "missing Qualification Source",
+        (payload) => {
+          payload.jobs = payload.jobs.filter((job) => !job.name.includes("Qualification Source"));
+          payload.total_count = payload.jobs.length;
+        },
+        /missing required qualification job.*Qualification Source/,
+      ],
+      [
+        "duplicate Quality Gate (Node 24)",
+        (payload) => {
+          const target = payload.jobs.find((job) => job.name.endsWith("Quality Gate (Node 24)"));
+          payload.jobs.push({ ...target, id: 9999 });
+          payload.total_count = payload.jobs.length;
+        },
+        /duplicate required qualification job.*Quality Gate \(Node 24\)/,
+      ],
+      [
+        "mismatched head_sha",
+        (payload) => {
+          payload.jobs[0].head_sha = "b".repeat(40);
+        },
+        /qualification job identity mismatch/,
+      ],
+      [
+        "mismatched run_attempt",
+        (payload) => {
+          payload.jobs[0].run_attempt = 1;
+        },
+        /qualification job identity mismatch/,
+      ],
+    ]) {
+      const payload = buildPassingJobsPayload();
+      mutate(payload);
+      assert.throws(
+        () => verifyReleaseGateJobs(payload, { runId, runAttempt, sha, refName }),
+        pattern,
+        `expected failure for ${label}`,
+      );
+    }
+  });
+
+  it("retries transient API errors and settling jobs without retrying skipped gates", async () => {
+    const sleeps = [];
+    let calls = 0;
+
+    const result = await verifyCurrentRunGates({
+      runId,
+      runAttempt,
+      sha,
+      refName,
+      readJobs: () => fetchCurrentRunJobs({
+        repository: "ferrum-edge/ferrum-foundry",
+        runId,
+        runAttempt,
+        token: "secret-token",
+        fetchImpl: async () => {
+          calls += 1;
+          if (calls === 1) {
+            return { ok: false, status: 503, headers: new Headers(), text: async () => "" };
+          }
+          const payload = buildPassingJobsPayload();
+          if (calls === 2) {
+            // Simulate brief GitHub API lag where a job is still settling as in_progress.
+            payload.jobs[1].status = "in_progress";
+            payload.jobs[1].conclusion = null;
+          }
+          return {
+            ok: true,
+            status: 200,
+            text: async () => JSON.stringify(payload),
+          };
+        },
+      }),
+      retryBaseDelayMs: 500,
+      sleep: async (ms) => { sleeps.push(ms); },
+      log: () => {},
+    });
+
+    assert.equal(calls, 3);
+    assert.equal(result.verified, true);
+    assert.deepEqual(sleeps, [500, 1000]);
+
+    // A skipped required gate must fail immediately without retrying.
+    let skippedCalls = 0;
+    const skippedSleeps = [];
+    await assert.rejects(
+      verifyCurrentRunGates({
+        runId,
+        runAttempt,
+        sha,
+        refName,
+        readJobs: async () => {
+          skippedCalls += 1;
+          const payload = buildPassingJobsPayload();
+          payload.jobs[1].conclusion = "skipped";
+          return payload;
+        },
+        sleep: async (ms) => { skippedSleeps.push(ms); },
+        log: () => {},
+      }),
+      /conclusion=skipped/,
+    );
+    assert.equal(skippedCalls, 1);
+    assert.deepEqual(skippedSleeps, []);
+  });
+
+  it("paginates run jobs across pages and rejects incomplete or drifted job pages as transient", async () => {
+    const page1Jobs = Array.from({ length: 100 }, (_, i) => ({ id: i + 1, name: `Job ${i + 1}` }));
+    const page2Jobs = [{ id: 101, name: "Job 101" }];
+    const urls = [];
+
+    const combined = await fetchCurrentRunJobs({
+      repository: "ferrum-edge/ferrum-foundry",
+      runId,
+      runAttempt,
+      token: "secret-token",
+      fetchImpl: async (url) => {
+        urls.push(url);
+        const page = Number(new URL(url).searchParams.get("page"));
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({
+            total_count: 101,
+            jobs: page === 1 ? page1Jobs : page2Jobs,
+          }),
+        };
+      },
+    });
+    assert.equal(combined.total_count, 101);
+    assert.equal(combined.jobs.length, 101);
+    assert.equal(urls.length, 2);
+
+    await assert.rejects(
+      fetchCurrentRunJobs({
+        repository: "ferrum-edge/ferrum-foundry",
+        runId,
+        runAttempt,
+        token: "secret-token",
+        fetchImpl: async (url) => {
+          const page = Number(new URL(url).searchParams.get("page"));
+          return {
+            ok: true,
+            status: 200,
+            text: async () => JSON.stringify({
+              total_count: page === 1 ? 101 : 102,
+              jobs: page === 1 ? page1Jobs : page2Jobs,
+            }),
+          };
+        },
+      }),
+      /incomplete/,
+    );
   });
 });

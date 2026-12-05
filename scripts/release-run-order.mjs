@@ -260,7 +260,7 @@ function validateRunRecord(run, workflowPath) {
   }
 }
 
-async function requestGitHubJson({
+export async function requestGitHubJson({
   url,
   token,
   fetchImpl,
