@@ -1,12 +1,27 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { blockingReleaseRuns } from './release-run-order.mjs';
+import {
+  ACTIVE_RELEASE_RUN_STATUSES,
+  TransientReleaseRunOrderError,
+  blockingReleaseRuns,
+  fetchActiveReleaseRuns,
+  isTransientReleaseRunOrderError,
+  waitForEarlierReleaseRuns,
+} from './release-run-order.mjs';
 
 const WORKFLOW_RUNS_PATTERN = /workflow_runs/;
 const GITHUB_RUN_NUMBER_PATTERN = /GITHUB_RUN_NUMBER/;
 const GITHUB_RUN_ID_PATTERN = /GITHUB_RUN_ID/;
 const INCOMPLETE_PATTERN = /incomplete/;
 const INVALID_RELEASE_RUN_PATTERN = /invalid release run/;
+const TIMED_OUT_PATTERN = /Timed out waiting for earlier release runs/;
+const TRANSIENT_HTTP_503_PATTERN = /transient HTTP 503/;
+const HTTP_403_PATTERN = /HTTP 403/;
+const REPOSITORY_PATTERN = /GITHUB_REPOSITORY/;
+const WORKFLOW_PATH_ERROR_PATTERN = /RELEASE_WORKFLOW_PATH/;
+const TOKEN_REQUIRED_PATTERN = /GH_TOKEN is required/;
+const UNREADABLE_JSON_PATTERN = /unreadable JSON/;
+const TOO_MANY_RUNS_PATTERN = /more active release runs than supported/;
 
 const WORKFLOW_PATH = '.github/workflows/release.yml';
 
@@ -53,7 +68,19 @@ test('malformed API responses and run identities fail closed', () => {
   );
   assert.throws(
     () => blockingReleaseRuns({ total_count: 2, workflow_runs: [] }, 2, 20, WORKFLOW_PATH),
-    INCOMPLETE_PATTERN,
+    (error) => {
+      assert.match(error.message, INCOMPLETE_PATTERN);
+      assert.equal(isTransientReleaseRunOrderError(error), true);
+      return true;
+    },
+  );
+  assert.throws(
+    () => blockingReleaseRuns({ total_count: -1, workflow_runs: [] }, 2, 20, WORKFLOW_PATH),
+    (error) => {
+      assert.match(error.message, INCOMPLETE_PATTERN);
+      assert.equal(isTransientReleaseRunOrderError(error), false);
+      return true;
+    },
   );
   assert.throws(
     () => blockingReleaseRuns({
@@ -61,5 +88,400 @@ test('malformed API responses and run identities fail closed', () => {
       workflow_runs: [{ id: 10, run_number: '1', status: 'queued', path: WORKFLOW_PATH }],
     }, 2, 20, WORKFLOW_PATH),
     INVALID_RELEASE_RUN_PATTERN,
+  );
+});
+
+test('waitForEarlierReleaseRuns retries transient incomplete-page responses with exponential backoff', async () => {
+  const snapshots = [
+    { total_count: 1, workflow_runs: [] },
+    { total_count: 2, workflow_runs: [{ id: 60, run_number: 6, status: 'in_progress', path: WORKFLOW_PATH }] },
+    { total_count: 1, workflow_runs: [{ id: 60, run_number: 6, status: 'in_progress', path: WORKFLOW_PATH }] },
+  ];
+  let reads = 0;
+  const sleeps = [];
+  const logs = [];
+
+  const result = await waitForEarlierReleaseRuns({
+    readRuns: async () => snapshots[reads++],
+    currentRunNumber: 6,
+    currentRunId: 60,
+    workflowPath: WORKFLOW_PATH,
+    maxAttempts: 5,
+    maxTransientRetries: 4,
+    retryBaseDelayMs: 1000,
+    retryMaxDelayMs: 10_000,
+    waitDelayMs: 60_000,
+    sleep: async (ms) => { sleeps.push(ms); },
+    log: (message) => { logs.push(message); },
+  });
+
+  assert.deepEqual(result, { attempts: 1, blockers: [] });
+  assert.equal(reads, 3);
+  assert.deepEqual(sleeps, [1000, 2000]);
+  assert.equal(logs.length, 2);
+  assert.match(logs[0], /retrying in 1000ms \(retry 1\/4\)/);
+  assert.match(logs[1], /retrying in 2000ms \(retry 2\/4\)/);
+});
+
+test('waitForEarlierReleaseRuns resets transient retries across blocking polls and succeeds once cleared', async () => {
+  const snapshots = [
+    // Attempt 1: transient incomplete, then consistent blocker
+    { total_count: 2, workflow_runs: [] },
+    {
+      total_count: 2,
+      workflow_runs: [
+        { id: 50, run_number: 5, status: 'in_progress', path: WORKFLOW_PATH },
+        { id: 60, run_number: 6, status: 'in_progress', path: WORKFLOW_PATH },
+      ],
+    },
+    // Attempt 2: another transient incomplete, then blocker has completed
+    { total_count: 1, workflow_runs: [] },
+    {
+      total_count: 1,
+      workflow_runs: [
+        { id: 60, run_number: 6, status: 'in_progress', path: WORKFLOW_PATH },
+      ],
+    },
+  ];
+  let reads = 0;
+  const sleeps = [];
+  const logs = [];
+
+  const result = await waitForEarlierReleaseRuns({
+    readRuns: async () => snapshots[reads++],
+    currentRunNumber: 6,
+    currentRunId: 60,
+    workflowPath: WORKFLOW_PATH,
+    maxAttempts: 5,
+    maxTransientRetries: 1,
+    retryBaseDelayMs: 500,
+    retryMaxDelayMs: 5000,
+    waitDelayMs: 120_000,
+    sleep: async (ms) => { sleeps.push(ms); },
+    log: (message) => { logs.push(message); },
+  });
+
+  assert.deepEqual(result, { attempts: 2, blockers: [] });
+  assert.equal(reads, 4);
+  assert.deepEqual(sleeps, [500, 120_000, 500]);
+  assert.ok(logs.some((line) => line.includes('Waiting for earlier release runs: 5:50:in_progress')));
+});
+
+test('waitForEarlierReleaseRuns fails closed after exhausting transient retries', async () => {
+  const sleeps = [];
+  let reads = 0;
+
+  await assert.rejects(
+    waitForEarlierReleaseRuns({
+      readRuns: async () => {
+        reads += 1;
+        return { total_count: 1, workflow_runs: [] };
+      },
+      currentRunNumber: 6,
+      currentRunId: 60,
+      workflowPath: WORKFLOW_PATH,
+      maxAttempts: 5,
+      maxTransientRetries: 3,
+      retryBaseDelayMs: 2000,
+      retryMaxDelayMs: 5000,
+      waitDelayMs: 120_000,
+      sleep: async (ms) => { sleeps.push(ms); },
+      log: () => {},
+    }),
+    INCOMPLETE_PATTERN,
+  );
+
+  assert.equal(reads, 4);
+  assert.deepEqual(sleeps, [2000, 4000, 5000]);
+});
+
+test('waitForEarlierReleaseRuns fails closed immediately on fatal errors without retrying', async () => {
+  const sleeps = [];
+  let reads = 0;
+
+  await assert.rejects(
+    waitForEarlierReleaseRuns({
+      readRuns: async () => {
+        reads += 1;
+        throw new Error('GitHub Actions API request failed with HTTP 403');
+      },
+      currentRunNumber: 6,
+      currentRunId: 60,
+      workflowPath: WORKFLOW_PATH,
+      maxAttempts: 5,
+      maxTransientRetries: 3,
+      sleep: async (ms) => { sleeps.push(ms); },
+      log: () => {},
+    }),
+    HTTP_403_PATTERN,
+  );
+
+  assert.equal(reads, 1);
+  assert.deepEqual(sleeps, []);
+});
+
+test('waitForEarlierReleaseRuns times out after maxAttempts without sleeping past the last attempt', async () => {
+  const sleeps = [];
+  let reads = 0;
+
+  await assert.rejects(
+    waitForEarlierReleaseRuns({
+      readRuns: async () => {
+        reads += 1;
+        return {
+          total_count: 1,
+          workflow_runs: [{ id: 50, run_number: 5, status: 'in_progress', path: WORKFLOW_PATH }],
+        };
+      },
+      currentRunNumber: 6,
+      currentRunId: 60,
+      workflowPath: WORKFLOW_PATH,
+      maxAttempts: 3,
+      waitDelayMs: 120_000,
+      sleep: async (ms) => { sleeps.push(ms); },
+      log: () => {},
+    }),
+    TIMED_OUT_PATTERN,
+  );
+
+  assert.equal(reads, 3);
+  assert.deepEqual(sleeps, [120_000, 120_000]);
+});
+
+test('fetchActiveReleaseRuns queries all active statuses with pagination and strict fetch options', async () => {
+  const requests = [];
+  const pageOneRuns = Array.from({ length: 100 }, (_, index) => ({
+    id: index + 1,
+    run_number: index + 1,
+    status: 'in_progress',
+    path: WORKFLOW_PATH,
+  }));
+  const pageTwoRuns = [
+    { id: 101, run_number: 101, status: 'in_progress', path: WORKFLOW_PATH },
+  ];
+
+  const payload = await fetchActiveReleaseRuns({
+    repository: 'ferrum-edge/ferrum-foundry',
+    workflowPath: WORKFLOW_PATH,
+    token: 'secret-token',
+    fetchImpl: async (url, options) => {
+      requests.push({ url, options });
+      assert.equal(options.redirect, 'error');
+      assert.equal(options.headers.Authorization, 'Bearer secret-token');
+      assert.ok(options.signal instanceof AbortSignal);
+
+      const parsed = new URL(url);
+      const status = parsed.searchParams.get('status');
+      const page = Number(parsed.searchParams.get('page'));
+      if (status === 'in_progress') {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({
+            total_count: 101,
+            workflow_runs: page === 1 ? pageOneRuns : pageTwoRuns,
+          }),
+        };
+      }
+      if (status === 'queued') {
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({
+            total_count: 1,
+            workflow_runs: [{ id: 200, run_number: 200, status: 'queued', path: WORKFLOW_PATH }],
+          }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({ total_count: 0, workflow_runs: [] }),
+      };
+    },
+  });
+
+  assert.equal(payload.total_count, 102);
+  assert.equal(payload.workflow_runs.length, 102);
+  const queriedStatuses = requests.map(({ url }) => new URL(url).searchParams.get('status'));
+  for (const status of ACTIVE_RELEASE_RUN_STATUSES) {
+    assert.ok(queriedStatuses.includes(status), `expected status ${status} to be queried`);
+  }
+  assert.equal(requests.length, ACTIVE_RELEASE_RUN_STATUSES.length + 1);
+});
+
+test('fetchActiveReleaseRuns marks incomplete pages and transient HTTP/transport errors as retryable', async () => {
+  // Exact v1.0.0 failure: total_count is 1 while workflow_runs is empty during a status transition.
+  await assert.rejects(
+    fetchActiveReleaseRuns({
+      repository: 'ferrum-edge/ferrum-foundry',
+      workflowPath: WORKFLOW_PATH,
+      token: 'secret-token',
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({ total_count: 1, workflow_runs: [] }),
+      }),
+    }),
+    (error) => {
+      assert.ok(error instanceof TransientReleaseRunOrderError);
+      assert.match(error.message, INCOMPLETE_PATTERN);
+      return true;
+    },
+  );
+
+  // total_count drifts between page 1 and page 2 during pagination.
+  let pageCalls = 0;
+  await assert.rejects(
+    fetchActiveReleaseRuns({
+      repository: 'ferrum-edge/ferrum-foundry',
+      workflowPath: WORKFLOW_PATH,
+      token: 'secret-token',
+      fetchImpl: async () => {
+        pageCalls += 1;
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({
+            total_count: pageCalls === 1 ? 101 : 100,
+            workflow_runs: pageCalls === 1
+              ? Array.from({ length: 100 }, (_, index) => ({ id: index + 1, run_number: index + 1, status: 'queued', path: WORKFLOW_PATH }))
+              : [],
+          }),
+        };
+      },
+    }),
+    (error) => {
+      assert.ok(error instanceof TransientReleaseRunOrderError);
+      assert.match(error.message, INCOMPLETE_PATTERN);
+      return true;
+    },
+  );
+
+  // Transient HTTP 503.
+  await assert.rejects(
+    fetchActiveReleaseRuns({
+      repository: 'ferrum-edge/ferrum-foundry',
+      workflowPath: WORKFLOW_PATH,
+      token: 'secret-token',
+      fetchImpl: async () => ({ ok: false, status: 503 }),
+    }),
+    (error) => {
+      assert.ok(error instanceof TransientReleaseRunOrderError);
+      assert.match(error.message, TRANSIENT_HTTP_503_PATTERN);
+      return true;
+    },
+  );
+
+  // Network/timeout failure does not leak token or raw error text.
+  await assert.rejects(
+    fetchActiveReleaseRuns({
+      repository: 'ferrum-edge/ferrum-foundry',
+      workflowPath: WORKFLOW_PATH,
+      token: 'secret-token',
+      fetchImpl: async () => {
+        throw new Error('network failed with secret-token');
+      },
+    }),
+    (error) => {
+      assert.ok(error instanceof TransientReleaseRunOrderError);
+      assert.ok(!error.message.includes('secret-token'));
+      return true;
+    },
+  );
+
+  // Body-read timeout / connection reset during response.json() is transient and redacted.
+  await assert.rejects(
+    fetchActiveReleaseRuns({
+      repository: 'ferrum-edge/ferrum-foundry',
+      workflowPath: WORKFLOW_PATH,
+      token: 'secret-token',
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        text: async () => {
+          throw new DOMException('timed out with secret-token', 'TimeoutError');
+        },
+      }),
+    }),
+    (error) => {
+      assert.ok(error instanceof TransientReleaseRunOrderError);
+      assert.ok(!error.message.includes('secret-token'));
+      return true;
+    },
+  );
+});
+
+test('fetchActiveReleaseRuns fails closed as non-transient on auth, config, JSON, and page-cap errors', async () => {
+  await assert.rejects(
+    fetchActiveReleaseRuns({
+      repository: 'bad/repo/extra',
+      workflowPath: WORKFLOW_PATH,
+      token: 'secret-token',
+    }),
+    REPOSITORY_PATTERN,
+  );
+  await assert.rejects(
+    fetchActiveReleaseRuns({
+      repository: 'ferrum-edge/ferrum-foundry',
+      workflowPath: '../release.yml',
+      token: 'secret-token',
+    }),
+    WORKFLOW_PATH_ERROR_PATTERN,
+  );
+  await assert.rejects(
+    fetchActiveReleaseRuns({
+      repository: 'ferrum-edge/ferrum-foundry',
+      workflowPath: WORKFLOW_PATH,
+      token: '',
+    }),
+    TOKEN_REQUIRED_PATTERN,
+  );
+  await assert.rejects(
+    fetchActiveReleaseRuns({
+      repository: 'ferrum-edge/ferrum-foundry',
+      workflowPath: WORKFLOW_PATH,
+      token: 'secret-token',
+      fetchImpl: async () => ({ ok: false, status: 403 }),
+    }),
+    (error) => {
+      assert.match(error.message, HTTP_403_PATTERN);
+      assert.equal(isTransientReleaseRunOrderError(error), false);
+      return true;
+    },
+  );
+  await assert.rejects(
+    fetchActiveReleaseRuns({
+      repository: 'ferrum-edge/ferrum-foundry',
+      workflowPath: WORKFLOW_PATH,
+      token: 'secret-token',
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        text: async () => 'not valid json {',
+      }),
+    }),
+    (error) => {
+      assert.match(error.message, UNREADABLE_JSON_PATTERN);
+      assert.equal(isTransientReleaseRunOrderError(error), false);
+      return true;
+    },
+  );
+  await assert.rejects(
+    fetchActiveReleaseRuns({
+      repository: 'ferrum-edge/ferrum-foundry',
+      workflowPath: WORKFLOW_PATH,
+      token: 'secret-token',
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({ total_count: 1001, workflow_runs: [] }),
+      }),
+    }),
+    (error) => {
+      assert.match(error.message, TOO_MANY_RUNS_PATTERN);
+      assert.equal(isTransientReleaseRunOrderError(error), false);
+      return true;
+    },
   );
 });

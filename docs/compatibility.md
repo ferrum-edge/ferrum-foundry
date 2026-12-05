@@ -145,21 +145,19 @@ qualifies only if:
    and WebKit), Gateway Modes (file, CP + DP, mesh, PostgreSQL, MySQL and
    MongoDB), and Container Gate.
    `QUALIFICATION_JOBS` in `scripts/hosted-qualification.mjs` is that list;
-   release readiness refuses a run in which any of them did not succeed. The
-   release evidence recorded in `qualification` is a successful hosted run of
-   `ci.yml` itself: a `main` push run of the candidate source. Pull-request
-   runs come from the required-workflow ruleset under another workflow id,
-   which release readiness refuses, so they are required checks only.
+   `.github/workflows/release.yml` calls `.github/workflows/ci.yml` as
+   **Pre-publication Gates** directly on the tagged commit and blocks all
+   image builds and publication until every job succeeds. No separate
+   qualification-recording pull request is needed before tagging.
 
-`node scripts/supported-pairing.mjs release-ready` verifies this through hosted
-GitHub Actions with `actions: read` and `contents: read`. The release workflow
-refuses a tag while `edge.release` still holds `RELEASE-STEP` placeholders or
-`edge.image` is not that release.
+`node scripts/supported-pairing.mjs release-ready` validates the record before
+building. The release workflow refuses a tag while `edge.release` still holds
+`RELEASE-STEP` placeholders or `edge.image` is not that release.
 It also refuses a record that is no longer the unreleased `candidate`: tag the
-commit that prepares the release, whose `foundry.source_commit`, `image`, and
-`ci_evidence` are still null and `qualification` names the successful hosted
-run. The release step fills them and sets `status: "released"` on `main`
-afterwards, so no later commit can publish the same version again (see
+merged release commit whose `foundry.source_commit`, `image`, and
+`ci_evidence` are still null (with `qualification` either `pending` or already
+recorded). The post-release update fills them and sets `status: "released"` on
+`main` afterwards, so no later commit can publish the same version again (see
 `docs/release-security.md`, "Release version tags are never reassigned").
 
 Plugin-config `PUT`/`DELETE` also send Edge's `expected_proxy_ids` association
@@ -367,10 +365,11 @@ release notes.
   those answers; no real node agent runs in CI.
 - Support applies to published releases only: any published Foundry release
   against an Edge release other than the one its immutable record names
-  ([History](#history)) is unsupported, as is any unpublished build. Hosted
-  qualification is a separate gate before publication: the prepared release
-  (`status: "candidate"` in [`compatibility.json`](compatibility.json)) must
-  pass it, with the run recorded in `qualification`, before it can be tagged
+  ([History](#history)) is unsupported, as is any unpublished build. The tagged
+  candidate commit (`status: "candidate"` in
+  [`compatibility.json`](compatibility.json)) must pass all **Pre-publication
+  Gates** (`.github/workflows/ci.yml`) in `.github/workflows/release.yml` before
+  any image or GitHub release is published
   (see [The Edge release to pair with](#the-edge-release-to-pair-with)).
   Previous successful qualification cannot qualify a moved pin.
 - For the version in `foundry.version`, any Ferrum Edge release other than

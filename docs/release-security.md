@@ -136,22 +136,16 @@ Before any registry login or build, the release workflow requires that:
   `/api/health/live` and `/api/health/ready`;
 - `foundry.version` in `docs/compatibility.json` equals that version;
 - `docs/release-notes/vX.Y.Z.md` exists and is not empty;
-- `node scripts/supported-pairing.mjs release-ready` passes in hosted Actions:
-  `edge.release` names
-  a published Edge release and `edge.image` is that release, and the record is
-  still the unreleased `candidate`, with `foundry.source_commit`, `image`, and
-  `ci_evidence` null, and `qualification` names its verified successful hosted
-  CI run, attempt, actual head and tested checkout SHA. The metadata job uses
-  only `actions: read` and `contents: read` for those GitHub API reads. It
-  requires every pairing job and checkout-identity job to pass in that attempt,
-  complete source trees, matching pairing records, PR merge-parent binding and
-  release ancestry. The immutable checkout job captures the original source,
-  base and main ref; live embedded PR metadata cannot invalidate historical
-  evidence after its evidence-only commit. API failure is a fixed, redacted
-  refusal. After the earlier pending source passes, only its `qualification`
-  object may change: other code, pin, workflow, record or documentation changes
-  require qualification again. See
-  [qualification recording](compatibility.md#qualification-evidence);
+- `node scripts/supported-pairing.mjs release-ready` passes: `docs/compatibility.json`
+  is structurally valid, `edge.release` names a published Edge release and
+  `edge.image`, `edge.source_commit`, and `edge.platform_manifests` match it,
+  and the record is still the unreleased `candidate` with `foundry.source_commit`,
+  `image`, and `ci_evidence` null. Because the release workflow itself runs every
+  job in `.github/workflows/ci.yml` (`Pre-publication Gates`, including all
+  `QUALIFICATION_JOBS`) directly on the tagged commit before `docker`,
+  `docker-manifest`, or `create-release` can start, a single merged release PR
+  (passing CI) followed by pushing the `vX.Y.Z` tag qualifies and publishes
+  without requiring a second qualification-recording PR;
 - the version has no GitHub release yet;
 - neither `vX.Y.Z` nor `X.Y.Z` exists on Docker Hub or GHCR with an image whose
   `org.opencontainers.image.revision` is another commit
@@ -234,19 +228,19 @@ survives 90 days — `retention-days: 90` in the workflow equals GitHub's maximu
 for a public repository.
 
 Every job that holds registry credentials or publishes (`docker`,
-`docker-manifest`, `create-release`) runs in the `release` environment, so a
-reviewer approves each release before anything is pushed;
-`scripts/supported-pairing.test.mjs` fails if one of them stops naming it.
+`docker-manifest`, `create-release`) runs in the `release` environment, which
+enforces the `v*` tag deployment policy and holds the environment-scoped Docker
+Hub secrets; `scripts/supported-pairing.test.mjs` fails if one of them stops
+naming it.
 
 The workflow cannot stop someone with registry credentials from writing a tag
 directly. These controls live outside the repository and are owner settings:
 immutable-tag rules on Docker Hub for release version tags (never for `main`,
 `X.Y`, or `latest`, which must move), the `release` environment's protection
-(required reviewers, and the Docker Hub secrets held as environment secrets
-rather than repository secrets), and the bypass list on the tag ruleset that
-blocks updating or deleting `v*` tags. Until the environment has required
-reviewers, GitHub creates it unprotected on first use and the jobs run without
-waiting.
+(the `v*` tag deployment branch policy, optional required reviewers, and the
+Docker Hub secrets held as environment secrets rather than repository secrets),
+and the bypass list on the tag ruleset that blocks updating or deleting `v*`
+tags.
 
 ## Coverage floors
 

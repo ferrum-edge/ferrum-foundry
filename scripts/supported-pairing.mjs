@@ -20,8 +20,10 @@
  * prepared for release, with the Foundry artifacts null. The release
  * step fills them and marks the record `released` on main afterwards (a commit
  * cannot name its own hash), so a tag moved or re-created onto any later commit
- * cannot publish the same version again. Qualification must be recorded before
- * tagging; a draft pin is not evidence that the pairing passed hosted CI.
+ * cannot publish the same version again. `.github/workflows/release.yml` runs
+ * the full `Pre-publication Gates` (`ci.yml`) directly on the tagged commit
+ * before building or publishing, so no separate qualification-recording PR is
+ * required before tagging.
  *
  * Changing `edge.image` is a re-qualification, not a tag edit: the pull request
  * that changes it runs every gateway-backed gate against the new image.
@@ -34,11 +36,7 @@
 import { readFileSync, readdirSync, realpathSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import {
-  qualificationErrors,
-  readHostedQualification,
-  requireHostedQualification,
-} from "./hosted-qualification.mjs";
+import { qualificationErrors } from "./hosted-qualification.mjs";
 
 const CI_EVIDENCE_URL_PATTERN =
   /^https:\/\/github\.com\/ferrum-edge\/ferrum-foundry\/actions\/runs\/\d+/;
@@ -303,12 +301,13 @@ export function missingRequiredReferences(record, root = REPO_ROOT) {
 }
 
 /**
- * The `release-ready` gate. It refuses a record that does not name a qualified
- * Edge release, then one that is no longer the unreleased candidate: the latter
- * is `foundryReleaseErrors`, so this is the test seam proving the command calls
- * it rather than trusting it separately.
+ * The `release-ready` gate. It refuses a record that does not name a recorded
+ * Edge release matching `edge.image`, then one that is no longer the unreleased
+ * candidate (`foundryReleaseErrors`), then any structural validation error.
+ * Qualification itself runs directly on the tagged commit via `release.yml`'s
+ * `Pre-publication Gates` (`ci.yml`) before anything is built or published.
  */
-export function requireReleaseReady(record, hostedEvidence) {
+export function requireReleaseReady(record) {
   const unready = edgeReleaseErrors(record);
   if (unready.length > 0) {
     throw new Error([
@@ -325,7 +324,10 @@ export function requireReleaseReady(record, hostedEvidence) {
       "Tag the commit that prepared this version. A published version is never re-released.",
     ].join("\n"));
   }
-  requireHostedQualification(record, hostedEvidence);
+  const invalid = validatePairing(record);
+  if (invalid.length > 0) {
+    throw new Error(`${RECORD_PATH} is invalid:\n${invalid.join("\n")}`);
+  }
   return { ready: true, edge: record.edge.release.version, image: record.edge.image };
 }
 
@@ -340,8 +342,7 @@ async function main(command) {
     return;
   }
   if (command === "release-ready") {
-    const evidence = await readHostedQualification(record);
-    console.log(JSON.stringify(requireReleaseReady(record, evidence)));
+    console.log(JSON.stringify(requireReleaseReady(record)));
     return;
   }
   if (command !== "check") {

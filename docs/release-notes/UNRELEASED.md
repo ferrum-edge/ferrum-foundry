@@ -5,7 +5,8 @@
 > final immutable records are archived at commit
 > [`211192e6`](https://github.com/ferrum-edge/ferrum-foundry/tree/211192e61476a21204e5ee93e089d4af1ce454ec/docs/release-notes).
 > The release workflow requires matching package/compatibility versions,
-> versioned notes and hosted `release-ready` verification.
+> versioned notes, `release-ready` verification, and passing Pre-publication
+> Gates on the tagged commit.
 >
 > Name an Edge image only in versioned notes using `edge.release` from the
 > current record; moving the pin requires full qualification.
@@ -21,9 +22,9 @@ Retain the documented support limits in
 [Not qualified](../compatibility.md#not-qualified). Three release controls are
 owner settings outside the repository, which no Foundry check can verify (see
 [release security](../release-security.md)): immutable-tag rules on Docker Hub
-for release version tags, required reviewers and environment-scoped Docker Hub
-secrets on the `release` environment, and the bypass list of the tag ruleset
-that blocks updating or deleting `v*` tags. Published upstream facts,
+for release version tags, the `v*` tag deployment policy and environment-scoped
+Docker Hub secrets on the `release` environment, and the bypass list of the tag
+ruleset that blocks updating or deleting `v*` tags. Published upstream facts,
 canonical consumption, hosted Foundry qualification and Foundry publication
 remain separate evidence.
 
