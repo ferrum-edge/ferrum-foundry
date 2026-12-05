@@ -12,7 +12,7 @@ export const ACTIVE_RELEASE_RUN_STATUSES = [
 const REPOSITORY_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const WORKFLOW_PATH_PATTERN = /^\.github\/workflows\/([A-Za-z0-9_.-]+\.ya?ml)$/;
 const INTEGER_SECONDS_PATTERN = /^\d+$/;
-const SIGNED_INTEGER_PATTERN = /^[+-]?\d+$/;
+const IMF_FIXDATE_PATTERN = /^(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} GMT$/;
 const RATE_LIMIT_MESSAGE_PATTERN = /rate limit/i;
 const TRANSIENT_HTTP_STATUSES = new Set([500, 502, 503, 504]);
 const PER_PAGE = 100;
@@ -74,19 +74,23 @@ async function isSecondaryRateLimitBody(response) {
   }
 }
 
-function parseRateLimitDelayMs(headers, nowMs) {
-  let retryAfterDelayMs = null;
+function parseRetryAfterHeaderMs(headers, nowMs) {
   const retryAfter = getHeader(headers, 'retry-after')?.trim();
-  if (retryAfter) {
-    if (INTEGER_SECONDS_PATTERN.test(retryAfter)) {
-      retryAfterDelayMs = Number(retryAfter) * 1000;
-    } else if (!SIGNED_INTEGER_PATTERN.test(retryAfter)) {
-      const retryDateMs = Date.parse(retryAfter);
-      if (Number.isFinite(retryDateMs)) {
-        retryAfterDelayMs = Math.max(0, retryDateMs - nowMs);
-      }
+  if (!retryAfter) return null;
+  if (INTEGER_SECONDS_PATTERN.test(retryAfter)) {
+    return Number(retryAfter) * 1000;
+  }
+  if (IMF_FIXDATE_PATTERN.test(retryAfter)) {
+    const retryDateMs = Date.parse(retryAfter);
+    if (Number.isFinite(retryDateMs)) {
+      return Math.max(0, retryDateMs - nowMs);
     }
   }
+  return null;
+}
+
+function parseRateLimitDelayMs(headers, nowMs) {
+  const retryAfterDelayMs = parseRetryAfterHeaderMs(headers, nowMs);
 
   let resetDelayMs = null;
   const remaining = getHeader(headers, 'x-ratelimit-remaining')?.trim();
@@ -226,9 +230,13 @@ export async function fetchActiveReleaseRuns({
           );
         }
         if (TRANSIENT_HTTP_STATUSES.has(response.status)) {
+          const retryAfterMs = response.status === 503
+            ? parseRetryAfterHeaderMs(response.headers, now())
+            : null;
           throw new TransientReleaseRunOrderError(
             `GitHub Actions API returned transient HTTP ${response.status}`,
             'TRANSIENT_API_ERROR',
+            retryAfterMs,
           );
         }
         throw new Error(`GitHub Actions API request failed with HTTP ${response.status}`);
@@ -372,22 +380,20 @@ export async function waitForEarlierReleaseRuns({
         }
         const backoffMs = Math.min(retryBaseDelayMs * (2 ** transientAttempt), retryMaxDelayMs);
         let delayMs = backoffMs;
-        if (error.code === 'RATE_LIMITED') {
-          if (error.retryAfterMs !== null) {
-            if (!Number.isFinite(error.retryAfterMs) || error.retryAfterMs < 0) {
-              throw new Error('GitHub Actions API returned an invalid rate-limit delay', { cause: error });
-            }
-            if (error.retryAfterMs > maxRateLimitDelayMs) {
-              throw new Error('GitHub Actions API rate-limit reset exceeds maximum wait budget', { cause: error });
-            }
-            delayMs = Math.max(backoffMs, error.retryAfterMs);
-          } else {
-            const fallbackMs = Math.min(
-              rateLimitFallbackDelayMs * (2 ** transientAttempt),
-              maxRateLimitDelayMs,
-            );
-            delayMs = Math.max(backoffMs, fallbackMs);
+        if (error.retryAfterMs !== null) {
+          if (!Number.isFinite(error.retryAfterMs) || error.retryAfterMs < 0) {
+            throw new Error('GitHub Actions API returned an invalid retry delay', { cause: error });
           }
+          if (error.retryAfterMs > maxRateLimitDelayMs) {
+            throw new Error('GitHub Actions API retry deadline exceeds maximum wait budget', { cause: error });
+          }
+          delayMs = Math.max(backoffMs, error.retryAfterMs);
+        } else if (error.code === 'RATE_LIMITED') {
+          const fallbackMs = Math.min(
+            rateLimitFallbackDelayMs * (2 ** transientAttempt),
+            maxRateLimitDelayMs,
+          );
+          delayMs = Math.max(backoffMs, fallbackMs);
         }
         log(
           `Transient release-run poll error (${error.message}); `

@@ -12,7 +12,12 @@ const WORKFLOW_CALL_PATTERN = /^ {2}workflow_call:$/m;
 const JOB_NAME_PATTERN = /^ {4}name: (.+)$/m;
 const QUALIFICATION_SOURCE_NAME_PATTERN = /^ {4}name: Qualification Source \(/m;
 const JOB_LEVEL_IF_OR_CONTINUE_PATTERN = /^ {4}['"]?(?:if|continue-on-error)['"]?\s*:/m;
+const ANY_IF_OR_CONTINUE_PATTERN = /^\s+['"]?(?:if|continue-on-error)['"]?\s*:/m;
 const MATRIX_EXCLUDE_PATTERN = /^\s+['"]?exclude['"]?\s*:/m;
+const JOB_NEEDS_INLINE_PATTERN = /^ {4}['"]?needs['"]?\s*:\s*\[([^\]]+)\]\s*$/m;
+const JOB_NEEDS_SINGLE_PATTERN = /^ {4}['"]?needs['"]?\s*:\s*([a-z0-9_-]+)\s*$/m;
+const JOB_NEEDS_LIST_PATTERN = /^ {4}['"]?needs['"]?\s*:\s*\n((?: {6}- [a-z0-9_-]+\s*\n?)+)/m;
+const YAML_LIST_ITEM_PATTERN = /^ {6}- ([a-z0-9_-]+)\s*$/gm;
 const NODE_MATRIX_PATTERN = /^ {10}- node: (\S+)$/gm;
 const PLATFORM_MATRIX_PATTERN = /^ {10}- platform: (\S+)$/gm;
 const MODE_MATRIX_PATTERN = /^ {8}mode: \[([^\]]+)\]$/m;
@@ -43,10 +48,24 @@ function splitWorkflowJobs(workflow) {
   return blocks;
 }
 
+function parseJobNeeds(block) {
+  const inline = JOB_NEEDS_INLINE_PATTERN.exec(block);
+  if (inline) {
+    return inline[1].split(LIST_SEPARATOR_PATTERN).map((item) => item.trim()).filter(Boolean);
+  }
+  const single = JOB_NEEDS_SINGLE_PATTERN.exec(block);
+  if (single) return [single[1]];
+  const list = JOB_NEEDS_LIST_PATTERN.exec(block);
+  if (list) {
+    return [...list[1].matchAll(YAML_LIST_ITEM_PATTERN)].map((match) => match[1]);
+  }
+  return [];
+}
+
 function expandWorkflowJobNames(workflow) {
   const jobBlocks = splitWorkflowJobs(workflow);
-  const expandedToBlock = new Map();
-  for (const [, block] of jobBlocks) {
+  const expandedToJob = new Map();
+  for (const [id, block] of jobBlocks) {
     const name = JOB_NAME_PATTERN.exec(block)?.[1];
     if (!name) continue;
     let expanded;
@@ -70,10 +89,10 @@ function expandWorkflowJobNames(workflow) {
       expanded = [name];
     }
     for (const expandedName of expanded) {
-      expandedToBlock.set(expandedName, block);
+      expandedToJob.set(expandedName, { id, block });
     }
   }
-  return expandedToBlock;
+  return expandedToJob;
 }
 
 function assertCiQualificationGates(workflow) {
@@ -84,25 +103,48 @@ function assertCiQualificationGates(workflow) {
   assert.match(qualificationSource, QUALIFICATION_SOURCE_NAME_PATTERN);
   assert.doesNotMatch(
     qualificationSource,
-    JOB_LEVEL_IF_OR_CONTINUE_PATTERN,
-    "Qualification Source must not be conditional or continue-on-error on workflow_call",
+    ANY_IF_OR_CONTINUE_PATTERN,
+    "Qualification Source and its steps must not be conditional or continue-on-error",
   );
 
-  const expandedToBlock = expandWorkflowJobNames(workflow);
+  const expandedToJob = expandWorkflowJobNames(workflow);
+  const requiredJobIds = new Set();
 
   for (const job of QUALIFICATION_JOBS) {
-    const block = expandedToBlock.get(job);
-    assert.ok(block, `${job} is not a job in .github/workflows/ci.yml`);
+    const entry = expandedToJob.get(job);
+    assert.ok(entry, `${job} is not a job in .github/workflows/ci.yml`);
     assert.doesNotMatch(
-      block,
+      entry.block,
       JOB_LEVEL_IF_OR_CONTINUE_PATTERN,
       `${job} must not be conditional or continue-on-error on workflow_call`,
     );
     assert.doesNotMatch(
-      block,
+      entry.block,
       MATRIX_EXCLUDE_PATTERN,
       `${job} must not exclude matrix legs`,
     );
+    requiredJobIds.add(entry.id);
+  }
+
+  // Transitive prerequisites (e.g., `image` for starter and browser jobs) must
+  // also run unconditionally so dependent qualification jobs are never skipped.
+  const queue = [...requiredJobIds];
+  while (queue.length > 0) {
+    const jobId = queue.pop();
+    const block = jobBlocks.get(jobId);
+    assert.ok(block, `required prerequisite job ${jobId} is missing from .github/workflows/ci.yml`);
+    for (const dep of parseJobNeeds(block)) {
+      if (requiredJobIds.has(dep)) continue;
+      const depBlock = jobBlocks.get(dep);
+      assert.ok(depBlock, `prerequisite job ${dep} (needed by ${jobId}) is missing from ci.yml`);
+      assert.doesNotMatch(
+        depBlock,
+        JOB_LEVEL_IF_OR_CONTINUE_PATTERN,
+        `prerequisite job ${dep} must not be conditional or continue-on-error on workflow_call`,
+      );
+      requiredJobIds.add(dep);
+      queue.push(dep);
+    }
   }
 }
 
@@ -246,7 +288,7 @@ describe("pre-publication qualification gates", () => {
       );
     }
 
-    // Disabling Qualification Source must fail closed.
+    // Disabling Qualification Source or its verification step must fail closed.
     const withDisabledSource = workflow.replace(
       "  qualification-source:\n",
       "  qualification-source:\n    if: false\n",
@@ -254,7 +296,27 @@ describe("pre-publication qualification gates", () => {
     assert.notEqual(withDisabledSource, workflow);
     assert.throws(
       () => assertCiQualificationGates(withDisabledSource),
-      /Qualification Source must not be conditional/,
+      /Qualification Source and its steps must not be conditional/,
+    );
+    const withDisabledSourceStep = workflow.replace(
+      "      - name: Bind the checkout to the hosted workflow source\n",
+      "      - name: Bind the checkout to the hosted workflow source\n        if: false\n",
+    );
+    assert.notEqual(withDisabledSourceStep, workflow);
+    assert.throws(
+      () => assertCiQualificationGates(withDisabledSourceStep),
+      /Qualification Source and its steps must not be conditional/,
+    );
+
+    // Making a prerequisite job (like `image`) conditional would skip downstream gates on tags.
+    const withConditionalImage = workflow.replace(
+      "  image:\n",
+      "  image:\n    if: github.ref == 'refs/heads/main'\n",
+    );
+    assert.notEqual(withConditionalImage, workflow);
+    assert.throws(
+      () => assertCiQualificationGates(withConditionalImage),
+      /prerequisite job image must not be conditional/,
     );
   });
 

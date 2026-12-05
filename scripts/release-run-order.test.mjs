@@ -493,26 +493,28 @@ test('fetchActiveReleaseRuns marks incomplete pages and transient HTTP/transport
     },
   );
 
-  // Malformed negative Retry-After must not parse via Date.parse into a 0ms retry;
-  // it yields null so waitForEarlierReleaseRuns applies the 60s minimum fallback.
-  await assert.rejects(
-    fetchActiveReleaseRuns({
-      repository: 'ferrum-edge/ferrum-foundry',
-      workflowPath: WORKFLOW_PATH,
-      token: 'secret-token',
-      fetchImpl: async () => ({
-        ok: false,
-        status: 429,
-        headers: new Headers({ 'Retry-After': '-1' }),
+  // Malformed Retry-After values (-1, -1.5) must not parse via Date.parse into a 0ms retry;
+  // they yield null so waitForEarlierReleaseRuns applies the 60s minimum fallback.
+  for (const invalidRetryAfter of ['-1', '-1.5', '2.5']) {
+    await assert.rejects(
+      fetchActiveReleaseRuns({
+        repository: 'ferrum-edge/ferrum-foundry',
+        workflowPath: WORKFLOW_PATH,
+        token: 'secret-token',
+        fetchImpl: async () => ({
+          ok: false,
+          status: 429,
+          headers: new Headers({ 'Retry-After': invalidRetryAfter }),
+        }),
       }),
-    }),
-    (error) => {
-      assert.ok(error instanceof TransientReleaseRunOrderError);
-      assert.equal(error.code, 'RATE_LIMITED');
-      assert.equal(error.retryAfterMs, null);
-      return true;
-    },
-  );
+      (error) => {
+        assert.ok(error instanceof TransientReleaseRunOrderError);
+        assert.equal(error.code, 'RATE_LIMITED');
+        assert.equal(error.retryAfterMs, null);
+        return true;
+      },
+    );
+  }
 
   // When both Retry-After and x-ratelimit-reset are present, honor the later deadline.
   await assert.rejects(
@@ -560,7 +562,28 @@ test('fetchActiveReleaseRuns marks incomplete pages and transient HTTP/transport
     },
   );
 
-  // Transient HTTP 503.
+  // Transient HTTP 503 with Retry-After honors the advertised recovery window.
+  await assert.rejects(
+    fetchActiveReleaseRuns({
+      repository: 'ferrum-edge/ferrum-foundry',
+      workflowPath: WORKFLOW_PATH,
+      token: 'secret-token',
+      fetchImpl: async () => ({
+        ok: false,
+        status: 503,
+        headers: new Headers({ 'Retry-After': '120' }),
+      }),
+    }),
+    (error) => {
+      assert.ok(error instanceof TransientReleaseRunOrderError);
+      assert.equal(error.code, 'TRANSIENT_API_ERROR');
+      assert.equal(error.retryAfterMs, 120_000);
+      assert.match(error.message, TRANSIENT_HTTP_503_PATTERN);
+      return true;
+    },
+  );
+
+  // Transient HTTP 503 without Retry-After.
   await assert.rejects(
     fetchActiveReleaseRuns({
       repository: 'ferrum-edge/ferrum-foundry',
@@ -746,6 +769,9 @@ test('waitForEarlierReleaseRuns honors server rate-limit deadlines and 60s fallb
       if (reads === 2) {
         throw new TransientReleaseRunOrderError('rate limited', 'RATE_LIMITED', 600_000);
       }
+      if (reads === 3) {
+        throw new TransientReleaseRunOrderError('service unavailable', 'TRANSIENT_API_ERROR', 120_000);
+      }
       return {
         total_count: 1,
         workflow_runs: [{ id: 60, run_number: 6, status: 'in_progress', path: WORKFLOW_PATH }],
@@ -755,7 +781,7 @@ test('waitForEarlierReleaseRuns honors server rate-limit deadlines and 60s fallb
     currentRunId: 60,
     workflowPath: WORKFLOW_PATH,
     maxAttempts: 3,
-    maxTransientRetries: 3,
+    maxTransientRetries: 4,
     retryBaseDelayMs: 2000,
     retryMaxDelayMs: 30_000,
     rateLimitFallbackDelayMs: 60_000,
@@ -765,7 +791,7 @@ test('waitForEarlierReleaseRuns honors server rate-limit deadlines and 60s fallb
   });
 
   assert.deepEqual(result, { attempts: 1, blockers: [] });
-  assert.deepEqual(sleeps, [60_000, 600_000]);
+  assert.deepEqual(sleeps, [60_000, 600_000, 120_000]);
 
   const overBudgetSleeps = [];
   await assert.rejects(
