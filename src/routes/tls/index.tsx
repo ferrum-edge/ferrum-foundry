@@ -276,7 +276,19 @@ function ManagedRecordsTab({ config }: { config: ManagedTabConfig }) {
   // A write whose answer was lost, or a rotation refused because the record
   // changed: reported inside the dialog, which then offers no second submit.
   const [dialogNotice, setDialogNotice] = useState<string | null>(null);
+  const listQueryKey = ["tls", "managed", config.collection, { offset, limit: TLS_PAGE_SIZE }] as const;
+  // Conflicted record IDs stay blocked from reopening Rotate until the
+  // invalidated list page resolves with a newer fetch count.
+  const [staleRotateSnapshots, setStaleRotateSnapshots] = useState<
+    ReadonlyMap<string, { offset: number; count: number }>
+  >(() => new Map());
   const writing = createRecord.isPending || rotateRecord.isPending;
+
+  const currentDataUpdateCount = queryClient.getQueryState(listQueryKey)?.dataUpdateCount ?? 0;
+  const isRotateAwaitingRefresh = (id: string) => {
+    const stale = staleRotateSnapshots.get(id);
+    return stale !== undefined && stale.offset === offset && stale.count === currentDataUpdateCount;
+  };
 
   const records = data?.data ?? [];
   const setField = (key: string, value: string) => {
@@ -313,6 +325,7 @@ function ManagedRecordsTab({ config }: { config: ManagedTabConfig }) {
   };
 
   const openRotate = (target: ManagedTlsRecord) => {
+    if (isRotateAwaitingRefresh(target.id)) return;
     setRotateTarget(target);
     setForm({ name: target.name ?? "" });
     setFieldErrors({});
@@ -360,7 +373,32 @@ function ManagedRecordsTab({ config }: { config: ManagedTabConfig }) {
       forgetSubmissions();
     } catch (err) {
       if (err instanceof ManagedRecordChangedError) {
-        void queryClient.invalidateQueries({ queryKey: ["tls", "managed", config.collection] });
+        if (rotateTarget) {
+          const staleId = rotateTarget.id;
+          const staleOffset = offset;
+          const count = queryClient.getQueryState(listQueryKey)?.dataUpdateCount ?? 0;
+          setStaleRotateSnapshots((prev) => {
+            const next = new Map(prev);
+            next.set(staleId, { offset: staleOffset, count });
+            return next;
+          });
+          void queryClient
+            .invalidateQueries({ queryKey: ["tls", "managed", config.collection] })
+            .finally(() => {
+              const latestCount = queryClient.getQueryState(listQueryKey)?.dataUpdateCount ?? 0;
+              if (latestCount !== count) {
+                setStaleRotateSnapshots((prev) => {
+                  const current = prev.get(staleId);
+                  if (!current || current.offset !== staleOffset || current.count !== count) return prev;
+                  const next = new Map(prev);
+                  next.delete(staleId);
+                  return next;
+                });
+              }
+            });
+        } else {
+          void queryClient.invalidateQueries({ queryKey: ["tls", "managed", config.collection] });
+        }
         setDialogNotice(
           "This record changed after you opened Rotate, so nothing was written: rotating " +
             "would have overwritten a concurrent update. Close this dialog and " +
@@ -458,10 +496,14 @@ function ManagedRecordsTab({ config }: { config: ManagedTabConfig }) {
                 <Button
                   variant="secondary"
                   size="sm"
-                  disabled={!canWrite.allowed}
+                  disabled={!canWrite.allowed || isRotateAwaitingRefresh(record.id)}
                   onClick={() => openRotate(record)}
                   aria-label={`Rotate ${config.recordLabel} ${record.name || record.id}`}
-                  title={`Rotate ${config.recordLabel} ${record.name || record.id}`}
+                  title={isRotateAwaitingRefresh(record.id)
+                    ? (page.isFetching
+                      ? `Refreshing ${config.recordLabel} ${record.name || record.id}`
+                      : `Reload ${config.title} before rotating ${record.name || record.id}`)
+                    : `Rotate ${config.recordLabel} ${record.name || record.id}`}
                 >
                   Rotate
                 </Button>

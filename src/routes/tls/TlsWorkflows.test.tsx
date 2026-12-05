@@ -56,6 +56,7 @@ let requests: Request[];
 let failReads: boolean;
 let readFailureStatus: number;
 let managedItemEtag: string | null;
+let holdCollectionRead: (() => Promise<void>) | null;
 const mutate = vi.fn<(request: Request) => Promise<Response>>();
 const popup = vi.fn();
 
@@ -69,6 +70,7 @@ beforeEach(() => {
   failReads = false;
   readFailureStatus = 500;
   managedItemEtag = '"managed-tls-etag-1"';
+  holdCollectionRead = null;
   mutate.mockReset();
   mutate.mockImplementation(async () => { throw new Error("Unexpected TLS mutation"); });
   popup.mockClear();
@@ -112,6 +114,7 @@ beforeEach(() => {
       "certificates", "ca-bundles", "crls", "ocsp-responses", "jwks",
       "acme/certificates", "acme/orders", "acme/accounts",
     ].includes(path)) {
+      if (holdCollectionRead) await holdCollectionRead();
       const url = new URL(request.url);
       const offset = Number(url.searchParams.get("offset") ?? 0);
       const limit = Number(url.searchParams.get("limit") ?? 250);
@@ -751,10 +754,17 @@ describe("managed TLS material", () => {
   it("refuses a rotation atomically when the gateway answers 412 on If-Match", async () => {
     const stored = managedRecord("certificates", "certificate");
     collections.certificates = [stored];
+    let releaseRefresh: (() => void) | undefined;
     mutate.mockImplementation(async (request) => {
       expect(request.headers.get("If-Match")).toBe('"managed-tls-etag-1"');
       // Another operator rotated and renamed the record between read and PUT.
       collections.certificates = [{ ...stored, name: "Edge Certificate v2", updated_at: "2026-09-03T00:00:00Z" }];
+      holdCollectionRead = () => new Promise<void>((resolve) => {
+        releaseRefresh = () => {
+          holdCollectionRead = null;
+          resolve();
+        };
+      });
       return Response.json(
         { error: "managed TLS record 'edge-cert' has changed since the supplied If-Match entity-tag was issued" },
         { status: 412 },
@@ -770,11 +780,23 @@ describe("managed TLS material", () => {
     await settle(() => expect(dialog().textContent).toContain("changed after you opened Rotate"));
     expect(writes()).toHaveLength(1);
     expect(popup).not.toHaveBeenCalled();
-    // The list refreshes so closing and reopening Rotate starts from the current record.
-    await settle(() => expect(listReads("certificates")).toBeGreaterThan(readsBefore));
+    // Wait until the post-conflict list refresh is in flight, then close before it resolves.
+    await settle(() => {
+      expect(listReads("certificates")).toBeGreaterThan(readsBefore);
+      expect(releaseRefresh).toBeDefined();
+    });
     await click("Close", dialog());
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    // Rotate stays disabled while the cached row is still stale.
+    const staleRotate = getByRole(panel(), "button", { name: "Rotate certificate Edge Certificate" });
+    expect(staleRotate.disabled).toBe(true);
+    await act(async () => staleRotate.click());
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    // Once the list refresh finishes, Rotate re-enables seeded with the current record.
+    await act(async () => releaseRefresh!());
     await settle(() => expect(panel().textContent).toContain("Edge Certificate v2"));
     const rotate = getByRole(panel(), "button", { name: "Rotate certificate Edge Certificate v2" });
+    expect(rotate.disabled).toBe(false);
     await act(async () => rotate.click());
     expect(inputByLabel(dialog(), "Name").value).toBe("Edge Certificate v2");
   });

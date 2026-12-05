@@ -308,11 +308,13 @@ See `docs/concurrent-edits.md`.
   calls use `replaceFromRead` and retain their fallback; low-level helpers and
   plugin membership plans keep their semantics. Never use them to bypass a
   refused editor write. An untagged re-read after a `412` was already refused.
-- Send `If-Match` only on `PUT`/`DELETE` of the four resource item paths
+- Foundry sends `If-Match` on `PUT`/`DELETE` of the four resource item paths
   (proxies, upstreams, consumers, plugin configs), on managed TLS item `PUT`
   rotations (`replaceManagedRecord`, Edge v1.0.1+), and on the indexed
-  credential delete, and only a strong tag from a read. Anywhere else, or a
-  malformed or empty value, is a `400`.
+  credential delete, and only with a strong tag from a fresh read. Edge v1.0.1
+  also evaluates `If-Match` on managed TLS and ACME certificate deletes and
+  `allow_overwrite` `POST` writes, and returns `400` on routes that do not
+  evaluate preconditions or for malformed or empty values.
 - The indexed credential delete (`consumers.deleteCredentialByIndex`) carries
   the consumer `ETag` of the read the operator selected the index from
   (`consumerEtag`, kept on the rendered consumer by `shareTaggedRead`). A
