@@ -24,6 +24,7 @@ const RATE_LIMIT_MESSAGE_PATTERN = /rate limit/i;
 const TRANSIENT_HTTP_STATUSES = new Set([500, 502, 503, 504]);
 const PER_PAGE = 100;
 const MAX_PAGES = 10;
+const GITHUB_TOTAL_COUNT_CAP = 2500;
 const ACTIVE_WINDOW_DAYS = 65;
 const MAX_WINDOW_SPLIT_DEPTH = 16;
 const MAX_API_REQUESTS_PER_POLL = 50;
@@ -371,9 +372,12 @@ export async function fetchReleaseRuns({
       const newer = await fetchWindow(midMs + 1000, endMs, openEnded, depth + 1);
       const combined = [...older, ...newer];
       const combinedIds = new Set(combined.map((run) => run.id));
+      const countMismatch = firstBody.total_count >= GITHUB_TOTAL_COUNT_CAP
+        ? combinedIds.size < firstBody.total_count
+        : combinedIds.size !== firstBody.total_count;
       if (
         combined.length !== combinedIds.size
-        || combinedIds.size !== firstBody.total_count
+        || countMismatch
         || [...parentVisibleIds].some((id) => !combinedIds.has(id))
       ) {
         throw new TransientReleaseRunOrderError(

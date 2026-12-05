@@ -110,8 +110,9 @@ function jobProperties(block) {
     if (trimmed === "" || trimmed.startsWith("#")) continue;
     const indent = LEADING_SPACES_PATTERN.exec(line)[0].length;
     if (indent !== propIndent) continue;
+    if (YAML_LIST_ITEM_PATTERN.test(line)) continue;
     const match = YAML_KEY_LINE_PATTERN.exec(line);
-    if (!match) continue;
+    assert.ok(match, `unrecognized job property line: ${line}`);
     entries.push({ key: match[3], value: match[4], lineIndex: index });
   }
   return { propIndent, entries };
@@ -473,7 +474,8 @@ describe("pre-publication qualification gates", () => {
       /prerequisite job image-preflight must not be conditional/,
     );
 
-    // Inline flow-style YAML job mappings cannot hide conditions on the job header line.
+    // Inline flow-style YAML job mappings cannot hide conditions on the header line
+    // or on the indented line immediately following the job header.
     const inlineImageJob =
       workflow.slice(0, imageStart)
       + "\n  image: { if: github.ref == 'refs/heads/main', runs-on: ubuntu-26.04, steps: [] }\n"
@@ -481,6 +483,14 @@ describe("pre-publication qualification gates", () => {
     assert.throws(
       () => assertCiQualificationGates(inlineImageJob),
       /inline job mapping is not allowed/,
+    );
+    const nextLineFlowImageJob =
+      workflow.slice(0, imageStart)
+      + "\n  image:\n    { if: github.ref == 'refs/heads/main', runs-on: ubuntu-26.04, steps: [] }\n"
+      + workflow.slice(starterStart);
+    assert.throws(
+      () => assertCiQualificationGates(nextLineFlowImageJob),
+      /unrecognized job property line/,
     );
   });
 

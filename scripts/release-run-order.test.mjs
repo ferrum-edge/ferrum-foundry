@@ -402,6 +402,96 @@ test('fetchReleaseRuns handles >1,000 completed push runs by filtering and split
       return true;
     },
   );
+
+  // If a parent-visible run ID disappears from child windows even while total_count
+  // stays equal, fail as transient incomplete so the poll retries.
+  await assert.rejects(
+    fetchReleaseRuns({
+      repository: 'ferrum-edge/ferrum-foundry',
+      workflowPath: WORKFLOW_PATH,
+      token: 'secret-token',
+      now: () => nowMs,
+      fetchImpl: async (url) => {
+        const parsed = new URL(url);
+        const created = parsed.searchParams.get('created');
+        const page = Number(parsed.searchParams.get('page'));
+        const isInitial = created === '>=2026-10-01';
+        const source = isInitial
+          ? runsWithBlocker
+          : runsWithBlocker.map((run) => (run.id === 1 ? { ...run, id: 9999 } : run));
+        let matching;
+        if (created.startsWith('>=')) {
+          const lowerMs = Date.parse(created.slice(2));
+          matching = source.filter((run) => run.createdMs >= lowerMs);
+        } else {
+          const [startStr, endStr] = created.split('..');
+          const startMs = Date.parse(startStr);
+          const endMs = Date.parse(endStr);
+          matching = source.filter((run) => run.createdMs >= startMs && run.createdMs <= endMs);
+        }
+        const slice = matching
+          .slice((page - 1) * 100, page * 100)
+          .map(({ id, run_number, status, path }) => ({ id, run_number, status, path }));
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({
+            total_count: matching.length,
+            workflow_runs: slice,
+          }),
+        };
+      },
+    }),
+    (error) => {
+      assert.ok(error instanceof TransientReleaseRunOrderError);
+      assert.match(error.message, INCOMPLETE_PATTERN);
+      return true;
+    },
+  );
+
+  // GitHub caps total_count at 2,500 on larger result sets; a 2,600-run window where
+  // the parent reports 2,500 and child windows reconcile to 2,600 must succeed.
+  const largeRuns = Array.from({ length: 2600 }, (_, index) => ({
+    id: index + 1,
+    run_number: index + 1,
+    status: index === 2599 ? 'in_progress' : 'completed',
+    path: WORKFLOW_PATH,
+    createdMs: nowMs - ((2599 - index) * 1_800_000),
+  }));
+  const largePayload = await fetchReleaseRuns({
+    repository: 'ferrum-edge/ferrum-foundry',
+    workflowPath: WORKFLOW_PATH,
+    token: 'secret-token',
+    now: () => nowMs,
+    fetchImpl: async (url) => {
+      const parsed = new URL(url);
+      const created = parsed.searchParams.get('created');
+      const page = Number(parsed.searchParams.get('page'));
+      let matching;
+      if (created.startsWith('>=')) {
+        const lowerMs = Date.parse(created.slice(2));
+        matching = largeRuns.filter((run) => run.createdMs >= lowerMs);
+      } else {
+        const [startStr, endStr] = created.split('..');
+        const startMs = Date.parse(startStr);
+        const endMs = Date.parse(endStr);
+        matching = largeRuns.filter((run) => run.createdMs >= startMs && run.createdMs <= endMs);
+      }
+      const slice = matching
+        .slice((page - 1) * 100, page * 100)
+        .map(({ id, run_number, status, path }) => ({ id, run_number, status, path }));
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({
+          total_count: Math.min(2500, matching.length),
+          workflow_runs: slice,
+        }),
+      };
+    },
+  });
+  assert.equal(largePayload.total_count, 2600);
+  assert.deepEqual(blockingReleaseRuns(largePayload, 2600, 2600, WORKFLOW_PATH), []);
 });
 
 test('fetchReleaseRuns marks incomplete pages, rate limits, and transient HTTP/transport errors as retryable', async () => {
