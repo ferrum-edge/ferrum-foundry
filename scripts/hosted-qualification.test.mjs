@@ -43,6 +43,7 @@ const YAML_LIST_ITEM_PATTERN = /^(\s*)-\s+(.+)$/;
 const YAML_LIST_ITEM_OPEN_PATTERN = /^(\s*-\s+)(.+)$/;
 const BARE_LIST_ITEM_PATTERN = /^(\s*)-\s*(?:#.*)?$/;
 const NODE_MAJOR_PATTERN = /^\d+$/;
+const ENGINE_NODE_FLOOR_PATTERN = /\^(\d+)\.(\d+\.\d+)/g;
 const LINUX_PLATFORM_PATTERN = /^linux\/([a-z0-9]+)$/;
 const BLOCK_SCALAR_VALUE_PATTERN = /^([|>])([+-]?\d?|\d[+-]?)\s*(?:#.*)?$/;
 const MATRIX_PLATFORM_EXPR_PATTERN = /^\$\{\{\s*matrix\.platform\s*\}\}$/;
@@ -1014,7 +1015,19 @@ function assertSafeQualificationSteps(block, jobLabel, context = {}) {
   }
 }
 
+function readDeclaredNodeFloors() {
+  const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  const range = pkg?.engines?.node ?? "";
+  const floors = new Map();
+  for (const match of range.matchAll(ENGINE_NODE_FLOOR_PATTERN)) {
+    floors.set(match[1], `${match[1]}.${match[2]}`);
+  }
+  assert.ok(floors.size > 0, `package.json engines.node must declare supported Node floors: ${range}`);
+  return floors;
+}
+
 function expandWorkflowJobNames(workflow) {
+  const declaredNodeFloors = readDeclaredNodeFloors();
   const jobBlocks = splitWorkflowJobs(workflow);
   const expandedToJob = new Map();
   for (const [id, block] of jobBlocks) {
@@ -1061,10 +1074,15 @@ function expandWorkflowJobNames(workflow) {
         const node = row.get("node") ?? "";
         const nodeVersion = row.get("node-version") ?? "";
         assert.match(node, NODE_MAJOR_PATTERN, `Quality Gate include row must declare a numeric node major: ${node}`);
-        assert.match(
+        const expectedFloor = declaredNodeFloors.get(node);
+        assert.ok(
+          expectedFloor,
+          `Quality Gate Node ${node} row has no matching floor in package.json engines.node`,
+        );
+        assert.equal(
           nodeVersion,
-          new RegExp(`^${node}\\.\\d+\\.\\d+$`),
-          `Quality Gate Node ${node} row must use a Node ${node}.x.y runtime, not ${nodeVersion || "(missing)"}`,
+          expectedFloor,
+          `Quality Gate Node ${node} row must test package.json floor ${expectedFloor}, not ${nodeVersion || "(missing)"}`,
         );
         return `Quality Gate (Node ${node})`;
       });
@@ -1569,7 +1587,7 @@ describe("pre-publication qualification gates", () => {
       /Container Gate \(linux\/arm64\)/,
     );
 
-    // Changing the Node 24 row's runtime version to Node 22 or hardcoding Setup Node.js must fail closed.
+    // Changing the Node 24 row away from package.json's declared floor or hardcoding Setup Node.js must fail closed.
     const mismatchedNode24Runtime = workflow.replace(
       /( {10}- node: 24\n {12}node-version: )\d+\.\d+\.\d+\n/,
       "$122.22.2\n",
@@ -1577,7 +1595,17 @@ describe("pre-publication qualification gates", () => {
     assert.notEqual(mismatchedNode24Runtime, workflow);
     assert.throws(
       () => assertCiQualificationGates(mismatchedNode24Runtime),
-      /Quality Gate Node 24 row must use a Node 24\.x\.y runtime/,
+      /Quality Gate Node 24 row must test package\.json floor/,
+    );
+
+    const driftedNode24Patch = workflow.replace(
+      /( {10}- node: 24\n {12}node-version: )(\d+\.\d+\.)(\d+)\n/,
+      (_, prefix, majorMinor, patch) => `${prefix}${majorMinor}${Number(patch) + 1}\n`,
+    );
+    assert.notEqual(driftedNode24Patch, workflow);
+    assert.throws(
+      () => assertCiQualificationGates(driftedNode24Patch),
+      /Quality Gate Node 24 row must test package\.json floor/,
     );
 
     const hardcodedSetupNode = workflow.replace(

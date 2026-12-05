@@ -26,7 +26,8 @@ const PER_PAGE = 100;
 const MAX_PAGES = 10;
 const GITHUB_TOTAL_COUNT_CAP = 2500;
 const ACTIVE_WINDOW_DAYS = 65;
-const MAX_WINDOW_SPLIT_DEPTH = 16;
+// 65 days = 5,616,000s; ceil(log2(5,616,000)) = 23 splits down to 1-second windows.
+const MAX_WINDOW_SPLIT_DEPTH = 24;
 const MAX_API_REQUESTS_PER_POLL = 200;
 const DEFAULT_TIMEOUT_MS = 15_000;
 const DEFAULT_MAX_ATTEMPTS = 90;

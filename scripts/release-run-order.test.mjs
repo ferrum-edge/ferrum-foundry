@@ -1189,3 +1189,54 @@ test('waitForEarlierReleaseRuns handles 4,400+ completed runs via unfiltered lis
   });
   assert.equal(deletedResult, null);
 });
+
+test('fetchReleaseRuns splits down to second-level windows for a 15-second burst of 1,001 completed runs', async () => {
+  const nowMs = Date.parse('2026-12-05T12:00:00Z');
+  // 1,001 completed runs spread across 15 whole-second GitHub timestamps plus 1 active current run.
+  const burstRuns = Array.from({ length: 1002 }, (_, index) => ({
+    id: index + 1,
+    run_number: index + 1,
+    status: index === 1001 ? 'in_progress' : 'completed',
+    path: WORKFLOW_PATH,
+    createdMs: nowMs - (Math.floor((1001 - index) / 67) * 1000),
+  }));
+
+  const payload = await fetchReleaseRuns({
+    repository: 'ferrum-edge/ferrum-foundry',
+    workflowPath: WORKFLOW_PATH,
+    token: 'secret-token',
+    now: () => nowMs,
+    fetchImpl: async (url) => {
+      const parsed = new URL(url);
+      const created = parsed.searchParams.get('created');
+      const page = Number(parsed.searchParams.get('page'));
+      let matching;
+      if (created.startsWith('>=')) {
+        const lowerMs = Date.parse(created.slice(2));
+        matching = burstRuns.filter((run) => run.createdMs >= lowerMs);
+      } else {
+        const [startStr, endStr] = created.split('..');
+        const startMs = Date.parse(startStr);
+        const endMs = Date.parse(endStr);
+        matching = burstRuns.filter((run) => run.createdMs >= startMs && run.createdMs <= endMs);
+      }
+      const slice = matching
+        .slice((page - 1) * 100, page * 100)
+        .map(({ id, run_number, status, path }) => ({ id, run_number, status, path }));
+      return {
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({
+          total_count: Math.min(2500, matching.length),
+          workflow_runs: slice,
+        }),
+      };
+    },
+  });
+
+  assert.equal(payload.total_count, 1002);
+  assert.deepEqual(
+    blockingReleaseRuns(payload, 1002, 1002, WORKFLOW_PATH, { requireCurrentRun: true }),
+    [],
+  );
+});
