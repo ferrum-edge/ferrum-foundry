@@ -145,7 +145,11 @@ Before any registry login or build, the release workflow requires that:
   `QUALIFICATION_JOBS`) directly on the tagged commit before `docker`,
   `docker-manifest`, or `create-release` can start, a single merged release PR
   (passing CI) followed by pushing the `vX.Y.Z` tag qualifies and publishes
-  without requiring a second qualification-recording PR;
+  without requiring a second qualification-recording PR. For a release tagged
+  with `qualification.status: "pending"`, the tag's `Release` workflow run is
+  the hosted qualification evidence, and the post-release update on `main`
+  records it in `qualification` alongside `foundry.{source_commit,image,ci_evidence}`
+  and `status: "released"`;
 - the version has no GitHub release yet;
 - neither `vX.Y.Z` nor `X.Y.Z` exists on Docker Hub or GHCR with an image whose
   `org.opencontainers.image.revision` is another commit

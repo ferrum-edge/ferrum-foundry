@@ -89,6 +89,13 @@ test('malformed API responses and run identities fail closed', () => {
     }, 2, 20, WORKFLOW_PATH),
     INVALID_RELEASE_RUN_PATTERN,
   );
+  assert.throws(
+    () => blockingReleaseRuns({
+      total_count: 1,
+      workflow_runs: [{ id: 10, run_number: 1, status: 'queued' }],
+    }, 2, 20, WORKFLOW_PATH),
+    INVALID_RELEASE_RUN_PATTERN,
+  );
 });
 
 test('waitForEarlierReleaseRuns retries transient incomplete-page responses with exponential backoff', async () => {
@@ -358,6 +365,84 @@ test('fetchActiveReleaseRuns marks incomplete pages and transient HTTP/transport
     },
   );
 
+  // Duplicate run ID across pages of the same status indicates pagination drift
+  // where a repeated row could mask an omitted earlier run.
+  let dupPageCalls = 0;
+  await assert.rejects(
+    fetchActiveReleaseRuns({
+      repository: 'ferrum-edge/ferrum-foundry',
+      workflowPath: WORKFLOW_PATH,
+      token: 'secret-token',
+      fetchImpl: async () => {
+        dupPageCalls += 1;
+        return {
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify({
+            total_count: 101,
+            workflow_runs: dupPageCalls === 1
+              ? Array.from({ length: 100 }, (_, index) => ({
+                id: index + 1,
+                run_number: index + 1,
+                status: 'queued',
+                path: WORKFLOW_PATH,
+              }))
+              : [{ id: 100, run_number: 100, status: 'queued', path: WORKFLOW_PATH }],
+          }),
+        };
+      },
+    }),
+    (error) => {
+      assert.ok(error instanceof TransientReleaseRunOrderError);
+      assert.match(error.message, INCOMPLETE_PATTERN);
+      return true;
+    },
+  );
+
+  // Rate-limited 429 honors Retry-After seconds.
+  await assert.rejects(
+    fetchActiveReleaseRuns({
+      repository: 'ferrum-edge/ferrum-foundry',
+      workflowPath: WORKFLOW_PATH,
+      token: 'secret-token',
+      fetchImpl: async () => ({
+        ok: false,
+        status: 429,
+        headers: new Headers({ 'Retry-After': '120' }),
+      }),
+    }),
+    (error) => {
+      assert.ok(error instanceof TransientReleaseRunOrderError);
+      assert.equal(error.code, 'RATE_LIMITED');
+      assert.equal(error.retryAfterMs, 120_000);
+      return true;
+    },
+  );
+
+  // Rate-limited 403 with x-ratelimit-remaining: 0 honors x-ratelimit-reset.
+  await assert.rejects(
+    fetchActiveReleaseRuns({
+      repository: 'ferrum-edge/ferrum-foundry',
+      workflowPath: WORKFLOW_PATH,
+      token: 'secret-token',
+      now: () => 1_700_000_000_000,
+      fetchImpl: async () => ({
+        ok: false,
+        status: 403,
+        headers: new Headers({
+          'x-ratelimit-remaining': '0',
+          'x-ratelimit-reset': '1700000090',
+        }),
+      }),
+    }),
+    (error) => {
+      assert.ok(error instanceof TransientReleaseRunOrderError);
+      assert.equal(error.code, 'RATE_LIMITED');
+      assert.equal(error.retryAfterMs, 90_000);
+      return true;
+    },
+  );
+
   // Transient HTTP 503.
   await assert.rejects(
     fetchActiveReleaseRuns({
@@ -484,4 +569,58 @@ test('fetchActiveReleaseRuns fails closed as non-transient on auth, config, JSON
       return true;
     },
   );
+  await assert.rejects(
+    fetchActiveReleaseRuns({
+      repository: 'ferrum-edge/ferrum-foundry',
+      workflowPath: WORKFLOW_PATH,
+      token: 'secret-token',
+      fetchImpl: async () => ({
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({
+          total_count: 1,
+          workflow_runs: [{ id: 10, run_number: 1, status: 'in_progress' }],
+        }),
+      }),
+    }),
+    (error) => {
+      assert.match(error.message, INVALID_RELEASE_RUN_PATTERN);
+      assert.equal(isTransientReleaseRunOrderError(error), false);
+      return true;
+    },
+  );
+});
+
+test('waitForEarlierReleaseRuns honors bounded rate-limit retryAfterMs delays', async () => {
+  const sleeps = [];
+  let reads = 0;
+
+  const result = await waitForEarlierReleaseRuns({
+    readRuns: async () => {
+      reads += 1;
+      if (reads === 1) {
+        throw new TransientReleaseRunOrderError('rate limited', 'RATE_LIMITED', 120_000);
+      }
+      if (reads === 2) {
+        throw new TransientReleaseRunOrderError('rate limited', 'RATE_LIMITED', 9_999_000);
+      }
+      return {
+        total_count: 1,
+        workflow_runs: [{ id: 60, run_number: 6, status: 'in_progress', path: WORKFLOW_PATH }],
+      };
+    },
+    currentRunNumber: 6,
+    currentRunId: 60,
+    workflowPath: WORKFLOW_PATH,
+    maxAttempts: 3,
+    maxTransientRetries: 3,
+    retryBaseDelayMs: 2000,
+    retryMaxDelayMs: 30_000,
+    maxRateLimitDelayMs: 300_000,
+    sleep: async (ms) => { sleeps.push(ms); },
+    log: () => {},
+  });
+
+  assert.deepEqual(result, { attempts: 1, blockers: [] });
+  assert.deepEqual(sleeps, [120_000, 300_000]);
 });

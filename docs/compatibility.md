@@ -99,15 +99,21 @@ The raw canonical OpenAPI at the immutable Edge source has SHA-256
    `54c76ecf58faa1bf0206d6c1e411e9b28094701e7afffceb5e34d952bb2c9a2b`), and
    `docs/admin-api-coverage.md` classifies all 121 operations across 75 paths
    (adding `HEAD /live`, `HEAD /health`, and `HEAD /status`).
-4. **Hosted pairing qualification pending.** Every job in `QUALIFICATION_JOBS`
-   must run and pass on the candidate source before v1.0.0 is tagged:
+4. **Hosted pairing qualification.** Every job in `QUALIFICATION_JOBS` runs as
+   **Pre-publication Gates** (`.github/workflows/ci.yml`) inside
+   `.github/workflows/release.yml` directly on the tagged commit before any
+   image or GitHub release is published:
    Qualification Source, Quality Gate (Node 22 and Node 24), Pinned Gateway
    Contract (including writable and read-only capability parity), Deployment
    Starter, Starter Production Profile, Critical Journeys (Chromium, Firefox,
    and WebKit), Gateway Modes (`file`, `cp-dp`, `mesh`, `postgres`, `mysql`,
    and `mongodb`), and both Container Gates (`linux/amd64` and `linux/arm64`).
-   Prior v0.5.6 evidence cannot qualify this pin.
-5. **Foundry publication pending.** *release step* after qualification passes.
+   Prior v0.5.6 evidence cannot qualify this pin. For v1.0.0, hosted
+   qualification was also recorded on `main` push run `47456785305`.
+5. **Foundry publication.** *release step* after `Pre-publication Gates` pass.
+   The post-release update on `main` records the published `foundry` artifacts,
+   flips `status` to `"released"`, and records the tag's qualifying `Release`
+   workflow run (or prior `main` CI run) in `qualification`.
 
 The database profiles, Node floors and `viewer` / `operator` / `admin` tiers are
 unchanged. Like v0.5.2 through v0.5.6, this candidate includes the initial
@@ -156,9 +162,13 @@ building. The release workflow refuses a tag while `edge.release` still holds
 It also refuses a record that is no longer the unreleased `candidate`: tag the
 merged release commit whose `foundry.source_commit`, `image`, and
 `ci_evidence` are still null (with `qualification` either `pending` or already
-recorded). The post-release update fills them and sets `status: "released"` on
-`main` afterwards, so no later commit can publish the same version again (see
-`docs/release-security.md`, "Release version tags are never reassigned").
+recorded). The tag's `Release` workflow run (`Pre-publication Gates`) is the
+hosted qualification evidence for a release tagged with `qualification.status: "pending"`.
+The post-release update on `main` fills `foundry.source_commit`, `foundry.image`,
+and `foundry.ci_evidence`, sets `status: "released"`, and records that
+qualifying run in `qualification`, so no later commit can publish the same
+version again (see `docs/release-security.md`, "Release version tags are never
+reassigned").
 
 Plugin-config `PUT`/`DELETE` also send Edge's `expected_proxy_ids` association
 precondition

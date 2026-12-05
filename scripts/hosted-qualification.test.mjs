@@ -39,6 +39,39 @@ function splitWorkflowJobs(workflow) {
   return blocks;
 }
 
+function expandWorkflowJobNames(workflow) {
+  const jobBlocks = splitWorkflowJobs(workflow);
+  const expandedToBlock = new Map();
+  for (const [, block] of jobBlocks) {
+    const name = JOB_NAME_PATTERN.exec(block)?.[1];
+    if (!name) continue;
+    let expanded;
+    if (name === "Quality Gate (Node ${{ matrix.node }})") {
+      const nodes = [...block.matchAll(NODE_MATRIX_PATTERN)].map((match) => match[1]);
+      expanded = nodes.map((node) => `Quality Gate (Node ${node})`);
+    } else if (name === "Container Gate (${{ matrix.platform }})") {
+      const platforms = [...block.matchAll(PLATFORM_MATRIX_PATTERN)].map((match) => match[1]);
+      expanded = platforms.map((platform) => `Container Gate (${platform})`);
+    } else if (name === "Gateway Modes (${{ matrix.mode }})") {
+      const modes = (MODE_MATRIX_PATTERN.exec(block)?.[1] ?? "")
+        .split(LIST_SEPARATOR_PATTERN)
+        .filter(Boolean);
+      expanded = modes.map((mode) => `Gateway Modes (${mode})`);
+    } else if (name === "Critical Journeys (${{ matrix.browser }})") {
+      const browsers = (BROWSER_MATRIX_PATTERN.exec(block)?.[1] ?? "")
+        .split(LIST_SEPARATOR_PATTERN)
+        .filter(Boolean);
+      expanded = browsers.map((browser) => `Critical Journeys (${browser})`);
+    } else {
+      expanded = [name];
+    }
+    for (const expandedName of expanded) {
+      expandedToBlock.set(expandedName, block);
+    }
+  }
+  return expandedToBlock;
+}
+
 describe("qualification metadata validation", () => {
   const validQualified = {
     status: "qualified",
@@ -78,8 +111,11 @@ describe("qualification metadata validation", () => {
     for (const change of [
       { ci_evidence: "https://example.com/runs/123" },
       { ci_evidence: "https://github.com/ferrum-edge/ferrum-foundry/actions/runs/0" },
+      { ci_evidence: [validQualified.ci_evidence] },
       { source_commit: "not-a-sha" },
+      { source_commit: [validQualified.source_commit] },
       { tested_commit: "short" },
+      { tested_commit: [validQualified.tested_commit] },
       { run_attempt: 0 },
       { run_attempt: 1.5 },
     ]) {
@@ -114,32 +150,7 @@ describe("pre-publication qualification gates", () => {
   it("runs every qualification job unconditionally in ci.yml on workflow_call", () => {
     const workflow = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
     assert.match(workflow, WORKFLOW_CALL_PATTERN, "ci.yml must be callable from release.yml");
-    const nodes = [...workflow.matchAll(NODE_MATRIX_PATTERN)].map((match) => match[1]);
-    const platforms = [...workflow.matchAll(PLATFORM_MATRIX_PATTERN)].map((match) => match[1]);
-    const modes = (MODE_MATRIX_PATTERN.exec(workflow)?.[1] ?? "").split(LIST_SEPARATOR_PATTERN);
-    const browsers = (BROWSER_MATRIX_PATTERN.exec(workflow)?.[1] ?? "").split(LIST_SEPARATOR_PATTERN);
-
-    const jobBlocks = splitWorkflowJobs(workflow);
-    const expandedToBlock = new Map();
-    for (const [, block] of jobBlocks) {
-      const name = JOB_NAME_PATTERN.exec(block)?.[1];
-      if (!name) continue;
-      let expanded;
-      if (name === "Quality Gate (Node ${{ matrix.node }})") {
-        expanded = nodes.map((node) => `Quality Gate (Node ${node})`);
-      } else if (name === "Container Gate (${{ matrix.platform }})") {
-        expanded = platforms.map((platform) => `Container Gate (${platform})`);
-      } else if (name === "Gateway Modes (${{ matrix.mode }})") {
-        expanded = modes.map((mode) => `Gateway Modes (${mode})`);
-      } else if (name === "Critical Journeys (${{ matrix.browser }})") {
-        expanded = browsers.map((browser) => `Critical Journeys (${browser})`);
-      } else {
-        expanded = [name];
-      }
-      for (const expandedName of expanded) {
-        expandedToBlock.set(expandedName, block);
-      }
-    }
+    const expandedToBlock = expandWorkflowJobNames(workflow);
 
     for (const job of QUALIFICATION_JOBS) {
       const block = expandedToBlock.get(job);
@@ -150,6 +161,21 @@ describe("pre-publication qualification gates", () => {
         `${job} must not be conditional or continue-on-error on workflow_call`,
       );
     }
+
+    // Matrix expansion is scoped to each job block, so dropping linux/arm64 from
+    // Container Gate cannot be masked by the main-only docker job's matrix.
+    const containerStart = workflow.indexOf("\n  container:\n");
+    const dockerStart = workflow.indexOf("\n  docker:\n");
+    assert.ok(containerStart >= 0 && dockerStart > containerStart);
+    const withoutArm64Container =
+      workflow.slice(0, containerStart)
+      + workflow.slice(containerStart, dockerStart).replace(
+        "          - platform: linux/arm64\n",
+        "",
+      )
+      + workflow.slice(dockerStart);
+    const expandedWithoutArm64 = expandWorkflowJobNames(withoutArm64Container);
+    assert.equal(expandedWithoutArm64.has("Container Gate (linux/arm64)"), false);
   });
 
   it("gates release builds on Pre-publication Gates running ci.yml on the tagged commit", () => {

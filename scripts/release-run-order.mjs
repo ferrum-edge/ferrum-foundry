@@ -11,7 +11,8 @@ export const ACTIVE_RELEASE_RUN_STATUSES = [
 
 const REPOSITORY_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
 const WORKFLOW_PATH_PATTERN = /^\.github\/workflows\/([A-Za-z0-9_.-]+\.ya?ml)$/;
-const TRANSIENT_HTTP_STATUSES = new Set([429, 500, 502, 503, 504]);
+const INTEGER_SECONDS_PATTERN = /^\d+$/;
+const TRANSIENT_HTTP_STATUSES = new Set([500, 502, 503, 504]);
 const PER_PAGE = 100;
 const MAX_PAGES_PER_STATUS = 10;
 const DEFAULT_TIMEOUT_MS = 15_000;
@@ -20,18 +21,59 @@ const DEFAULT_WAIT_DELAY_MS = 120_000;
 const DEFAULT_MAX_TRANSIENT_RETRIES = 5;
 const DEFAULT_RETRY_BASE_DELAY_MS = 2_000;
 const DEFAULT_RETRY_MAX_DELAY_MS = 30_000;
+const DEFAULT_MAX_RATE_LIMIT_DELAY_MS = 300_000;
 
 export class TransientReleaseRunOrderError extends Error {
-  constructor(message, code = 'TRANSIENT_API_ERROR') {
+  constructor(message, code = 'TRANSIENT_API_ERROR', retryAfterMs = null) {
     super(message);
     this.name = 'TransientReleaseRunOrderError';
     this.code = code;
     this.transient = true;
+    this.retryAfterMs = retryAfterMs;
   }
 }
 
 export function isTransientReleaseRunOrderError(error) {
   return error instanceof TransientReleaseRunOrderError;
+}
+
+function getHeader(headers, name) {
+  if (!headers) return null;
+  if (typeof headers.get === 'function') {
+    return headers.get(name);
+  }
+  const target = name.toLowerCase();
+  for (const [key, value] of Object.entries(headers)) {
+    if (key.toLowerCase() === target) return value == null ? null : String(value);
+  }
+  return null;
+}
+
+function isRateLimitedResponse(response) {
+  if (response.status === 429) return true;
+  if (response.status !== 403) return false;
+  const retryAfter = getHeader(response.headers, 'retry-after');
+  const remaining = getHeader(response.headers, 'x-ratelimit-remaining');
+  return (retryAfter !== null && retryAfter.trim() !== '') || remaining?.trim() === '0';
+}
+
+function parseRateLimitDelayMs(headers, nowMs) {
+  const retryAfter = getHeader(headers, 'retry-after')?.trim();
+  if (retryAfter) {
+    if (INTEGER_SECONDS_PATTERN.test(retryAfter)) {
+      return Number(retryAfter) * 1000;
+    }
+    const retryDateMs = Date.parse(retryAfter);
+    if (Number.isFinite(retryDateMs)) {
+      return Math.max(0, retryDateMs - nowMs);
+    }
+  }
+  const remaining = getHeader(headers, 'x-ratelimit-remaining')?.trim();
+  const reset = getHeader(headers, 'x-ratelimit-reset')?.trim();
+  if (remaining === '0' && reset && INTEGER_SECONDS_PATTERN.test(reset)) {
+    return Math.max(0, (Number(reset) * 1000) - nowMs);
+  }
+  return null;
 }
 
 function validateIdentity(currentRunNumber, currentRunId, workflowPath) {
@@ -63,10 +105,21 @@ export function blockingReleaseRuns(payload, currentRunNumber, currentRunId, wor
   }
   validateIdentity(currentRunNumber, currentRunId, workflowPath);
 
-  const relevantRuns = payload.workflow_runs.filter((run) => run?.path === workflowPath);
+  if (payload.workflow_runs.some((run) => (
+    !run
+    || typeof run !== 'object'
+    || typeof run.path !== 'string'
+    || run.path.length === 0
+  ))) {
+    throw new Error('GitHub Actions response contains an invalid release run');
+  }
+
+  const relevantRuns = payload.workflow_runs.filter((run) => run.path === workflowPath);
   if (relevantRuns.some((run) => (
     !Number.isSafeInteger(run.id)
+    || run.id <= 0
     || !Number.isSafeInteger(run.run_number)
+    || run.run_number <= 0
     || typeof run.status !== 'string'
   ))) {
     throw new Error('GitHub Actions response contains an invalid release run');
@@ -91,6 +144,7 @@ export async function fetchActiveReleaseRuns({
   token,
   fetchImpl = globalThis.fetch,
   timeoutMs = DEFAULT_TIMEOUT_MS,
+  now = () => Date.now(),
 }) {
   if (!REPOSITORY_PATTERN.test(repository ?? '')) {
     throw new Error('GITHUB_REPOSITORY must be in owner/repo format');
@@ -110,6 +164,7 @@ export async function fetchActiveReleaseRuns({
   for (const runStatus of ACTIVE_RELEASE_RUN_STATUSES) {
     let expectedTotal = 0;
     const statusRuns = [];
+    const seenIds = new Set();
 
     for (let page = 1; page <= MAX_PAGES_PER_STATUS; page += 1) {
       const url = `https://api.github.com/repos/${repository}/actions/workflows/${workflowFile}/runs`
@@ -133,6 +188,14 @@ export async function fetchActiveReleaseRuns({
       }
 
       if (!response.ok) {
+        if (isRateLimitedResponse(response)) {
+          const retryAfterMs = parseRateLimitDelayMs(response.headers, now());
+          throw new TransientReleaseRunOrderError(
+            `GitHub Actions API rate limited (HTTP ${response.status})`,
+            'RATE_LIMITED',
+            retryAfterMs,
+          );
+        }
         if (TRANSIENT_HTTP_STATUSES.has(response.status)) {
           throw new TransientReleaseRunOrderError(
             `GitHub Actions API returned transient HTTP ${response.status}`,
@@ -184,7 +247,30 @@ export async function fetchActiveReleaseRuns({
         );
       }
 
-      statusRuns.push(...body.workflow_runs);
+      for (const run of body.workflow_runs) {
+        if (
+          !run
+          || typeof run !== 'object'
+          || !Number.isSafeInteger(run.id)
+          || run.id <= 0
+          || !Number.isSafeInteger(run.run_number)
+          || run.run_number <= 0
+          || typeof run.status !== 'string'
+          || typeof run.path !== 'string'
+          || run.path.length === 0
+        ) {
+          throw new Error('GitHub Actions response contains an invalid release run');
+        }
+        if (seenIds.has(run.id)) {
+          throw new TransientReleaseRunOrderError(
+            'GitHub Actions response is incomplete',
+            'INCOMPLETE_RESPONSE',
+          );
+        }
+        seenIds.add(run.id);
+        statusRuns.push(run);
+      }
+
       if (statusRuns.length >= expectedTotal) break;
       if (body.workflow_runs.length < PER_PAGE) {
         throw new TransientReleaseRunOrderError(
@@ -194,7 +280,7 @@ export async function fetchActiveReleaseRuns({
       }
     }
 
-    if (statusRuns.length !== expectedTotal) {
+    if (statusRuns.length !== expectedTotal || seenIds.size !== expectedTotal) {
       throw new TransientReleaseRunOrderError(
         'GitHub Actions response is incomplete',
         'INCOMPLETE_RESPONSE',
@@ -221,6 +307,7 @@ export async function waitForEarlierReleaseRuns({
   maxTransientRetries = DEFAULT_MAX_TRANSIENT_RETRIES,
   retryBaseDelayMs = DEFAULT_RETRY_BASE_DELAY_MS,
   retryMaxDelayMs = DEFAULT_RETRY_MAX_DELAY_MS,
+  maxRateLimitDelayMs = DEFAULT_MAX_RATE_LIMIT_DELAY_MS,
   waitDelayMs = DEFAULT_WAIT_DELAY_MS,
   sleep = defaultSleep,
   log = (message) => console.log(message),
@@ -244,7 +331,11 @@ export async function waitForEarlierReleaseRuns({
         if (!isTransientReleaseRunOrderError(error) || transientAttempt >= maxTransientRetries) {
           throw error;
         }
-        const delayMs = Math.min(retryBaseDelayMs * (2 ** transientAttempt), retryMaxDelayMs);
+        const backoffMs = Math.min(retryBaseDelayMs * (2 ** transientAttempt), retryMaxDelayMs);
+        const requestedDelayMs = Number.isFinite(error.retryAfterMs) && error.retryAfterMs >= 0
+          ? Math.min(error.retryAfterMs, maxRateLimitDelayMs)
+          : 0;
+        const delayMs = Math.max(backoffMs, requestedDelayMs);
         log(
           `Transient release-run poll error (${error.message}); `
           + `retrying in ${delayMs}ms (retry ${transientAttempt + 1}/${maxTransientRetries})`,

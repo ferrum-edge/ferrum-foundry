@@ -40,12 +40,14 @@ export function qualificationErrors(qualification) {
     }
     return errors;
   }
-  const runId = Number(RUN_URL.exec(qualification.ci_evidence ?? "")?.[1]);
+  const runId = typeof qualification.ci_evidence === "string"
+    ? Number(RUN_URL.exec(qualification.ci_evidence)?.[1])
+    : Number.NaN;
   if (!positiveInteger(runId)) {
     errors.push("qualification.ci_evidence must name the hosted qualification run");
   }
   for (const field of ["source_commit", "tested_commit"]) {
-    if (!COMMIT.test(qualification[field] ?? "")) {
+    if (typeof qualification[field] !== "string" || !COMMIT.test(qualification[field])) {
       errors.push(`qualification.${field} must be a full commit SHA`);
     }
   }

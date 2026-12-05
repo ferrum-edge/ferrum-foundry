@@ -30,5 +30,9 @@ remain separate evidence.
 
 ### Publication
 
-No subsequent Foundry version or qualification is claimed. See
-[compatibility](../compatibility.md).
+No subsequent Foundry version or qualification is claimed. When cutting a
+release from a single candidate PR (`qualification.status: "pending"`), the
+tag's `Release` workflow run (`Pre-publication Gates`) provides the hosted
+qualification evidence, and the post-release update on `main` records both
+`qualification` and `foundry` publication artifacts in `docs/compatibility.json`.
+See [compatibility](../compatibility.md).
