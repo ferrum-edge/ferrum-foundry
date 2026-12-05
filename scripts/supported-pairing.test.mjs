@@ -43,7 +43,7 @@ const NODE_SCRIPTS_SUPPORTED_PAIRING_MJS_RELEASE_PATTERN =
 const READ_ONLY_PERMISSIONS_PATTERN = /permissions:\n\s+contents: read\n/;
 const MANIFEST_PERMISSIONS_PATTERN =
   /permissions:\n\s+actions: read\n\s+contents: read\n\s+packages: write\n/;
-const WAIT_RELEASE_RUN_ORDER_PATTERN = /run: node scripts\/release-run-order\.mjs wait\n/;
+const WAIT_RELEASE_RUN_ORDER_PATTERN = /node scripts\/release-run-order\.mjs wait\n/;
 const WRITE_PERMISSION_PATTERN = /actions: write|contents: write|packages: write/;
 const NEXT_JOB_PATTERN = /\n {2}[a-z-]+:\n/;
 const GIT_FETCH_NO_TAGS_ORIGIN_PATTERN =

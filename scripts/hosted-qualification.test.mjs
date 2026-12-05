@@ -47,8 +47,7 @@ const NODE_MAJOR_PATTERN = /^\d+$/;
 const LINUX_PLATFORM_PATTERN = /^linux\/([a-z0-9]+)$/;
 const BLOCK_SCALAR_VALUE_PATTERN = /^([|>])([+-]?\d?|\d[+-]?)\s*(?:#.*)?$/;
 const MATRIX_PLATFORM_EXPR_PATTERN = /^\$\{\{\s*matrix\.platform\s*\}\}$/;
-const DOCKER_BUILD_CMD_PATTERN = /^(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*docker\s+(?:buildx\s+)?build(?:\s|$)/;
-const DISABLE_ERREXIT_PATTERN = /\bset\s+(?:-[A-Za-z]*\+[A-Za-z]*e|\+[A-Za-z]*e|\+o\s+errexit)\b|\btrap\s+.*\bERR\b/;
+const WORKFLOW_DEFAULTS_PATTERN = /^defaults\s*:/m;
 const QUALITY_REQUIRED_COMMANDS = [
   "npm ci",
   "npm run lint",
@@ -162,10 +161,18 @@ function tokenizeShellWords(command) {
   return words;
 }
 
-function extractDockerBuildPlatforms(command) {
-  const words = tokenizeShellWords(command);
-  const platforms = [];
+function findDockerBuildArgStart(words) {
   for (let index = 0; index < words.length; index += 1) {
+    if (words[index] !== "docker") continue;
+    if (words[index + 1] === "build") return index + 2;
+    if (words[index + 1] === "buildx" && words[index + 2] === "build") return index + 3;
+  }
+  return -1;
+}
+
+function extractDockerBuildPlatforms(words, argStart) {
+  const platforms = [];
+  for (let index = argStart; index < words.length; index += 1) {
     const word = words[index];
     if (word === "--platform" && index + 1 < words.length) {
       platforms.push(words[index + 1]);
@@ -201,7 +208,12 @@ function parseYamlBlockScalar(headerRawVal, lines, startIndex, ownerIndent) {
   }
 
   const baseIndent = contentIndent ?? ownerIndent + 1;
-  const dedented = rawBody.map((line) => (line.trim() === "" ? "" : line.slice(Math.min(baseIndent, line.length))));
+  // In YAML 1.2 section 8.1.3, whitespace-only lines longer than baseIndent retain spaces
+  // after dedenting and act as more-indented lines rather than empty lines.
+  const dedented = rawBody.map((line) => {
+    if (line.length > baseIndent) return line.slice(baseIndent);
+    return line.trim() === "" ? "" : line.slice(Math.min(baseIndent, line.length));
+  });
   while (dedented.length > 0 && dedented[dedented.length - 1] === "") {
     dedented.pop();
   }
@@ -456,7 +468,8 @@ function stripQuotedScalars(text) {
 }
 
 function assertNoObfuscatedYaml(block, jobLabel) {
-  for (const line of structuralYamlLines(block)) {
+  const lines = structuralYamlLines(block);
+  for (const line of lines) {
     assert.doesNotMatch(
       line,
       EXPLICIT_YAML_KEY_PATTERN,
@@ -479,9 +492,13 @@ function assertNoObfuscatedYaml(block, jobLabel) {
         `${jobLabel} must not use quoted YAML keys or multiline quoted scalars: ${line}`,
       );
     }
-    const uncommented = stripYamlComment(line);
-    const withoutExpressions = uncommented.replace(GH_EXPRESSION_PATTERN, "");
-    const unquoted = stripQuotedScalars(withoutExpressions);
+  }
+  // Strip single-line and multiline `${{ ... }}` expressions across the structural block
+  // before checking for flow-style `{` / `}` YAML mappings.
+  const uncommentedBlock = lines.map(stripYamlComment).join("\n");
+  const withoutExpressions = uncommentedBlock.replace(GH_EXPRESSION_PATTERN, "");
+  for (const line of withoutExpressions.split("\n")) {
+    const unquoted = stripQuotedScalars(line);
     assert.ok(
       !unquoted.includes("{") && !unquoted.includes("}"),
       `${jobLabel} must not use flow-style YAML mappings: ${line}`,
@@ -671,6 +688,7 @@ function splitJobSteps(block, jobLabel) {
   if (currentStep !== null) rawSteps.push(currentStep);
 
   return rawSteps.map((stepRawLines) => {
+    let id = null;
     let name = "";
     let hasName = false;
     let uses = null;
@@ -727,7 +745,9 @@ function splitJobSteps(block, jobLabel) {
         return lineIndex;
       }
       const { value, lastIndex } = resolveScalarValue(rawVal, lineIndex, ownerIndent);
-      if (key === "name") {
+      if (key === "id") {
+        id = value;
+      } else if (key === "name") {
         assert.ok(!hasName, `${jobLabel} step has duplicate name key: ${line}`);
         hasName = true;
         name = value;
@@ -797,6 +817,7 @@ function splitJobSteps(block, jobLabel) {
     }
 
     return {
+      id,
       name,
       uses,
       run,
@@ -901,9 +922,10 @@ function assertAllowedQualificationStepCondition(jobLabel, step, context) {
 
 function assertSafeQualificationSteps(block, jobLabel, context = {}) {
   const steps = splitJobSteps(block, jobLabel);
-  const seenGatewaySteps = new Set();
+  const seenGatewaySteps = new Map();
   const isGatewayModes = jobLabel.startsWith("Gateway Modes (");
-  for (const step of steps) {
+  for (let index = 0; index < steps.length; index += 1) {
+    const step = steps[index];
     assert.equal(
       step.continueOnError,
       false,
@@ -917,14 +939,26 @@ function assertSafeQualificationSteps(block, jobLabel, context = {}) {
       );
     }
     if (GATEWAY_MODES_EXPECTED_STEPS.has(step.name)) {
-      seenGatewaySteps.add(step.name);
+      seenGatewaySteps.set(step.name, index);
     }
   }
   if (isGatewayModes) {
+    const upStepIndex = steps.findIndex((step) => step.id === "up");
+    assert.ok(upStepIndex >= 0, `${jobLabel} must define an unconditional startup step with id: up`);
+    assert.deepEqual(
+      steps[upStepIndex].conditions,
+      [],
+      `${jobLabel} startup step (id: up) must run unconditionally`,
+    );
     for (const expectedName of GATEWAY_MODES_EXPECTED_STEPS.keys()) {
+      const verifyIndex = seenGatewaySteps.get(expectedName);
       assert.ok(
-        seenGatewaySteps.has(expectedName),
+        verifyIndex !== undefined,
         `${jobLabel} is missing required verification step: ${expectedName}`,
+      );
+      assert.ok(
+        upStepIndex < verifyIndex,
+        `${jobLabel} startup step (id: up) must run before ${expectedName}`,
       );
     }
   }
@@ -1002,18 +1036,20 @@ function expandWorkflowJobNames(workflow) {
         const step = steps[index];
         if (step.run === null) continue;
         for (const cmd of splitSimpleShellCommands(step.run)) {
-          if (DOCKER_BUILD_CMD_PATTERN.test(cmd)) {
-            dockerBuildEntries.push({ stepIndex: index, cmd });
+          const words = tokenizeShellWords(cmd);
+          const argStart = findDockerBuildArgStart(words);
+          if (argStart >= 0) {
+            dockerBuildEntries.push({ stepIndex: index, cmd, words, argStart });
           }
         }
       }
       assert.ok(dockerBuildEntries.length >= 1, "Container Gate must build the container image");
-      for (const { stepIndex, cmd } of dockerBuildEntries) {
+      for (const { stepIndex, cmd, words, argStart } of dockerBuildEntries) {
         assert.ok(
           firstSetupQemuIdx < stepIndex,
           "Container Gate QEMU setup must run before docker build",
         );
-        const platforms = extractDockerBuildPlatforms(cmd);
+        const platforms = extractDockerBuildPlatforms(words, argStart);
         assert.ok(
           platforms.length >= 1 && platforms.every((value) => MATRIX_PLATFORM_EXPR_PATTERN.test(value)),
           `Container Gate docker build must pass --platform matrix.platform: ${cmd}`,
@@ -1116,6 +1152,15 @@ function assertCiQualificationGates(workflow) {
 }
 
 function assertReleaseWorkflowGates(releaseWorkflow) {
+  const jobsHeader = releaseWorkflow.indexOf("\njobs:\n");
+  assert.ok(jobsHeader >= 0, "release.yml must have a jobs: section");
+  const workflowHeader = releaseWorkflow.slice(0, jobsHeader);
+  assert.doesNotMatch(
+    structuralYamlLines(workflowHeader).join("\n"),
+    WORKFLOW_DEFAULTS_PATTERN,
+    "release.yml must not override default fail-fast shell with workflow defaults:",
+  );
+
   const jobs = splitWorkflowJobs(releaseWorkflow);
   const releaseMetadata = jobs.get("release-metadata");
   const qualityGates = jobs.get("quality-gates");
@@ -1141,6 +1186,11 @@ function assertReleaseWorkflowGates(releaseWorkflow) {
       hasJobLevelConditionOrContinue(block),
       false,
       `${name} must not override gate failures with if: or continue-on-error:`,
+    );
+    assert.equal(
+      jobProperties(block).entries.some((item) => item.key === "defaults"),
+      false,
+      `${name} must not override default fail-fast shell with job defaults:`,
     );
   }
 
@@ -1179,15 +1229,11 @@ function assertReleaseWorkflowGates(releaseWorkflow) {
     null,
     "release-metadata pairing step must use default fail-fast bash shell",
   );
-  const pairingScript = stripShellComments(pairingStep.run ?? "");
-  assert.doesNotMatch(
-    pairingScript,
-    DISABLE_ERREXIT_PATTERN,
-    "release-metadata pairing step must not disable fail-fast error handling",
-  );
-  assert.ok(
-    nonEmptyShellLines(pairingStep.run ?? "").includes("node scripts/supported-pairing.mjs release-ready"),
-    "release-metadata pairing step must run standalone supported-pairing.mjs release-ready",
+  const pairingLines = nonEmptyShellLines(pairingStep.run ?? "");
+  assert.equal(
+    pairingLines[0],
+    "node scripts/supported-pairing.mjs release-ready",
+    "release-metadata pairing step must run standalone supported-pairing.mjs release-ready as its first command",
   );
 
   const manifestSteps = splitJobSteps(manifest, "docker-manifest");
@@ -1344,6 +1390,13 @@ describe("pre-publication qualification gates", () => {
     assert.notEqual(foldedGatewayCondition, workflow);
     assert.doesNotThrow(() => assertCiQualificationGates(foldedGatewayCondition));
 
+    const multilinePlainExprCondition = workflow.replace(
+      "        if: ${{ !cancelled() && steps.up.outcome == 'success' }}\n",
+      "        if: ${{ !cancelled()\n          && steps.up.outcome == 'success' }}\n",
+    );
+    assert.notEqual(multilinePlainExprCondition, workflow);
+    assert.doesNotThrow(() => assertCiQualificationGates(multilinePlainExprCondition));
+
     // Matrix expansion is scoped to each job block, so dropping linux/arm64 from
     // Container Gate cannot be masked by the main-only docker job's matrix.
     const containerStart = workflow.indexOf("\n  container:\n");
@@ -1431,6 +1484,23 @@ describe("pre-publication qualification gates", () => {
     assert.throws(
       () => assertCiQualificationGates(secondBuildxWrongPlatform),
       /Container Gate docker build must pass --platform matrix\.platform/,
+    );
+
+    const wrappedBuildWrongPlatform = workflow.replace(
+      '          docker save --output /tmp/ferrum-foundry-image.tar ferrum-foundry:ci\n',
+      '          time docker build --platform linux/amd64 --tag ferrum-foundry:ci .\n          docker save --output /tmp/ferrum-foundry-image.tar ferrum-foundry:ci\n',
+    );
+    assert.notEqual(wrappedBuildWrongPlatform, workflow);
+    assert.throws(
+      () => assertCiQualificationGates(wrappedBuildWrongPlatform),
+      /Container Gate docker build must pass --platform matrix\.platform/,
+    );
+
+    const renamedGatewayUpId = workflow.replace("        id: up\n", "        id: started\n");
+    assert.notEqual(renamedGatewayUpId, workflow);
+    assert.throws(
+      () => assertCiQualificationGates(renamedGatewayUpId),
+      /must define an unconditional startup step with id: up/,
     );
 
     // A nested `node: 24` under the Node 22 include row cannot impersonate a missing Node 24 leg.
@@ -1744,10 +1814,30 @@ describe("pre-publication qualification gates", () => {
     // Commenting out or swallowing failures in the ordering or pairing-readiness command must fail closed.
     const foldedOrderCommand = releaseWorkflow.replace(
       "        run: node scripts/release-run-order.mjs wait\n",
-      "        run: >-\n          # wait for older runs\n            node scripts/release-run-order.mjs wait\n",
+      "        run: >-\n          # wait for older runs\n            \n          node scripts/release-run-order.mjs wait\n",
     );
     assert.notEqual(foldedOrderCommand, releaseWorkflow);
     assert.doesNotThrow(() => assertReleaseWorkflowGates(foldedOrderCommand));
+
+    const workflowDefaultsShell = releaseWorkflow.replace(
+      "\njobs:\n",
+      "\ndefaults:\n  run:\n    shell: 'bash {0}'\n\njobs:\n",
+    );
+    assert.notEqual(workflowDefaultsShell, releaseWorkflow);
+    assert.throws(
+      () => assertReleaseWorkflowGates(workflowDefaultsShell),
+      /must not override default fail-fast shell with workflow defaults/,
+    );
+
+    const jobDefaultsShell = releaseWorkflow.replace(
+      "  docker-manifest:\n",
+      "  docker-manifest:\n    defaults:\n      run:\n        shell: 'bash {0}'\n",
+    );
+    assert.notEqual(jobDefaultsShell, releaseWorkflow);
+    assert.throws(
+      () => assertReleaseWorkflowGates(jobDefaultsShell),
+      /must not override default fail-fast shell with job defaults/,
+    );
 
     for (const [replacement, pattern] of [
       [
@@ -1782,7 +1872,11 @@ describe("pre-publication qualification gates", () => {
       ],
       [
         "          set +e\n          node scripts/supported-pairing.mjs release-ready\n",
-        /must not disable fail-fast error handling/,
+        /release-metadata pairing step must run standalone supported-pairing\.mjs release-ready/,
+      ],
+      [
+        "          if\n            node scripts/supported-pairing.mjs release-ready\n          then\n            true\n          fi\n",
+        /release-metadata pairing step must run standalone supported-pairing\.mjs release-ready/,
       ],
     ]) {
       const mutated = releaseWorkflow.replace(
