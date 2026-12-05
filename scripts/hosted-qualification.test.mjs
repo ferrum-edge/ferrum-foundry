@@ -11,13 +11,13 @@ const LEADING_SPACES_PATTERN = /^ */;
 const WORKFLOW_CALL_PATTERN = /^ {2}workflow_call:$/m;
 const ANY_IF_OR_CONTINUE_PATTERN = /(?:^|[\s,{]|-\s+)['"]?(?:if|continue-on-error)['"]?\s*:/m;
 const MATRIX_EXCLUDE_PATTERN = /(?:^|[\s,{])['"]?exclude['"]?\s*:/m;
-const BLOCK_SCALAR_HEADER_PATTERN = /^(\s*)(?:-\s+)?['"]?[A-Za-z0-9_-]+['"]?\s*:\s*[|>][+-]?\s*(?:#.*)?$/;
+const BLOCK_SCALAR_HEADER_PATTERN = /^(\s*(?:-\s+)?)['"]?[A-Za-z0-9_-]+['"]?\s*:\s*[|>](?:[+-]?\d?|\d[+-]?)\s*(?:#.*)?$/;
 const INLINE_RUN_STEP_PATTERN = /^\s*(?:-\s+)?['"]?run['"]?\s*:/;
 const GH_EXPRESSION_PATTERN = /\$\{\{[\s\S]*?\}\}/g;
-const NODE_MATRIX_PATTERN = /^\s+- node: (\S+)$/gm;
-const PLATFORM_MATRIX_PATTERN = /^\s+- platform: (\S+)$/gm;
-const MODE_MATRIX_PATTERN = /^\s+mode: \[([^\]]+)\]$/m;
-const BROWSER_MATRIX_PATTERN = /^\s+browser: \[([^\]]+)\]$/m;
+const NODE_MATRIX_PATTERN = /^\s+- ['"]?node['"]?\s*:\s*(\S+)$/gm;
+const PLATFORM_MATRIX_PATTERN = /^\s+- ['"]?platform['"]?\s*:\s*(\S+)$/gm;
+const MODE_MATRIX_PATTERN = /^\s+['"]?mode['"]?\s*:\s*\[([^\]]+)\]$/m;
+const BROWSER_MATRIX_PATTERN = /^\s+['"]?browser['"]?\s*:\s*\[([^\]]+)\]$/m;
 const LIST_SEPARATOR_PATTERN = /,\s*/;
 const YAML_JOB_ID_PATTERN = /^[A-Za-z_][A-Za-z0-9_-]*$/;
 const YAML_KEY_LINE_PATTERN = /^(\s*)(['"]?)([A-Za-z0-9_-]+)\2\s*:(.*)$/;
@@ -169,27 +169,54 @@ function parseJobNeeds(block) {
   return deps;
 }
 
+function extractJobPropertyBlock(block, key) {
+  const { propIndent, entries } = jobProperties(block);
+  const entry = entries.find((item) => item.key === key);
+  if (!entry) return "";
+  const lines = block.split("\n");
+  const collected = [lines[entry.lineIndex]];
+  for (let index = entry.lineIndex + 1; index < lines.length; index += 1) {
+    const line = lines[index];
+    const trimmed = line.trim();
+    if (trimmed === "" || trimmed.startsWith("#")) {
+      collected.push(line);
+      continue;
+    }
+    const indent = LEADING_SPACES_PATTERN.exec(line)[0].length;
+    if (indent <= propIndent && !YAML_LIST_ITEM_PATTERN.test(line)) break;
+    collected.push(line);
+  }
+  return collected.join("\n");
+}
+
 function expandWorkflowJobNames(workflow) {
   const jobBlocks = splitWorkflowJobs(workflow);
   const expandedToJob = new Map();
   for (const [id, block] of jobBlocks) {
     const name = getJobScalarProperty(block, "name");
     if (!name) continue;
+    const strategyText = structuralYamlLines(extractJobPropertyBlock(block, "strategy")).join("\n");
     let expanded;
     if (name === "Quality Gate (Node ${{ matrix.node }})") {
-      const nodes = [...block.matchAll(NODE_MATRIX_PATTERN)].map((match) => match[1]);
+      const nodes = [...strategyText.matchAll(NODE_MATRIX_PATTERN)].map((match) =>
+        unquoteYamlScalar(match[1]),
+      );
       expanded = nodes.map((node) => `Quality Gate (Node ${node})`);
     } else if (name === "Container Gate (${{ matrix.platform }})") {
-      const platforms = [...block.matchAll(PLATFORM_MATRIX_PATTERN)].map((match) => match[1]);
+      const platforms = [...strategyText.matchAll(PLATFORM_MATRIX_PATTERN)].map((match) =>
+        unquoteYamlScalar(match[1]),
+      );
       expanded = platforms.map((platform) => `Container Gate (${platform})`);
     } else if (name === "Gateway Modes (${{ matrix.mode }})") {
-      const modes = (MODE_MATRIX_PATTERN.exec(block)?.[1] ?? "")
+      const modes = (MODE_MATRIX_PATTERN.exec(strategyText)?.[1] ?? "")
         .split(LIST_SEPARATOR_PATTERN)
+        .map(unquoteYamlScalar)
         .filter(Boolean);
       expanded = modes.map((mode) => `Gateway Modes (${mode})`);
     } else if (name === "Critical Journeys (${{ matrix.browser }})") {
-      const browsers = (BROWSER_MATRIX_PATTERN.exec(block)?.[1] ?? "")
+      const browsers = (BROWSER_MATRIX_PATTERN.exec(strategyText)?.[1] ?? "")
         .split(LIST_SEPARATOR_PATTERN)
+        .map(unquoteYamlScalar)
         .filter(Boolean);
       expanded = browsers.map((browser) => `Critical Journeys (${browser})`);
     } else {
@@ -449,6 +476,16 @@ describe("pre-publication qualification gates", () => {
       /Container Gate \(linux\/arm64\)/,
     );
 
+    // Shell text inside a step's `run:` block cannot impersonate a missing matrix leg.
+    const arm64OnlyInShellText = withoutArm64Container.replace(
+      "    steps:\n",
+      "    steps:\n      - name: Fake platform text\n        run: |\n          cat <<'EOF'\n          - platform: linux/arm64\n          EOF\n",
+    );
+    assert.throws(
+      () => assertCiQualificationGates(arm64OnlyInShellText),
+      /Container Gate \(linux\/arm64\)/,
+    );
+
     // Excluding a browser leg from Critical Journeys (unquoted or quoted) must fail closed.
     for (const excludeKey of ["exclude", '"exclude"', "'exclude'"]) {
       const withExcludedWebkit = workflow.replace(
@@ -579,6 +616,26 @@ describe("pre-publication qualification gates", () => {
     assert.notEqual(flowSourceStep, workflow);
     assert.throws(
       () => assertCiQualificationGates(flowSourceStep),
+      /flow-style YAML mappings/,
+    );
+
+    // Sibling step fields following `- run: |` must still be scanned for `if:` and flow mappings.
+    const runFirstWithIf = workflow.replace(
+      "      - name: Bind the checkout to the hosted workflow source\n",
+      "      - run: |\n          echo hi\n        if: false\n      - name: Bind the checkout to the hosted workflow source\n",
+    );
+    assert.notEqual(runFirstWithIf, workflow);
+    assert.throws(
+      () => assertCiQualificationGates(runFirstWithIf),
+      /Qualification Source and its steps must not be conditional/,
+    );
+    const runFirstWithFlowEnv = workflow.replace(
+      "      - name: Bind the checkout to the hosted workflow source\n",
+      "      - run: |\n          echo hi\n        env: { FOO: bar }\n      - name: Bind the checkout to the hosted workflow source\n",
+    );
+    assert.notEqual(runFirstWithFlowEnv, workflow);
+    assert.throws(
+      () => assertCiQualificationGates(runFirstWithFlowEnv),
       /flow-style YAML mappings/,
     );
   });
