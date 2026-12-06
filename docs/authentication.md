@@ -71,8 +71,8 @@ Do not expose the BFF port to an untrusted network. Terminate TLS at the
 identity proxy, strip every identity and proof header the client sends, inject
 the trusted values after authentication, and firewall the BFF so only that
 proxy can connect. When the proxy runs on the same host, set
-`FERRUM_BIND_ADDRESS` (default `0.0.0.0`) to a loopback or private address such
-as `127.0.0.1` or `::1`. The container image's healthcheck probes
+`FERRUM_BIND_ADDRESS` (default `0.0.0.0` under `NODE_ENV=production`) to a
+loopback or private address such as `127.0.0.1` or `::1`. The container image's healthcheck probes
 `127.0.0.1`, so a bind to any other address needs that healthcheck overridden;
 see [Docker Compose example](deployment.md#4-docker-compose-example).
 Configure the proxy to revoke a user's session as soon as the identity provider
@@ -596,7 +596,9 @@ at `http://127.0.0.1:$PORT` is not sent to `http://localhost:$VITE_DEV_PORT`.
 The development examples use `localhost` for both. On dual-stack hosts Vite's
 `localhost` bind may resolve to `[::1]`, so `http://127.0.0.1:$VITE_DEV_PORT`
 is refused. Set `VITE_DEV_HOST=127.0.0.1` to force IPv4, and use the same host
-in `VITE_BFF_URL`. Binding a non-loopback address is an explicit opt-in; see
+in `VITE_BFF_URL`. Outside production both servers listen on loopback by
+default (`VITE_DEV_HOST` and `FERRUM_BIND_ADDRESS`); binding a non-loopback
+address is an explicit opt-in; see
 [Local Development](../README.md#local-development).
 
 ## Downstream claims

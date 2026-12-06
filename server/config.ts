@@ -338,8 +338,13 @@ function parseCidrs(value: string | undefined): string[] {
   return cidrs;
 }
 
-function parseBindAddress(value: string | undefined): string {
-  const address = value ?? '0.0.0.0';
+function parseBindAddress(value: string | undefined, isProduction: boolean): string {
+  // Outside production (`npm run dev`, or `npm start` without NODE_ENV) the BFF
+  // accepts the development sign-in token, so it listens on loopback only
+  // (`localhost`: Fastify binds both 127.0.0.1 and ::1), like Vite's
+  // VITE_DEV_HOST default. Any other interface is an explicit opt-in. The
+  // container image runs with NODE_ENV=production and keeps 0.0.0.0.
+  const address = value ?? (isProduction ? '0.0.0.0' : 'localhost');
   // A literal address (or the loopback alias) keeps the listening interface an
   // explicit deployment decision instead of an implicit all-interfaces bind.
   if (address === 'localhost' || isIP(address) !== 0) return address;
@@ -587,7 +592,7 @@ function parseBaseConfig(): Config {
     writeTimeout: parseInteger('FERRUM_WRITE_TIMEOUT', DEFAULT_WRITE_TIMEOUT, 100, 3_600_000),
     uploadTimeout: parseInteger('FERRUM_UPLOAD_TIMEOUT', DEFAULT_UPLOAD_TIMEOUT, 1000, 3_600_000),
     port: parseInteger('PORT', 3001, 1, 65_535),
-    bindAddress: parseBindAddress(optionalEnv('FERRUM_BIND_ADDRESS')),
+    bindAddress: parseBindAddress(optionalEnv('FERRUM_BIND_ADDRESS'), isProduction),
     shutdownTimeout: parseInteger('FERRUM_SHUTDOWN_TIMEOUT', 10_000, 1000, 300_000),
     maxLargeUploads,
     maxActiveUploads,

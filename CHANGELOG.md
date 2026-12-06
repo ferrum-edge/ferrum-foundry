@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **The development BFF listens on loopback by default.** Outside
+  `NODE_ENV=production`, `FERRUM_BIND_ADDRESS` now defaults to `localhost`
+  (127.0.0.1 and ::1) instead of `0.0.0.0`. `npm run dev` previously exposed
+  the BFF port, with its development sign-in token and authenticated admin
+  proxy, on every network interface, although the development docs treat a
+  non-loopback bind as an explicit opt-in. The container image and any
+  `NODE_ENV=production` start keep `0.0.0.0`; set `FERRUM_BIND_ADDRESS`
+  explicitly to listen elsewhere.
+
 ### Fixed
 
 - **The starter demo can be signed in to from a browser (#777).** Getting

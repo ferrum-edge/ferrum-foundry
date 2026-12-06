@@ -103,7 +103,7 @@ Durations are integers.
 | `FERRUM_JWT_SECRET` | Yes | - | 32 UTF-8 bytes or more, not blank, not a published placeholder (see below) | HS256 key for downstream admin JWTs. Must equal the gateway's `FERRUM_ADMIN_JWT_SECRET`. Used verbatim, like the gateway: surrounding whitespace is part of the key |
 | `PORT` | No | `3001` (`8080` in the image) | 1-65535 | BFF listen port |
 | `NODE_ENV` | No | unset (`production` in the image) | any string | `production` turns on production logging, static SPA serving, secure cookies, one-hop proxy trust, the static-auth refusal, the published development secret refusal, and the plaintext admin URL refusal |
-| `FERRUM_BIND_ADDRESS` | No | `0.0.0.0` | literal IPv4/IPv6 address or `localhost` | Interface the BFF listens on |
+| `FERRUM_BIND_ADDRESS` | No | `0.0.0.0` with `NODE_ENV=production` (the image); `localhost` otherwise | literal IPv4/IPv6 address or `localhost` | Interface the BFF listens on. `localhost` listens on both `127.0.0.1` and `::1`, so a development BFF is not reachable from the network unless you set an address |
 
 Published placeholder secrets. The BFF refuses to start when
 `FERRUM_JWT_SECRET`, `FERRUM_TRUSTED_PROXY_SECRET`, or `FERRUM_BFF_AUTH_TOKEN`

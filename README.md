@@ -264,6 +264,7 @@ Common optional variables:
 | `PORT` | `3001` | BFF port. Vite also proxies `/api` to it when `VITE_BFF_URL` is unset |
 | `VITE_DEV_HOST` | `localhost` | Vite listen address: `localhost`, `127.0.0.1`, `::1`, or an explicit IP. A non-loopback address (`0.0.0.0`, `::`) is an explicit opt-in |
 | `VITE_DEV_PORT` | `5173` | Vite port (1-65535) |
+| `FERRUM_BIND_ADDRESS` | `localhost` | BFF listen address. Outside `NODE_ENV=production` the BFF listens on loopback (`127.0.0.1` and `::1`); a non-loopback address (`0.0.0.0`, `::`) is an explicit opt-in |
 | `VITE_BFF_URL` | `http://localhost:$PORT` | `http`/`https` origin Vite proxies `/api` to; overrides `PORT` |
 | `FERRUM_JWT_TTL` | `900` | JWT lifetime in seconds |
 | `FERRUM_JWT_ROLE` | `admin` | Development role: `viewer`, `operator`, or `admin` |

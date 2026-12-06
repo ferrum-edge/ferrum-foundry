@@ -263,11 +263,34 @@ describe('config', () => {
       namespaceScanMaxPages: 50,
       gatewayMaxConnections: 128,
       port: 3001,
-      bindAddress: '0.0.0.0',
+      bindAddress: 'localhost',
       shutdownTimeout: 10_000,
       authMode: 'static',
       allowRuntimeSettings: false,
     });
+  });
+
+  it('listens on loopback by default outside production and on every interface in production', async () => {
+    clearTestEnv();
+    setValidEnv();
+    expect((await loadModule()).loadConfig().bindAddress).toBe('localhost');
+
+    clearTestEnv();
+    setValidEnv({ NODE_ENV: 'development' });
+    expect((await loadModule()).loadConfig().bindAddress).toBe('localhost');
+
+    clearTestEnv();
+    setProductionEnv();
+    expect((await loadModule()).loadConfig().bindAddress).toBe('0.0.0.0');
+
+    // A non-loopback bind outside production stays available as an explicit opt-in.
+    clearTestEnv();
+    setValidEnv({ FERRUM_BIND_ADDRESS: '0.0.0.0' });
+    expect((await loadModule()).loadConfig().bindAddress).toBe('0.0.0.0');
+
+    clearTestEnv();
+    setProductionEnv({ FERRUM_BIND_ADDRESS: '127.0.0.1' });
+    expect((await loadModule()).loadConfig().bindAddress).toBe('127.0.0.1');
   });
 
   it('accepts an explicit literal listening interface', async () => {
@@ -290,7 +313,7 @@ describe('config', () => {
       const { loadConfig } = await loadModule();
       if (address === '') {
         // An empty value is indistinguishable from an unset variable.
-        expect(loadConfig().bindAddress).toBe('0.0.0.0');
+        expect(loadConfig().bindAddress).toBe('localhost');
       } else {
         expect(() => loadConfig()).toThrow(FERRUM_BIND_ADDRESS_INVALID_PATTERN);
       }
