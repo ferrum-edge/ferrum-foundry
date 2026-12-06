@@ -89,8 +89,22 @@ test.describe("authorization through the identity proxy", () => {
             page.request.get("/oauth2/sign_out", { headers: { "Sec-Fetch-Site": site }, maxRedirects: 0 }),
         })),
       ];
-      const cookieBefore = (await context.cookies()).find((c) => c.name === "ferrum_demo_identity")?.value;
-      expect(cookieBefore).toBe("viewer");
+      // The identity cookie is HttpOnly and SameSite=Strict, and a request
+      // header still takes precedence over it.
+      const identityCookie = (await context.cookies()).find((c) => c.name === "ferrum_demo_identity");
+      expect(identityCookie?.value).toBe("viewer");
+      expect(identityCookie?.httpOnly).toBe(true);
+      expect(identityCookie?.sameSite).toBe("Strict");
+      // (Sent outside the browser's session, with the cookie alone and then with
+      // the header too, so the browser's own session is not touched.)
+      const sessionRole = async (headers: Record<string, string>) => {
+        const response = await fetch(new URL("/api/auth/session", page.url()), { headers });
+        expect(response.status).toBe(200);
+        return ((await response.json()) as { principal: { role: string } }).principal.role;
+      };
+      const cookieOnly = { Cookie: `ferrum_demo_identity=${identityCookie?.value}` };
+      expect(await sessionRole(cookieOnly)).toBe("viewer");
+      expect(await sessionRole({ ...cookieOnly, [IDENTITY_HEADER]: "admin" })).toBe("admin");
       for (const { status, send } of refused) {
         const response = await send();
         expect(response.status()).toBe(status);

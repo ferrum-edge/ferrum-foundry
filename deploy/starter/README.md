@@ -33,7 +33,7 @@ different pairing. CI runs the starter with the image under test.
 | | `production` | `demo` |
 | --- | --- | --- |
 | Reverse proxy | nginx, TLS on :443 | nginx, plain HTTP on loopback |
-| Identity | oauth2-proxy against your OIDC provider | a local stub keyed by a request header |
+| Identity | oauth2-proxy against your OIDC provider | a local stub keyed by a request header (curl, CI) or the browser's sign-in cookie |
 | Gateway | yours — run the Ferrum Edge release in the published pairing you deploy | a disposable SQLite Ferrum Edge, the image CI qualifies, pinned by digest |
 | Backend | yours | a disposable echo origin |
 | Data | yours | throwaway; `down -v` removes it |
