@@ -399,15 +399,14 @@ async function runWalkthrough(session) {
 /* ------------------------------------------------------------------ */
 
 /**
- * The IDs of the gateway's successful audit events for creating the starter
+ * The gateway's successful audit events (`id`, `ts`) for creating the starter
  * route in the namespace, as the scoped administrator reads them through
- * Foundry (`GET /api/proxy/audit`, Edge's `GET /audit`).
+ * Foundry (`GET /api/proxy/audit`, Edge's `GET /audit`), with the time of the
+ * response by the stack's own clock (its `Date` header, in milliseconds).
  */
-export async function routeCreateAuditIds(
+export async function routeCreateAuditEvents(
   headers,
-  fetchImpl = fetch,
-  foundry = FOUNDRY,
-  namespace = NAMESPACE,
+  { fetchImpl = fetch, foundry = FOUNDRY, namespace = NAMESPACE, timeoutMs = 20_000 } = {},
 ) {
   const query = new URLSearchParams({
     resource_type: "proxy",
@@ -417,11 +416,11 @@ export async function routeCreateAuditIds(
   });
   const response = await fetchImpl(new URL(`/api/proxy/audit?${query}`, foundry), {
     headers,
-    signal: AbortSignal.timeout(20_000),
+    signal: AbortSignal.timeout(timeoutMs),
   });
   assert.equal(response.status, 200, `GET /api/proxy/audit returned ${response.status}`);
   const { items = [] } = await response.json();
-  return items
+  const events = items
     .filter(
       (event) =>
         event.action === "create" &&
@@ -429,30 +428,51 @@ export async function routeCreateAuditIds(
         event.namespace === namespace &&
         event.outcome === "success",
     )
-    .map((event) => event.id);
+    .map((event) => ({ id: event.id, ts: event.ts }));
+  return { events, serverTime: Date.parse(response.headers.get("date") ?? "") };
 }
 
 /**
- * Waits for a successful audit event for this run's route create, one not in
- * `before` (the events present before the walkthrough). Edge writes audit rows
- * asynchronously, so the Audit Log is polled within a bound; an event of any
- * other mutation (a backup, say) does not count.
+ * What the audit check compares against, read before the walkthrough: the
+ * route-create events already listed, and the stack's time then. Every run
+ * creates the same route, and Edge can deliver an earlier run's event late
+ * (from its spool), so only an event recorded at or after this time counts.
+ */
+export async function auditBaseline(headers, options = {}) {
+  const { events, serverTime } = await routeCreateAuditEvents(headers, options);
+  assert.ok(Number.isFinite(serverTime), "GET /api/proxy/audit sent no Date header to time the walkthrough by");
+  return { before: new Set(events.map((event) => event.id)), since: serverTime };
+}
+
+/**
+ * Waits for a successful audit event for this run's route create: one not in
+ * the baseline and recorded (`ts`) at or after its time. Edge writes audit rows
+ * asynchronously, so the Audit Log is polled within `timeoutMs`, which bounds
+ * each read and each pause too; an event of any other mutation (a backup, say),
+ * or an earlier run's create delivered late, does not count.
  */
 export async function checkAuditTrail(
   headers,
-  before,
+  { before, since },
   { fetchImpl = fetch, foundry = FOUNDRY, namespace = NAMESPACE, timeoutMs = 30_000, intervalMs = 500 } = {},
 ) {
   const deadline = Date.now() + timeoutMs;
+  const missing = () =>
+    `the Audit Log shows no successful create of ${RESOURCES.proxy} by this run within ${timeoutMs} ms; ` +
+    "is mutation audit enabled on the demo gateway?";
   for (;;) {
-    const ids = await routeCreateAuditIds(headers, fetchImpl, foundry, namespace);
-    if (ids.some((id) => !before.has(id))) return;
-    assert.ok(
-      Date.now() < deadline,
-      `the Audit Log shows no successful create of ${RESOURCES.proxy} within ${timeoutMs} ms; ` +
-        "is mutation audit enabled on the demo gateway?",
-    );
-    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+    const remaining = deadline - Date.now();
+    assert.ok(remaining > 0, missing());
+    let events;
+    try {
+      ({ events } = await routeCreateAuditEvents(headers, { fetchImpl, foundry, namespace, timeoutMs: remaining }));
+    } catch (error) {
+      if (error?.name === "TimeoutError" || error?.name === "AbortError") assert.fail(missing());
+      throw error;
+    }
+    assert.ok(Date.now() <= deadline, missing());
+    if (events.some((event) => !before.has(event.id) && Date.parse(event.ts) >= since)) return;
+    await new Promise((resolve) => setTimeout(resolve, Math.min(intervalMs, Math.max(0, deadline - Date.now()))));
   }
 }
 
@@ -475,10 +495,10 @@ async function main() {
   console.log("\nFirst route:");
   const session = await openSession();
   await removeResources(session);
-  const auditedBefore = new Set(await routeCreateAuditIds(session.headers));
+  const baseline = await auditBaseline(session.headers);
   try {
     await runWalkthrough(session);
-    await checkAuditTrail(session.headers, auditedBefore);
+    await checkAuditTrail(session.headers, baseline);
     record("the Audit Log records the route's creation by the scoped admin");
   } finally {
     await removeResources(session);

@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  auditBaseline,
   checkAuditTrail,
   confirmTarget,
-  routeCreateAuditIds,
   runIdentityBoundary,
   status,
 } from "./starter-journey.mjs";
@@ -60,8 +60,11 @@ test("the journey accepts confirmed HTTPS and genuine loopback targets", () => {
 });
 
 test("the audit check waits for this run's successful route create and ignores other events", async () => {
+  const started = Date.parse("2026-12-06T04:00:00Z");
+  const at = (offsetMs) => new Date(started + offsetMs).toISOString();
   const event = (id, fields = {}) => ({
     id,
+    ts: at(1_500),
     action: "create",
     resource_type: "proxy",
     resource_id: "starter-route",
@@ -70,39 +73,74 @@ test("the audit check waits for this run's successful route create and ignores o
     ...fields,
   });
   const pages = [
-    [event("old")],
+    [event("old", { ts: at(-60_000) })],
     [
-      event("old"),
+      event("old", { ts: at(-60_000) }),
       event("other-namespace", { namespace: "elsewhere" }),
       event("failed", { outcome: "failure" }),
       event("backup", { action: "backup", resource_id: "starter-route" }),
+      // An earlier run's create, delivered late from the gateway's spool.
+      event("earlier-run", { ts: at(-20_000) }),
     ],
-    [event("old"), event("new")],
+    [event("old", { ts: at(-60_000) }), event("earlier-run", { ts: at(-20_000) }), event("new")],
   ];
   const urls = [];
   const fetchImpl = async (url) => {
     urls.push(String(url));
-    return Response.json({ items: pages[Math.min(urls.length - 1, pages.length - 1)] });
+    return Response.json(
+      { items: pages[Math.min(urls.length - 1, pages.length - 1)] },
+      { headers: { date: new Date(started).toUTCString() } },
+    );
   };
   const options = { fetchImpl, foundry: "http://127.0.0.1:8088", timeoutMs: 5_000, intervalMs: 1 };
-  const before = new Set(await routeCreateAuditIds({}, fetchImpl, "http://127.0.0.1:8088"));
-  assert.deepEqual([...before], ["old"]);
-  await checkAuditTrail({}, before, options);
-  assert.equal(urls.length, 3, "it polled until the new event appeared");
+  const baseline = await auditBaseline({}, options);
+  assert.deepEqual([...baseline.before], ["old"]);
+  assert.equal(baseline.since, started);
+  await checkAuditTrail({}, baseline, options);
+  assert.equal(urls.length, 3, "it polled until this run's event appeared, past the late earlier-run event");
   const query = new URL(urls[0]).searchParams;
   assert.equal(query.get("resource_id"), "starter-route");
   assert.equal(query.get("action"), "create");
 });
 
 test("the audit check fails when no new successful create appears in time", async () => {
+  const baseline = { before: new Set(), since: Date.parse("2026-12-06T04:00:00Z") };
   const fetchImpl = async () => Response.json({ items: [] });
   await assert.rejects(
-    checkAuditTrail({}, new Set(), { fetchImpl, foundry: "http://127.0.0.1:8088", timeoutMs: 20, intervalMs: 5 }),
-    /Audit Log shows no successful create of starter-route/,
+    checkAuditTrail({}, baseline, { fetchImpl, foundry: "http://127.0.0.1:8088", timeoutMs: 20, intervalMs: 5 }),
+    /Audit Log shows no successful create of starter-route by this run/,
+  );
+  // Only a late event from an earlier run: not this run's.
+  const late = async () =>
+    Response.json({
+      items: [{ id: "earlier-run", ts: "2026-12-06T03:59:40.000Z", action: "create", resource_id: "starter-route",
+        namespace: "ferrum-foundry-demo", outcome: "success" }],
+    });
+  await assert.rejects(
+    checkAuditTrail({}, baseline, { fetchImpl: late, foundry: "http://127.0.0.1:8088", timeoutMs: 20, intervalMs: 5 }),
+    /by this run/,
+  );
+  // A matching answer that arrives after the poll budget does not count.
+  const slow = async () => {
+    await new Promise((resolve) => setTimeout(resolve, 70));
+    return Response.json({
+      items: [{ id: "new", ts: "2026-12-06T04:00:01.000Z", action: "create", resource_id: "starter-route",
+        namespace: "ferrum-foundry-demo", outcome: "success" }],
+    });
+  };
+  await assert.rejects(
+    checkAuditTrail({}, baseline, { fetchImpl: slow, foundry: "http://127.0.0.1:8088", timeoutMs: 10, intervalMs: 1 }),
+    /by this run within 10 ms/,
   );
   const refused = async () => new Response("", { status: 403 });
   await assert.rejects(
-    checkAuditTrail({}, new Set(), { fetchImpl: refused, foundry: "http://127.0.0.1:8088", timeoutMs: 20 }),
+    checkAuditTrail({}, baseline, { fetchImpl: refused, foundry: "http://127.0.0.1:8088", timeoutMs: 20 }),
     /GET \/api\/proxy\/audit returned 403/,
+  );
+  // The baseline needs the stack's time.
+  await assert.rejects(
+    auditBaseline({}, { fetchImpl: async () => new Response(JSON.stringify({ items: [] }), { status: 200 }),
+      foundry: "http://127.0.0.1:8088" }),
+    /no Date header/,
   );
 });

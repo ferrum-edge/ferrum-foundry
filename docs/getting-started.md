@@ -279,7 +279,16 @@ you created, **Health** shows Foundry's connection to the gateway, and
 create or update, with the actor and outcome. Sign in as the demo **admin** to
 read them: the page is in every role's navigation, but the gateway serves
 audit rows only to an admin, so **operator** and **viewer** get an access error
-there. The demo gateway turns
+there. The demo takes the identity from the `X-Demo-Identity` header of step 3,
+so your browser must send `X-Demo-Identity: admin` with its requests to
+`http://127.0.0.1:8088` (without it the page redirects to the demo's sign-in
+note). The same rows from the shell:
+
+```bash
+curl -s -H "$IDENTITY" -H "$NAMESPACE" "$FOUNDRY/api/proxy/audit?limit=20"
+```
+
+The demo gateway turns
 mutation audit on (`FERRUM_ADMIN_AUDIT_ENABLED=true`); Ferrum Edge leaves it
 off by default.
 
