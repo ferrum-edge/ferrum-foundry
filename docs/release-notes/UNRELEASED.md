@@ -16,8 +16,9 @@
 - The deployment starter and the getting-started docs now run the published
   v1.0.0 image by default, for every Foundry-backed starter service, and
   `docs/compatibility.json` records the v1.0.0 publication and its hosted
-  qualification run instead of the pre-publication candidate (see `[Unreleased]`
-  in the changelog).
+  qualification run instead of the pre-publication candidate; the finalized
+  v1.0.0 record is also kept at `docs/release-notes/v1.0.0.compatibility.json`
+  (see `[Unreleased]` in the changelog).
 
 ### Known limitations
 

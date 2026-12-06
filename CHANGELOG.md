@@ -17,11 +17,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`ferrumedge/ferrum-foundry@sha256:71f805ea4a8f4dcefaafc22ec34fedcd76ffbb629cb10447a366a07e3d5df09b`).
   `docs/compatibility.json` records the publication: `status: released`, the
   tag source, image index, platform manifests and GitHub release, with the
-  qualifying `Release` run 47458265401 in `qualification`. The compatibility
+  qualifying `Release` run 47458265401 in `qualification`, and a copy that
+  stays put when the record moves to the next candidate is kept at
+  `docs/release-notes/v1.0.0.compatibility.json`, which the v1.0.0 release
+  notes now link to instead of the rolling record on `main`. The compatibility
   guide, README, getting started, starter README and release-security pages no
   longer describe v1.0.0 as a pending candidate or ask for a locally built
   image. `scripts/supported-pairing.test.mjs` now fails when a released record
-  and the starter's default image disagree.
+  and the effective image of any Foundry-backed starter service disagree (merge
+  keys resolved, quoted keys read as Compose reads them).
 
 ## [1.0.0] - 2026-12-04
 

@@ -230,6 +230,11 @@ publication records (`v0.4.0.compatibility.json` through
 (for example, the final
 [v0.5.6 compatibility record](https://github.com/ferrum-edge/ferrum-foundry/blob/211192e61476a21204e5ee93e089d4af1ce454ec/docs/release-notes/v0.5.6.compatibility.json)).
 
+The finalized Foundry v1.0.0 record (published artifacts, `status: "released"`,
+and the tag's qualifying `Release` run) is kept at
+[`release-notes/v1.0.0.compatibility.json`](release-notes/v1.0.0.compatibility.json),
+which does not change when `compatibility.json` moves to the next candidate.
+
 ## Tested support
 
 The gates run on every pull request and again before publication against
