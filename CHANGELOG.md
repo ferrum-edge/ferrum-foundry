@@ -21,9 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   audit collection status need an unrestricted admin. The starter journey (the
   Deployment Starter gate) now polls the scoped admin's Audit Log, within a
   30-second bound, for a successful audit event of this run's route create
-  (one recorded after the run started, so an earlier run's event delivered
-  late does not count), so the gate fails if the demo stops recording
-  mutations.
+  (the event's recorded route must carry the `created_at` this run's create
+  got, so an earlier run's create of the same route, delivered late, does not
+  count), so the gate fails if the demo stops recording mutations.
 
 ## [1.0.0] - 2026-12-04
 
