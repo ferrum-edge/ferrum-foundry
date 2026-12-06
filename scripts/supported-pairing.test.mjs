@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { describe, it } from "node:test";
 import {
@@ -82,6 +83,93 @@ const IDENTITY_DIGEST_OUTPUT_PATTERN =
   /outputs:\n\s+digest: \$\{\{ steps\.identity\.outputs\.digest \}\}/;
 const RELEASE_DIGEST_NEEDS_DOCKER_MANIFEST_PATTERN =
   /RELEASE_DIGEST: \$\{\{ needs\.docker-manifest\.outputs\.digest \}\}/;
+const FOUNDRY_IMAGE_DEFAULT_PATTERN = /\$\{FOUNDRY_IMAGE:-([^}]+)\}/g;
+const COMPOSE_DEFAULT_PATTERN = /^\$\{FOUNDRY_IMAGE:-([^}]+)\}$/;
+// A block-mapping key line: indentation, a plain, single-quoted or double-quoted key, then the rest after ':'.
+const COMPOSE_KEY_PATTERN = /^( *)("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^\s#'"][^:#]*?)\s*:(?:\s+(.*?))?\s*$/;
+
+/** A YAML key as Compose reads it: quotes removed. Escapes are not modelled, so a key using one is refused. */
+function composeKey(raw) {
+  if (raw.startsWith('"')) {
+    if (raw.includes("\\")) throw new Error(`unsupported escaped key ${raw} in the starter Compose file`);
+    return { name: raw.slice(1, -1), quoted: true };
+  }
+  if (raw.startsWith("'")) return { name: raw.slice(1, -1).replaceAll("''", "'"), quoted: true };
+  return { name: raw, quoted: false };
+}
+
+/**
+ * The image each service of the starter's `services:` map runs with FOUNDRY_IMAGE unset: its own `image` key (a
+ * `${FOUNDRY_IMAGE:-default}` reference gives the default), else the image of the service its `<<: *anchor` merge
+ * key names. Keys may be plain or quoted (`"image":` is the same key for Compose). A shape this reader does not model
+ * (a flow mapping for a service, a merge of several anchors, a repeated key, a quoted merge key, a service-level line
+ * that is not a simple `key: value`, such as an explicit `? key`, or an image that is not a plain or quoted scalar on
+ * its key's line, such as an alias, anchor, tag or block scalar) throws, so the check fails rather than passing on a
+ * misread file. The rendered Compose model is compared with it where Compose is installed.
+ */
+function starterServiceImages(compose) {
+  const services = new Map();
+  const anchors = new Map();
+  let inServices = false;
+  let serviceIndent = null;
+  let keyIndent = null;
+  let current = null;
+  for (const line of compose.split("\n")) {
+    if (/^\s*(#.*)?$/.test(line)) continue;
+    if (/^\S/.test(line)) {
+      inServices = /^services\s*:\s*(#.*)?$/.test(line);
+      current = null;
+      continue;
+    }
+    if (!inServices) continue;
+    const match = COMPOSE_KEY_PATTERN.exec(line);
+    const indent = /^ */.exec(line)[0].length;
+    serviceIndent ??= indent;
+    if (indent === serviceIndent) {
+      if (!match) throw new Error(`unsupported service line in the starter Compose file: ${line.trim()}`);
+      const { name } = composeKey(match[2]);
+      const value = (match[3] ?? "").replace(/\s+#.*$/, "");
+      const anchor = /^&([A-Za-z0-9_-]+)$/.exec(value);
+      if (value && !anchor) throw new Error(`service ${name} is not a block mapping in the starter Compose file`);
+      if (services.has(name)) throw new Error(`service ${name} is defined twice in the starter Compose file`);
+      current = { image: null, merge: null };
+      services.set(name, current);
+      if (anchor) anchors.set(anchor[1], name);
+      keyIndent = null;
+      continue;
+    }
+    if (!current || indent < serviceIndent) continue;
+    keyIndent ??= indent;
+    if (indent !== keyIndent) continue; // nested values of a service key
+    if (!match && !/^ *- /.test(line)) {
+      // (A block sequence may sit at its key's indent; anything else at this level is a key form not modelled.)
+      throw new Error(`unsupported service key line in the starter Compose file: ${line.trim()}`);
+    }
+    if (!match) continue;
+    const key = composeKey(match[2]);
+    const value = (match[3] ?? "").replace(/\s+#.*$/, "");
+    if (key.name === "<<") {
+      if (key.quoted) throw new Error("a quoted merge key in the starter Compose file is not modelled");
+      const merge = /^\*([A-Za-z0-9_-]+)$/.exec(value);
+      if (!merge || current.merge !== null) throw new Error("only a single `<<: *anchor` merge key is modelled");
+      current.merge = merge[1];
+    } else if (key.name === "image") {
+      if (current.image !== null) throw new Error("a service repeats its image key in the starter Compose file");
+      if (!value || /^[*&!|>[{]/.test(value)) {
+        throw new Error(`the image of a starter service is not a plain or quoted scalar: ${value || "(empty)"}`);
+      }
+      current.image = value.replace(/^"(.*)"$|^'(.*)'$/, "$1$2");
+    }
+  }
+  const resolve = (name, seen = new Set()) => {
+    const entry = services.get(name);
+    if (!entry || seen.has(name)) return null;
+    seen.add(name);
+    if (entry.image !== null) return COMPOSE_DEFAULT_PATTERN.exec(entry.image)?.[1] ?? entry.image;
+    return entry.merge ? resolve(anchors.get(entry.merge), seen) : null;
+  };
+  return new Map([...services.keys()].map((name) => [name, resolve(name)]));
+}
 const FERRUMEDGE_FERRUM_FOUNDRY_DIGEST_PATTERN = /ferrumedge\/ferrum-foundry@\{digest\}/;
 const NAME_RELEASE_DOCKER_DIGEST_MATRIX_PATTERN =
   /name: release-docker-digest-\$\{\{ matrix\.arch_dir \}\}\n\s+path: \/tmp\/digests\/\*\n\s+if-no-files-found: error\n\s+retention-days: 90/;
@@ -273,6 +361,23 @@ describe("the supported pairing record", () => {
         assert.ok(doc.includes(record.foundry[field]), `compatibility.md names foundry.${field}`);
       }
       assert.ok(!doc.includes("*release step*"), "compatibility.md has no release-step marker");
+      // The starter runs the published release by default, not an older one: every service whose effective
+      // image (FOUNDRY_IMAGE unset, merge keys resolved) is a Foundry image runs the released one.
+      const images = starterServiceImages(repoFile("deploy/starter/compose.yaml"));
+      for (const service of ["foundry", "foundry-demo", "demo-backend"]) {
+        assert.ok(images.has(service), `the starter defines ${service}`);
+        assert.equal(images.get(service), record.foundry.image, `${service} runs the released Foundry image`);
+      }
+      for (const [service, image] of images) {
+        if (image?.includes("ferrum-foundry")) {
+          assert.equal(image, record.foundry.image, `${service} runs the released Foundry image`);
+        }
+      }
+      const defaults = [...repoFile("deploy/starter/compose.yaml").matchAll(FOUNDRY_IMAGE_DEFAULT_PATTERN)]
+        .map((match) => match[1]);
+      for (const image of defaults) {
+        assert.equal(image, record.foundry.image, "the starter's default FOUNDRY_IMAGE is the released image");
+      }
     } else {
       assert.ok(
         repoFile("docs/compatibility.md").includes("*release step*"),
@@ -280,6 +385,20 @@ describe("the supported pairing record", () => {
       );
     }
     assert.deepEqual(record.foundry.platforms, ["linux/amd64", "linux/arm64"]);
+  });
+
+  it("keeps the finalized v1.0.0 record at a version-specific path", () => {
+    // Release notes link to it; compatibility.json itself moves on to the next candidate.
+    const path = "docs/release-notes/v1.0.0.compatibility.json";
+    assert.ok(existsSync(join(REPO_ROOT, path)), `${path} must exist`);
+    const finalized = JSON.parse(repoFile(path));
+    assert.equal(finalized.foundry.version, "1.0.0");
+    assert.equal(finalized.status, "released");
+    assert.deepEqual(validatePairing(finalized), [], "the finalized record is a valid record");
+    if (record.foundry.version === "1.0.0") assert.deepEqual(record, finalized, "it is the current record until then");
+    const notes = repoFile("docs/release-notes/v1.0.0.md");
+    assert.ok(notes.includes(`blob/main/${path}`), "the v1.0.0 notes link to the finalized record");
+    assert.ok(!notes.includes("blob/main/docs/compatibility"), "the v1.0.0 notes do not link to the rolling record");
   });
 
   it("names the locked @playwright/test version as the tested browser", () => {
@@ -441,6 +560,112 @@ describe("the supported pairing record", () => {
     }
   });
 });
+
+describe("the starter Compose image reader", () => {
+  const released = "ferrumedge/ferrum-foundry@sha256:" + "a".repeat(64);
+  const old = "ferrumedge/ferrum-foundry@sha256:" + "b".repeat(64);
+  const compose = (demoImageLine) =>
+    [
+      "services:",
+      "  foundry: &foundry",
+      `    image: \${FOUNDRY_IMAGE:-${released}}`,
+      "    environment:",
+      "      image: not-a-service-key",
+      "  foundry-demo:",
+      "    <<: *foundry",
+      ...(demoImageLine ? [`    ${demoImageLine}`] : []),
+      "  demo-backend:",
+      `    "image": '\${FOUNDRY_IMAGE:-${released}}'`,
+      "networks:",
+      "  default: {}",
+      "",
+    ].join("\n");
+
+  it("resolves merge keys and reads plain and quoted image keys alike", () => {
+    const images = starterServiceImages(compose(null));
+    assert.deepEqual(Object.fromEntries(images), {
+      foundry: released,
+      "foundry-demo": released,
+      "demo-backend": released,
+    });
+  });
+
+  it("sees an override of the merged image in every key spelling Compose accepts", () => {
+    for (const spelling of [`image: ${old}`, `"image": ${old}`, `'image': "${old}"`]) {
+      assert.equal(starterServiceImages(compose(spelling)).get("foundry-demo"), old, spelling);
+    }
+  });
+
+  it("refuses shapes it does not model instead of misreading them", () => {
+    for (const shape of [`"<<": *foundry`, "<<: [*foundry]", `image: ${old}\n    image: ${old}`]) {
+      assert.throws(() => starterServiceImages(compose(shape)), undefined, shape);
+    }
+    assert.throws(() => starterServiceImages(`services:\n  foundry: {image: ${old}}\n`));
+    assert.throws(() => starterServiceImages(`services:\n  "a\\x": &a\n    image: x\n`));
+  });
+
+  it("refuses an explicit image key and an aliased image, which Compose reads as the service's image", () => {
+    // Compose selects the explicit key's value over the merged image, and resolves the alias to the anchored value.
+    assert.throws(() => starterServiceImages(compose(`? image\n    : ${old}`)), /unsupported service key line/);
+    const aliased = compose(null).replace("networks:", `  worker:\n    image: &worker-image ${old}\n  extra:\n    image: *worker-image\nnetworks:`);
+    assert.throws(() => starterServiceImages(aliased), /not a plain or quoted scalar/);
+    for (const value of ["", "!!str x", "|", ">-", `[${old}]`]) {
+      assert.throws(() => starterServiceImages(compose(`image: ${value}`)), /not a plain or quoted scalar/, value);
+    }
+  });
+
+  it("agrees with the Compose model of the starter", { skip: !composeCommand() && "Docker Compose is not installed" }, () => {
+    const rendered = renderStarterCompose(repoFile("deploy/starter/compose.yaml"));
+    const images = starterServiceImages(repoFile("deploy/starter/compose.yaml"));
+    assert.deepEqual(
+      Object.fromEntries([...images].filter(([, image]) => image !== null)),
+      Object.fromEntries(Object.entries(rendered.services).map(([name, service]) => [name, service.image ?? null])
+        .filter(([, image]) => image !== null)),
+    );
+  });
+});
+
+/** `docker compose`, else the standalone `docker-compose`, or null when neither is installed. */
+function composeCommand() {
+  for (const command of [["docker", "compose"], ["docker-compose"]]) {
+    if (spawnSync(command[0], [...command.slice(1), "version"], { encoding: "utf8" }).status === 0) return command;
+  }
+  return null;
+}
+
+/**
+ * The starter's Compose model with FOUNDRY_IMAGE unset and both profiles enabled (`config` renders files only and
+ * needs no daemon). Interpolation reads only the variables set here: the caller's `COMPOSE_*` and FOUNDRY_* settings
+ * are dropped, an empty `--env-file` replaces any .env or `COMPOSE_ENV_FILES`, and placeholder values satisfy the
+ * required variables in a scratch project directory.
+ */
+function renderStarterCompose(text) {
+  const dir = mkdtempSync(join(tmpdir(), "starter-compose-"));
+  try {
+    writeFileSync(join(dir, "compose.yaml"), text);
+    writeFileSync(join(dir, "empty.env"), "");
+    const env = Object.fromEntries(
+      Object.entries(process.env).filter(([name]) => !/^(COMPOSE_|FOUNDRY_|FERRUM_)/.test(name)),
+    );
+    Object.assign(env, {
+      FERRUM_ADMIN_URL: "https://ferrum-admin.internal:9000",
+      FERRUM_JWT_SECRET: "placeholder-secret-at-least-32-characters",
+      FERRUM_TRUSTED_PROXY_SECRET: "placeholder-token-at-least-32-characters",
+    });
+    const [command, ...args] = composeCommand();
+    const result = spawnSync(command, [...args, "-f", join(dir, "compose.yaml"), "--project-directory", dir,
+      "--env-file", join(dir, "empty.env"), "--profile", "demo", "--profile", "production", "config", "--format",
+      "json"], {
+      encoding: "utf8",
+      timeout: 60_000,
+      env,
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
 
 describe("validatePairing", () => {
   const valid = structuredClone(record);
