@@ -635,15 +635,18 @@ function composeCommand() {
 
 /**
  * The starter's Compose model with FOUNDRY_IMAGE unset and both profiles enabled (`config` renders files only and
- * needs no daemon). Placeholder values satisfy the required variables; a scratch project directory keeps a local
- * .env out of it.
+ * needs no daemon). Interpolation reads only the variables set here: the caller's `COMPOSE_*` and FOUNDRY_* settings
+ * are dropped, an empty `--env-file` replaces any .env or `COMPOSE_ENV_FILES`, and placeholder values satisfy the
+ * required variables in a scratch project directory.
  */
 function renderStarterCompose(text) {
   const dir = mkdtempSync(join(tmpdir(), "starter-compose-"));
   try {
     writeFileSync(join(dir, "compose.yaml"), text);
-    const env = { ...process.env };
-    delete env.FOUNDRY_IMAGE;
+    writeFileSync(join(dir, "empty.env"), "");
+    const env = Object.fromEntries(
+      Object.entries(process.env).filter(([name]) => !/^(COMPOSE_|FOUNDRY_|FERRUM_)/.test(name)),
+    );
     Object.assign(env, {
       FERRUM_ADMIN_URL: "https://ferrum-admin.internal:9000",
       FERRUM_JWT_SECRET: "placeholder-secret-at-least-32-characters",
@@ -651,7 +654,8 @@ function renderStarterCompose(text) {
     });
     const [command, ...args] = composeCommand();
     const result = spawnSync(command, [...args, "-f", join(dir, "compose.yaml"), "--project-directory", dir,
-      "--profile", "demo", "--profile", "production", "config", "--format", "json"], {
+      "--env-file", join(dir, "empty.env"), "--profile", "demo", "--profile", "production", "config", "--format",
+      "json"], {
       encoding: "utf8",
       timeout: 60_000,
       env,
