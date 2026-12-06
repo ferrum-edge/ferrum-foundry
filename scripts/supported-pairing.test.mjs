@@ -83,6 +83,50 @@ const IDENTITY_DIGEST_OUTPUT_PATTERN =
 const RELEASE_DIGEST_NEEDS_DOCKER_MANIFEST_PATTERN =
   /RELEASE_DIGEST: \$\{\{ needs\.docker-manifest\.outputs\.digest \}\}/;
 const FOUNDRY_IMAGE_DEFAULT_PATTERN = /\$\{FOUNDRY_IMAGE:-([^}]+)\}/g;
+const COMPOSE_SERVICE_PATTERN = /^ {2}([A-Za-z0-9_.-]+):(?:\s+&([A-Za-z0-9_-]+))?\s*$/;
+const COMPOSE_IMAGE_PATTERN = /^ {4}image:\s*(\S.*?)\s*$/;
+const COMPOSE_MERGE_PATTERN = /^ {4}<<:\s*\*([A-Za-z0-9_-]+)\s*$/;
+const COMPOSE_DEFAULT_PATTERN = /^\$\{FOUNDRY_IMAGE:-([^}]+)\}$/;
+
+/**
+ * The image each service of the starter's `services:` map runs with FOUNDRY_IMAGE unset: its own `image:` (a
+ * `${FOUNDRY_IMAGE:-default}` reference gives the default), else the image of the service its `<<: *anchor` merge
+ * key names. Services are the two-space-indented keys under `services:`.
+ */
+function starterServiceImages(compose) {
+  const services = new Map();
+  const anchors = new Map();
+  let inServices = false;
+  let current = null;
+  for (const line of compose.split("\n")) {
+    if (/^\S/.test(line)) {
+      inServices = line.startsWith("services:");
+      current = null;
+      continue;
+    }
+    if (!inServices) continue;
+    const service = COMPOSE_SERVICE_PATTERN.exec(line);
+    if (service) {
+      current = { image: null, merge: null };
+      services.set(service[1], current);
+      if (service[2]) anchors.set(service[2], service[1]);
+      continue;
+    }
+    if (!current) continue;
+    const image = COMPOSE_IMAGE_PATTERN.exec(line);
+    if (image) current.image = image[1];
+    const merge = COMPOSE_MERGE_PATTERN.exec(line);
+    if (merge) current.merge = merge[1];
+  }
+  const resolve = (name, seen = new Set()) => {
+    const entry = services.get(name);
+    if (!entry || seen.has(name)) return null;
+    seen.add(name);
+    if (entry.image !== null) return COMPOSE_DEFAULT_PATTERN.exec(entry.image)?.[1] ?? entry.image;
+    return entry.merge ? resolve(anchors.get(entry.merge), seen) : null;
+  };
+  return new Map([...services.keys()].map((name) => [name, resolve(name)]));
+}
 const FERRUMEDGE_FERRUM_FOUNDRY_DIGEST_PATTERN = /ferrumedge\/ferrum-foundry@\{digest\}/;
 const NAME_RELEASE_DOCKER_DIGEST_MATRIX_PATTERN =
   /name: release-docker-digest-\$\{\{ matrix\.arch_dir \}\}\n\s+path: \/tmp\/digests\/\*\n\s+if-no-files-found: error\n\s+retention-days: 90/;
@@ -274,10 +318,20 @@ describe("the supported pairing record", () => {
         assert.ok(doc.includes(record.foundry[field]), `compatibility.md names foundry.${field}`);
       }
       assert.ok(!doc.includes("*release step*"), "compatibility.md has no release-step marker");
-      // The starter runs the published release by default, not an older one.
+      // The starter runs the published release by default, not an older one: every service whose effective
+      // image (FOUNDRY_IMAGE unset, merge keys resolved) is a Foundry image runs the released one.
+      const images = starterServiceImages(repoFile("deploy/starter/compose.yaml"));
+      for (const service of ["foundry", "foundry-demo", "demo-backend"]) {
+        assert.ok(images.has(service), `the starter defines ${service}`);
+        assert.equal(images.get(service), record.foundry.image, `${service} runs the released Foundry image`);
+      }
+      for (const [service, image] of images) {
+        if (image?.includes("ferrum-foundry")) {
+          assert.equal(image, record.foundry.image, `${service} runs the released Foundry image`);
+        }
+      }
       const defaults = [...repoFile("deploy/starter/compose.yaml").matchAll(FOUNDRY_IMAGE_DEFAULT_PATTERN)]
         .map((match) => match[1]);
-      assert.ok(defaults.length > 0, "the starter names a default Foundry image");
       for (const image of defaults) {
         assert.equal(image, record.foundry.image, "the starter's default FOUNDRY_IMAGE is the released image");
       }

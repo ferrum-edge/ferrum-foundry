@@ -153,7 +153,9 @@ publish it on another interface or put it behind a public address.
    `compose.yaml` to the same names: oauth2-proxy refuses a sign-in (HTTP 403
    on `/oauth2/callback`) before nginx applies the role map.
 5. Pin `FOUNDRY_IMAGE` to a released digest, and run the Ferrum Edge release
-   named in that published pairing's immutable record linked from
+   that pairing names: the current release and its Edge pairing are in
+   [the released pairing](../../docs/compatibility.md#the-released-pairing), and
+   earlier pairings' immutable records are linked from
    [`docs/compatibility.md#history`](../../docs/compatibility.md#history).
 6. Start the stack, then run the preflight from this directory. Use a shell
    without the contributor `FERRUM_*` exports: Compose, and the preflight,

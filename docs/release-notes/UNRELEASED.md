@@ -13,8 +13,11 @@
 
 ### Changes since v1.0.0
 
-No changes since the published v1.0.0 release are recorded yet. Summarize
-future work from `[Unreleased]` here when preparing the next versioned notes.
+- The deployment starter and the getting-started docs now run the published
+  v1.0.0 image by default, for every Foundry-backed starter service, and
+  `docs/compatibility.json` records the v1.0.0 publication and its hosted
+  qualification run instead of the pre-publication candidate (see `[Unreleased]`
+  in the changelog).
 
 ### Known limitations
 
