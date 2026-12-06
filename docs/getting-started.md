@@ -88,7 +88,10 @@ Open `http://127.0.0.1:8088` (demo) or your public URL (production).
 In production the proxy runs the OIDC flow, maps your groups to a Ferrum role
 and namespace grants, and asserts them to Foundry. In the demo profile a stub
 supplies the identity; the group mapping, grants, and header handling are the
-production ones.
+production ones. The demo opens the stub's sign-in page: choose **admin** to
+follow this walkthrough (**operator** and **viewer** show the narrower roles,
+and **unmapped** is a user the policy refuses). The choice is kept in a cookie
+for that browser until you sign out, which returns you to the same page.
 
 For the curl commands below, the demo stack names an identity with a header:
 

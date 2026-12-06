@@ -21,6 +21,7 @@ const PROXY_CONFIGURATION_IS_READ_ONLY_PATTERN = /proxy configuration is read-on
 const CANCEL_PATTERN = /^cancel$/i;
 const CANNOT_CREATE_EDIT_OR_DELETE_PATTERN = /cannot create, edit, or delete proxies/i;
 const PROXIES_PATTERN = /\/proxies(\?.*)?$/;
+const DEMO_SIGN_IN_PATTERN = /\/oauth2\/start(\?.*)?$/;
 
 const ADMIN_ROUTE = "/api/proxy/proxies?offset=0&limit=1";
 
@@ -41,6 +42,86 @@ test.describe("authorization through the identity proxy", () => {
       headers: { [IDENTITY_HEADER]: "not-a-known-identity" },
     });
     expect(session.status()).toBe(401);
+  });
+
+  test("a browser without the demo header signs in on the stub's sign-in page", async ({
+    browser,
+  }) => {
+    // A browser cannot add X-Demo-Identity, and getting started tells a new
+    // user to open the demo URL (#777). The stub's sign-in page keeps the
+    // chosen identity in a cookie; sign-out forgets it.
+    const context = await browser.newContext({ baseURL: FOUNDRY_URL });
+    try {
+      const page = await context.newPage();
+      await page.goto("/proxies");
+      await expect(page).toHaveURL(DEMO_SIGN_IN_PATTERN);
+      await page.getByRole("button", { name: "viewer", exact: true }).click();
+      await expect(page.getByRole("heading", { name: "Proxies", exact: true })).toBeVisible();
+      const role = async () => {
+        const session = await page.request.get("/api/auth/session");
+        expect(session.status()).toBe(200);
+        return ((await session.json()) as { principal: { role: string } }).principal.role;
+      };
+      expect(await role()).toBe("viewer");
+
+      // Only a POST from the demo's own pages changes the identity: a GET, a
+      // POST from another origin (with or without Fetch Metadata) and one whose
+      // Fetch Metadata is not same-origin are refused, and so is a cross-site
+      // sign-out; each leaves the cookie and the viewer session as they were.
+      // (These API requests send only the headers given here.)
+      const origin = new URL(page.url()).origin;
+      const refused = [
+        { status: 405, send: () => page.request.get("/oauth2/demo-sign-in/admin", { maxRedirects: 0 }) },
+        ...(
+          [
+            { Origin: "https://elsewhere.example" },
+            { Origin: "https://elsewhere.example", "Sec-Fetch-Site": "cross-site" },
+            { Origin: origin, "Sec-Fetch-Site": "same-site" },
+            { Origin: origin, "Sec-Fetch-Site": "cross-site" },
+          ] as Record<string, string>[]
+        ).map((headers) => ({
+          status: 403,
+          send: () => page.request.post("/oauth2/demo-sign-in/admin", { headers, maxRedirects: 0 }),
+        })),
+        ...["cross-site", "same-site"].map((site) => ({
+          status: 403,
+          send: () =>
+            page.request.get("/oauth2/sign_out", { headers: { "Sec-Fetch-Site": site }, maxRedirects: 0 }),
+        })),
+      ];
+      // The identity cookie is HttpOnly and SameSite=Strict, and a request
+      // header still takes precedence over it.
+      const identityCookie = (await context.cookies()).find((c) => c.name === "ferrum_demo_identity");
+      expect(identityCookie?.value).toBe("viewer");
+      expect(identityCookie?.httpOnly).toBe(true);
+      expect(identityCookie?.sameSite).toBe("Strict");
+      // (Sent outside the browser's session, with the cookie alone and then with
+      // the header too, so the browser's own session is not touched.)
+      const sessionRole = async (headers: Record<string, string>) => {
+        const response = await fetch(new URL("/api/auth/session", page.url()), { headers });
+        expect(response.status).toBe(200);
+        return ((await response.json()) as { principal: { role: string } }).principal.role;
+      };
+      const cookieOnly = { Cookie: `ferrum_demo_identity=${identityCookie?.value}` };
+      expect(await sessionRole(cookieOnly)).toBe("viewer");
+      expect(await sessionRole({ ...cookieOnly, [IDENTITY_HEADER]: "admin" })).toBe("admin");
+      for (const { status, send } of refused) {
+        const response = await send();
+        expect(response.status()).toBe(status);
+        expect(response.headers()["set-cookie"]).toBeUndefined();
+        expect((await context.cookies()).find((c) => c.name === "ferrum_demo_identity")?.value).toBe("viewer");
+        expect(await role()).toBe("viewer");
+      }
+
+      // Foundry's own Sign out button ends the BFF session and lands on the
+      // stub's sign-in page, which forgets the identity.
+      await page.getByRole("button", { name: "Sign out" }).click();
+      await expect(page).toHaveURL(DEMO_SIGN_IN_PATTERN);
+      const signedOut = await page.request.get("/api/auth/session", { maxRedirects: 0 });
+      expect(signedOut.status()).toBe(401);
+    } finally {
+      await context.close();
+    }
   });
 
   test("a user authenticated at the IdP but in no Ferrum group is refused", async ({
