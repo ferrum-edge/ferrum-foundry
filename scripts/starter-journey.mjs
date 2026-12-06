@@ -398,6 +398,64 @@ async function runWalkthrough(session) {
 
 /* ------------------------------------------------------------------ */
 
+/**
+ * The IDs of the gateway's successful audit events for creating the starter
+ * route in the namespace, as the scoped administrator reads them through
+ * Foundry (`GET /api/proxy/audit`, Edge's `GET /audit`).
+ */
+export async function routeCreateAuditIds(
+  headers,
+  fetchImpl = fetch,
+  foundry = FOUNDRY,
+  namespace = NAMESPACE,
+) {
+  const query = new URLSearchParams({
+    resource_type: "proxy",
+    resource_id: RESOURCES.proxy,
+    action: "create",
+    limit: "100",
+  });
+  const response = await fetchImpl(new URL(`/api/proxy/audit?${query}`, foundry), {
+    headers,
+    signal: AbortSignal.timeout(20_000),
+  });
+  assert.equal(response.status, 200, `GET /api/proxy/audit returned ${response.status}`);
+  const { items = [] } = await response.json();
+  return items
+    .filter(
+      (event) =>
+        event.action === "create" &&
+        event.resource_id === RESOURCES.proxy &&
+        event.namespace === namespace &&
+        event.outcome === "success",
+    )
+    .map((event) => event.id);
+}
+
+/**
+ * Waits for a successful audit event for this run's route create, one not in
+ * `before` (the events present before the walkthrough). Edge writes audit rows
+ * asynchronously, so the Audit Log is polled within a bound; an event of any
+ * other mutation (a backup, say) does not count.
+ */
+export async function checkAuditTrail(
+  headers,
+  before,
+  { fetchImpl = fetch, foundry = FOUNDRY, namespace = NAMESPACE, timeoutMs = 30_000, intervalMs = 500 } = {},
+) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const ids = await routeCreateAuditIds(headers, fetchImpl, foundry, namespace);
+    if (ids.some((id) => !before.has(id))) return;
+    assert.ok(
+      Date.now() < deadline,
+      `the Audit Log shows no successful create of ${RESOURCES.proxy} within ${timeoutMs} ms; ` +
+        "is mutation audit enabled on the demo gateway?",
+    );
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  }
+}
+
 export async function runIdentityBoundary({
   foundry = FOUNDRY,
   namespace = NAMESPACE,
@@ -417,8 +475,11 @@ async function main() {
   console.log("\nFirst route:");
   const session = await openSession();
   await removeResources(session);
+  const auditedBefore = new Set(await routeCreateAuditIds(session.headers));
   try {
     await runWalkthrough(session);
+    await checkAuditTrail(session.headers, auditedBefore);
+    record("the Audit Log records the route's creation by the scoped admin");
   } finally {
     await removeResources(session);
   }

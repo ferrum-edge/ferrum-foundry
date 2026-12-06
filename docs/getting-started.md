@@ -276,7 +276,10 @@ origin; nothing else changes.
 In the UI: **Proxies**, **Upstreams**, **Plugins**, and **Consumers** show what
 you created, **Health** shows Foundry's connection to the gateway, and
 **Audit Log** shows the record of the changes you just made: one row per
-create or update, with the actor and outcome. The demo gateway turns
+create or update, with the actor and outcome. Sign in as the demo **admin** to
+read them: the page is in every role's navigation, but the gateway serves
+audit rows only to an admin, so **operator** and **viewer** get an access error
+there. The demo gateway turns
 mutation audit on (`FERRUM_ADMIN_AUDIT_ENABLED=true`); Ferrum Edge leaves it
 off by default.
 

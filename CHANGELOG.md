@@ -15,8 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   made", which stayed empty because the demo gateway left Edge's mutation audit
   off. The demo gateway now sets `FERRUM_ADMIN_AUDIT_ENABLED=true` (spool under
   `/tmp`), so the walkthrough's creates and updates appear in the Audit Log,
-  and step 9 points at the pages a scoped identity has and says that Dashboard,
-  Metrics and the audit collection status need an unrestricted admin.
+  and step 9 points at the pages a scoped identity has, names the demo admin as
+  the identity that can read the rows, and says that Dashboard, Metrics and the
+  audit collection status need an unrestricted admin. The starter journey (the
+  Deployment Starter gate) now polls the scoped admin's Audit Log, within a
+  bound, for a successful audit event of this run's route create, so the gate
+  fails if the demo stops recording mutations.
 
 ## [1.0.0] - 2026-12-04
 
