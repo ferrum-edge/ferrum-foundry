@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The starter demo can be signed in to from a browser (#777).** Getting
+  started says to open `http://127.0.0.1:8088`, but the demo identity stub only
+  accepted an `X-Demo-Identity` request header, which a browser cannot add, so
+  the page stopped at a plain-text note on `/oauth2/start`. That page now lists
+  the demo identities (admin, operator, viewer, unmapped); choosing one stores
+  it in an `HttpOnly`, `SameSite=Strict` cookie that the stub reads when no
+  header is sent, and `/oauth2/sign_out` clears it. Sign-in acts only on a
+  POST whose `Origin` is the demo itself and whose Fetch Metadata, when sent,
+  is same-origin. Sign-out, a navigation without `Origin`, refuses cross-site
+  and same-site Fetch Metadata and accepts same-origin, direct (typed) and
+  metadata-less requests, so a browser without Fetch Metadata can still be
+  signed out from another site. A refused request leaves the identity
+  unchanged. The header still takes precedence for
+  curl and CI. Getting started and the starter README say which
+  identity to choose (and that stacks on one host name share the cookie), and a
+  journey covers the browser sign-in, the refused GET and cross-site sign-in,
+  and sign-out through Foundry's Sign out button.
+
 - **The starter runs the published v1.0.0 image by default (#776).**
   `deploy/starter/compose.yaml` still defaulted `FOUNDRY_IMAGE` to the v0.5.6
   digest, so `./bootstrap-demo.sh` followed by `docker compose --profile demo up`
