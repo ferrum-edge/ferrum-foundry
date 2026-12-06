@@ -106,10 +106,16 @@ stub trusts whoever names an identity: a request header
 (`X-Demo-Identity: admin`, `operator`, `viewer`, or `unmapped`) for curl and CI,
 or, in a browser, the button chosen on its sign-in page (`/oauth2/start`), kept
 in the `ferrum_demo_identity` cookie until sign-out (`/oauth2/sign_out`). The
-header wins when both are present. The sign-in and sign-out endpoints act
-only on requests from the demo's own pages (the browser's `Origin` must be the
-demo's host and port, and its Fetch Metadata, when sent, same-origin), so
-another site cannot choose or clear the identity. It is for a first run and for
+header wins when both are present. Sign-in acts only on a POST from the
+demo's own pages: the browser's `Origin` must be the demo's host and port, and
+its Fetch Metadata (`Sec-Fetch-Site`), when sent, `same-origin`, so another site
+cannot choose an identity. Sign-out is reached by a navigation (Foundry's
+**Sign out** redirects there), which carries no `Origin`, so it checks Fetch
+Metadata only: it refuses a `cross-site` or `same-site` request and accepts a
+`same-origin` one, a URL typed or opened directly (`none`), and a browser that
+sends no Fetch Metadata. Such an older browser can therefore be signed out by a
+link on another site; that only clears the identity, never chooses one. A
+refused request leaves the identity unchanged. It is for a first run and for
 CI, on loopback only: never publish it on another interface or put it behind a
 public address.
 

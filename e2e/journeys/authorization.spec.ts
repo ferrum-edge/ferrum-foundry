@@ -64,18 +64,40 @@ test.describe("authorization through the identity proxy", () => {
       };
       expect(await role()).toBe("viewer");
 
-      // Only a POST from the demo's own pages changes the identity: a GET, or
-      // a POST from another site, is refused and the browser stays the viewer.
-      const viaGet = await page.request.get("/oauth2/demo-sign-in/admin", { maxRedirects: 0 });
-      expect(viaGet.status()).toBe(405);
-      expect(viaGet.headers()["set-cookie"]).toBeUndefined();
-      const crossSite = await page.request.post("/oauth2/demo-sign-in/admin", {
-        headers: { Origin: "https://elsewhere.example", "Sec-Fetch-Site": "cross-site" },
-        maxRedirects: 0,
-      });
-      expect(crossSite.status()).toBe(403);
-      expect(crossSite.headers()["set-cookie"]).toBeUndefined();
-      expect(await role()).toBe("viewer");
+      // Only a POST from the demo's own pages changes the identity: a GET, a
+      // POST from another origin (with or without Fetch Metadata) and one whose
+      // Fetch Metadata is not same-origin are refused, and so is a cross-site
+      // sign-out; each leaves the cookie and the viewer session as they were.
+      // (These API requests send only the headers given here.)
+      const origin = new URL(page.url()).origin;
+      const refused = [
+        { status: 405, send: () => page.request.get("/oauth2/demo-sign-in/admin", { maxRedirects: 0 }) },
+        ...(
+          [
+            { Origin: "https://elsewhere.example" },
+            { Origin: "https://elsewhere.example", "Sec-Fetch-Site": "cross-site" },
+            { Origin: origin, "Sec-Fetch-Site": "same-site" },
+            { Origin: origin, "Sec-Fetch-Site": "cross-site" },
+          ] as Record<string, string>[]
+        ).map((headers) => ({
+          status: 403,
+          send: () => page.request.post("/oauth2/demo-sign-in/admin", { headers, maxRedirects: 0 }),
+        })),
+        ...["cross-site", "same-site"].map((site) => ({
+          status: 403,
+          send: () =>
+            page.request.get("/oauth2/sign_out", { headers: { "Sec-Fetch-Site": site }, maxRedirects: 0 }),
+        })),
+      ];
+      const cookieBefore = (await context.cookies()).find((c) => c.name === "ferrum_demo_identity")?.value;
+      expect(cookieBefore).toBe("viewer");
+      for (const { status, send } of refused) {
+        const response = await send();
+        expect(response.status()).toBe(status);
+        expect(response.headers()["set-cookie"]).toBeUndefined();
+        expect((await context.cookies()).find((c) => c.name === "ferrum_demo_identity")?.value).toBe("viewer");
+        expect(await role()).toBe("viewer");
+      }
 
       // Foundry's own Sign out button ends the BFF session and lands on the
       // stub's sign-in page, which forgets the identity.
