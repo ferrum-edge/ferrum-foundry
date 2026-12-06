@@ -25,7 +25,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   longer describe v1.0.0 as a pending candidate or ask for a locally built
   image. `scripts/supported-pairing.test.mjs` now fails when a released record
   and the effective image of any Foundry-backed starter service disagree (merge
-  keys resolved, quoted keys read as Compose reads them).
+  keys resolved, quoted keys read as Compose reads them; a key or image form the
+  check does not model, such as an explicit `? image` key or an aliased image,
+  fails it, and where Docker Compose is installed the check also compares its
+  reading with Compose's rendered model).
 
 ## [1.0.0] - 2026-12-04
 
