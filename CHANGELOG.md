@@ -27,6 +27,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   journey covers the browser sign-in, the refused GET and cross-site sign-in,
   and sign-out through Foundry's Sign out button.
 
+- **The starter runs the published v1.0.0 image by default (#776).**
+  `deploy/starter/compose.yaml` still defaulted `FOUNDRY_IMAGE` to the v0.5.6
+  digest, so `./bootstrap-demo.sh` followed by `docker compose --profile demo up`
+  paired Foundry v0.5.6 with the Edge v1.0.1 gateway. It now defaults to the
+  published v1.0.0 index
+  (`ferrumedge/ferrum-foundry@sha256:71f805ea4a8f4dcefaafc22ec34fedcd76ffbb629cb10447a366a07e3d5df09b`).
+  `docs/compatibility.json` records the publication: `status: released`, the
+  tag source, image index, platform manifests and GitHub release, with the
+  qualifying `Release` run 47458265401 in `qualification`, and a copy that
+  stays put when the record moves to the next candidate is kept at
+  `docs/release-notes/v1.0.0.compatibility.json`, which the v1.0.0 release
+  notes now link to instead of the rolling record on `main`. The compatibility
+  guide, README, getting started, starter README and release-security pages no
+  longer describe v1.0.0 as a pending candidate or ask for a locally built
+  image. `scripts/supported-pairing.test.mjs` now fails when a released record
+  and the effective image of any Foundry-backed starter service disagree (merge
+  keys resolved, quoted keys read as Compose reads them; a key or image form the
+  check does not model, such as an explicit `? image` key or an aliased image,
+  fails it, and where Docker Compose is installed the check also compares its
+  reading with Compose's rendered model).
+
 ## [1.0.0] - 2026-12-04
 
 ### Added

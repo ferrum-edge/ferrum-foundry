@@ -30,21 +30,21 @@ this walkthrough, the build fails.
 
 ## 1. Bring the stack up
 
-Until Foundry v1.0.0 is published to Docker Hub and GHCR,
-[`deploy/starter/compose.yaml`](../deploy/starter/compose.yaml) keeps its
-default `FOUNDRY_IMAGE` pinned to the last published release (`v0.5.6`), while
-the demo gateway already runs published Edge `v1.0.1`. To run the documented
-**Foundry v1.0.0 / Edge v1.0.1** pairing from this checkout, build the local
-Foundry image first and pass it to `bootstrap-demo.sh` so `.env` persists the
-selection across later Compose runs (or pass the published `v1.0.0` digest once
-released):
+[`deploy/starter/compose.yaml`](../deploy/starter/compose.yaml) runs the
+published **Foundry v1.0.0 / Edge v1.0.1** pairing by default: the Foundry image
+is pinned to the published v1.0.0 digest and the demo gateway to published Edge
+v1.0.1.
 
 ```bash
-docker build -f docker/Dockerfile -t ferrum-foundry:v1.0.0-local .
 cd deploy/starter
-FOUNDRY_IMAGE=ferrum-foundry:v1.0.0-local ./bootstrap-demo.sh
+./bootstrap-demo.sh
 docker compose --profile demo up -d
 ```
+
+To try a Foundry image built from this checkout instead, build it and pass it to
+`bootstrap-demo.sh`, which saves the selection in `.env` for later Compose runs:
+`docker build -f docker/Dockerfile -t ferrum-foundry:local .` at the repository
+root, then `FOUNDRY_IMAGE=ferrum-foundry:local ./bootstrap-demo.sh`.
 
 `bootstrap-demo.sh` writes throwaway secrets and refuses to overwrite an
 existing `.env`. For your own gateway and IdP, copy `.env.example` to `.env`
