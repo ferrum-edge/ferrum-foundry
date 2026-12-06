@@ -9,6 +9,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The starter runs the published v1.0.0 image by default (#776).**
+  `deploy/starter/compose.yaml` still defaulted `FOUNDRY_IMAGE` to the v0.5.6
+  digest, so `./bootstrap-demo.sh` followed by `docker compose --profile demo up`
+  paired Foundry v0.5.6 with the Edge v1.0.1 gateway. It now defaults to the
+  published v1.0.0 index
+  (`ferrumedge/ferrum-foundry@sha256:71f805ea4a8f4dcefaafc22ec34fedcd76ffbb629cb10447a366a07e3d5df09b`).
+  `docs/compatibility.json` records the publication: `status: released`, the
+  tag source, image index, platform manifests and GitHub release, with the
+  qualifying `Release` run 47458265401 in `qualification`, and a copy that
+  stays put when the record moves to the next candidate is kept at
+  `docs/release-notes/v1.0.0.compatibility.json`, which the v1.0.0 release
+  notes now link to instead of the rolling record on `main`. The compatibility
+  guide, README, getting started, starter README and release-security pages no
+  longer describe v1.0.0 as a pending candidate or ask for a locally built
+  image. `scripts/supported-pairing.test.mjs` now fails when a released record
+  and the effective image of any Foundry-backed starter service disagree (merge
+  keys resolved, quoted keys read as Compose reads them; a key or image form the
+  check does not model, such as an explicit `? image` key or an aliased image,
+  fails it, and where Docker Compose is installed the check also compares its
+  reading with Compose's rendered model).
+
 - **Getting started step 9 matches what the demo shows (#778).** It pointed
   at Dashboard and Metrics, which no starter identity can open because every
   one is namespace-scoped, and at the Audit Log for "the changes you just
@@ -16,7 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   off. The demo gateway now sets `FERRUM_ADMIN_AUDIT_ENABLED=true` (spool under
   `/tmp`), so the walkthrough's creates and updates appear in the Audit Log,
   and step 9 points at the pages a scoped identity has, names the demo admin as
-  the identity that can read the rows (with the header the browser must send,
+  the identity that can read the rows (in the browser via the demo sign-in page,
   and the same read with curl), and says that Dashboard, Metrics and the
   audit collection status need an unrestricted admin. The starter journey (the
   Deployment Starter gate) now polls the scoped admin's Audit Log, within a
