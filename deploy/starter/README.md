@@ -33,7 +33,7 @@ different pairing. CI runs the starter with the image under test.
 | | `production` | `demo` |
 | --- | --- | --- |
 | Reverse proxy | nginx, TLS on :443 | nginx, plain HTTP on loopback |
-| Identity | oauth2-proxy against your OIDC provider | a local stub keyed by a request header |
+| Identity | oauth2-proxy against your OIDC provider | a local stub keyed by a request header (curl, CI) or the browser's sign-in cookie |
 | Gateway | yours — run the Ferrum Edge release in the published pairing you deploy | a disposable SQLite Ferrum Edge, the image CI qualifies, pinned by digest |
 | Backend | yours | a disposable echo origin |
 | Data | yours | throwaway; `down -v` removes it |
@@ -53,7 +53,7 @@ config grows its own copy.
 | `oauth2-proxy.env.example` | Identity-provider settings, PKCE included, read by oauth2-proxy alone |
 | `bootstrap-demo.sh` | Generates throwaway demo secrets; refuses to overwrite an existing `.env` |
 | `nginx/foundry.conf` | Production reverse proxy |
-| `nginx/foundry.demo.conf` | Demo reverse proxy plus the stub identity provider |
+| `nginx/foundry.demo.conf` | Demo reverse proxy plus the stub identity provider and its sign-in page |
 | `nginx/identity/policy.conf` | Group → role and group → namespace policy (**shared**) |
 | `nginx/identity/inject.conf` | The four identity headers (**shared**) |
 | `secrets/`, `tls/`, `ca/` | Mount points; contents are git-ignored |
@@ -82,7 +82,8 @@ needs Node.js in the `engines` range of [`package.json`](../../package.json)
 (22 from 22.22.2, 24 from 24.15.0, or 26 and later) and the repository's npm
 dependencies, which `npm ci` installs at the repository root.
 
-Then open <http://127.0.0.1:8088> and follow
+Then open <http://127.0.0.1:8088>, choose an identity on the demo sign-in
+page (**admin** for the walkthrough), and follow
 [`docs/getting-started.md`](../../docs/getting-started.md).
 
 `bootstrap-demo.sh` also sets `FERRUM_ALLOW_INSECURE_ADMIN_HTTP=true`, so the
@@ -101,9 +102,29 @@ nor the shell can turn Secure, `__Host-` cookies off behind the TLS proxy.
 
 The demo publishes only loopback ports (`FOUNDRY_DEMO_PORT` 8088,
 `FERRUM_DEMO_PROXY_PORT` 8000, `FERRUM_DEMO_ADMIN_PORT` 9000), and its identity
-stub trusts a request header (`X-Demo-Identity: admin`, `operator`, `viewer`,
-or `unmapped`). It is for a first run and for CI, on loopback only: never
-publish it on another interface or put it behind a public address.
+stub trusts whoever names an identity: a request header
+(`X-Demo-Identity: admin`, `operator`, `viewer`, or `unmapped`) for curl and CI,
+or, in a browser, the button chosen on its sign-in page (`/oauth2/start`), kept
+in the `ferrum_demo_identity` cookie until sign-out (`/oauth2/sign_out`). The
+header wins when both are present. Sign-in acts only on a POST from the
+demo's own pages: the browser's `Origin` must be the demo's host and port, and
+its Fetch Metadata (`Sec-Fetch-Site`), when sent, `same-origin`, so another site
+cannot choose an identity. Sign-out is reached by a navigation (Foundry's
+**Sign out** redirects there), which carries no `Origin`, so it checks Fetch
+Metadata only: it refuses a `cross-site` or `same-site` request and accepts a
+`same-origin` one, a URL typed or opened directly (`none`), and a browser that
+sends no Fetch Metadata. Such an older browser can therefore be signed out by a
+link on another site; that only clears the identity, never chooses one. A
+refused request leaves the identity unchanged. It is for a first run and for
+CI, on loopback only: never publish it on another interface or put it behind a
+public address.
+
+Browsers keep cookies per host name, not per port. Two demo stacks opened on the
+same host name (for example `127.0.0.1` with different `FOUNDRY_DEMO_PORT`
+values) share one `ferrum_demo_identity` cookie: signing in, switching identity
+or signing out in one changes the other. Open a second stack on another host
+name (`localhost` instead of `127.0.0.1`) or in a separate browser profile to
+keep the identities apart.
 
 ## Production
 
