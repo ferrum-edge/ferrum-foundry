@@ -106,9 +106,19 @@ stub trusts whoever names an identity: a request header
 (`X-Demo-Identity: admin`, `operator`, `viewer`, or `unmapped`) for curl and CI,
 or, in a browser, the button chosen on its sign-in page (`/oauth2/start`), kept
 in the `ferrum_demo_identity` cookie until sign-out (`/oauth2/sign_out`). The
-header wins when both are present. It is for a first run and for CI, on
-loopback only: never publish it on another interface or put it behind a public
-address.
+header wins when both are present. The sign-in and sign-out endpoints act
+only on requests from the demo's own pages (the browser's `Origin` must be the
+demo's host and port, and its Fetch Metadata, when sent, same-origin), so
+another site cannot choose or clear the identity. It is for a first run and for
+CI, on loopback only: never publish it on another interface or put it behind a
+public address.
+
+Browsers keep cookies per host name, not per port. Two demo stacks opened on the
+same host name (for example `127.0.0.1` with different `FOUNDRY_DEMO_PORT`
+values) share one `ferrum_demo_identity` cookie: signing in, switching identity
+or signing out in one changes the other. Open a second stack on another host
+name (`localhost` instead of `127.0.0.1`) or in a separate browser profile to
+keep the identities apart.
 
 ## Production
 

@@ -57,13 +57,29 @@ test.describe("authorization through the identity proxy", () => {
       await expect(page).toHaveURL(DEMO_SIGN_IN_PATTERN);
       await page.getByRole("button", { name: "viewer", exact: true }).click();
       await expect(page.getByRole("heading", { name: "Proxies", exact: true })).toBeVisible();
-      const session = await page.request.get("/api/auth/session");
-      expect(session.status()).toBe(200);
-      expect(((await session.json()) as { principal: { role: string } }).principal.role).toBe(
-        "viewer",
-      );
+      const role = async () => {
+        const session = await page.request.get("/api/auth/session");
+        expect(session.status()).toBe(200);
+        return ((await session.json()) as { principal: { role: string } }).principal.role;
+      };
+      expect(await role()).toBe("viewer");
 
-      await page.goto("/oauth2/sign_out");
+      // Only a POST from the demo's own pages changes the identity: a GET, or
+      // a POST from another site, is refused and the browser stays the viewer.
+      const viaGet = await page.request.get("/oauth2/demo-sign-in/admin", { maxRedirects: 0 });
+      expect(viaGet.status()).toBe(405);
+      expect(viaGet.headers()["set-cookie"]).toBeUndefined();
+      const crossSite = await page.request.post("/oauth2/demo-sign-in/admin", {
+        headers: { Origin: "https://elsewhere.example", "Sec-Fetch-Site": "cross-site" },
+        maxRedirects: 0,
+      });
+      expect(crossSite.status()).toBe(403);
+      expect(crossSite.headers()["set-cookie"]).toBeUndefined();
+      expect(await role()).toBe("viewer");
+
+      // Foundry's own Sign out button ends the BFF session and lands on the
+      // stub's sign-in page, which forgets the identity.
+      await page.getByRole("button", { name: "Sign out" }).click();
       await expect(page).toHaveURL(DEMO_SIGN_IN_PATTERN);
       const signedOut = await page.request.get("/api/auth/session", { maxRedirects: 0 });
       expect(signedOut.status()).toBe(401);

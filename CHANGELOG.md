@@ -15,9 +15,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the page stopped at a plain-text note on `/oauth2/start`. That page now lists
   the demo identities (admin, operator, viewer, unmapped); choosing one stores
   it in an `HttpOnly`, `SameSite=Strict` cookie that the stub reads when no
-  header is sent, and `/oauth2/sign_out` clears it. The header still takes
-  precedence for curl and CI. Getting started and the starter README say which
-  identity to choose, and a journey covers the browser sign-in and sign-out.
+  header is sent, and `/oauth2/sign_out` clears it. Both act only on a request
+  from the demo's own pages (a POST whose `Origin` is the demo itself for
+  sign-in; same-origin Fetch Metadata when the browser sends it), and a refused
+  request leaves the identity unchanged. The header still takes precedence for
+  curl and CI. Getting started and the starter README say which
+  identity to choose (and that stacks on one host name share the cookie), and a
+  journey covers the browser sign-in, the refused GET and cross-site sign-in,
+  and sign-out through Foundry's Sign out button.
 
 ## [1.0.0] - 2026-12-04
 
