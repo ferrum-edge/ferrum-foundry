@@ -447,6 +447,9 @@ function PluginConfigFormFields({
     mcpAggregateStashRef.current = null;
     setConfigJson(currentDefault);
     setUserEditedConfig(false);
+    // The guided fields keep their own local draft and validation state;
+    // remount them so they reflect the default config immediately.
+    setGuidedGeneration((value) => value + 1);
     setErrors(({ config: _config, ...remainingErrors }) => remainingErrors);
   };
 
@@ -764,6 +767,7 @@ function PluginConfigFormFields({
                 schema={guidedSchema}
                 configJson={configJson}
                 readOnly={readOnly}
+                role={role}
                 onChange={(next) => {
                   setUserEditedConfig(true);
                   setConfigJson(next);

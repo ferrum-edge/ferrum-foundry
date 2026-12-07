@@ -8,6 +8,7 @@ import { classifyCommittedWrite, type CommittedWrite } from "./gatewayMetadata";
 import { restoreSecrets, withRedactedFailure } from "./secretRedaction";
 import { longRunningClientTimeout } from "../../server/waitBudget";
 import {
+  HANDLED_STATUSES,
   SILENT_ERRORS,
   reportRequestError,
   DEFER_QUERY_ERRORS,
@@ -523,7 +524,14 @@ export async function listAuditEvents(
     if (value !== undefined && value !== "") searchParams[key] = String(value);
   }
   return proxyApi
-    .get("audit", scoped(scope, { searchParams }))
+    .get(
+      "audit",
+      scoped(scope, {
+        searchParams,
+        // A 403 renders ReadDeniedNotice inline; the global popup must not report it again.
+        context: { [HANDLED_STATUSES]: [403] },
+      }),
+    )
     .json<AuditEventListResponse>();
 }
 

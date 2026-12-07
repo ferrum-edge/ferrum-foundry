@@ -694,3 +694,218 @@ export function refusedPlaceholderSiteKinds(
   tlsMaterial(root, "config", PLUGIN_CONFIG_POINTER, null);
   return sites;
 }
+
+const HIERARCHICAL_URL_SCHEME = /^[a-z][a-z0-9+.-]*:\/\//i;
+
+function projectUrlForDisplay(
+  value: unknown,
+  kind: "endpoint" | "redis",
+  marker: string,
+): unknown {
+  if (value === null || value === undefined || value === "") return value;
+  if (typeof value !== "string") return marker;
+  const trimmed = value.trim();
+  if (!HIERARCHICAL_URL_SCHEME.test(trimmed)) return marker;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return marker;
+  }
+  if (!parsed.host) return marker;
+  if (parsed.username !== "" || parsed.password !== "") {
+    parsed.username = REDACTED_USERINFO_PLACEHOLDER;
+    parsed.password = "";
+  }
+  if (kind === "endpoint" && parsed.pathname !== "" && parsed.pathname !== "/") {
+    parsed.pathname = `/${marker}`;
+  }
+  if (parsed.search !== "") {
+    parsed.search = `?${marker}`;
+  }
+  if (parsed.hash !== "") {
+    parsed.hash = `#${marker}`;
+  }
+  return parsed.href;
+}
+
+function redactUserinfoForDisplay(value: string): string {
+  try {
+    const parsed = new URL(value);
+    if (parsed.username !== "" || parsed.password !== "") {
+      parsed.username = REDACTED_USERINFO_PLACEHOLDER;
+      parsed.password = "";
+      return parsed.href;
+    }
+  } catch {
+    // Non-URL strings stay untouched in the sweep layer.
+  }
+  return value;
+}
+
+function redactUnknownConfigForDisplay(value: unknown, marker: string): unknown {
+  if (value === null || value === undefined || value === "") return value;
+  if (Array.isArray(value)) {
+    return value.map((item) => redactUnknownConfigForDisplay(item, marker));
+  }
+  if (isObject(value)) {
+    return Object.fromEntries(
+      Object.keys(value).map((key) => [key, redactUnknownConfigForDisplay(value[key], marker)]),
+    );
+  }
+  return marker;
+}
+
+/**
+ * Project a plugin `config` for safe display (for example, in a conflict
+ * comparison), applying the same four layers Ferrum Edge applies on a
+ * non-admin read: per-plugin `rules`, the name floor (`isEdgeSensitiveConfigKey`
+ * and `redis_url`), the URL userinfo sweep, and the TLS private-key layer.
+ *
+ * When `rules` is `undefined` (an unknown or custom plugin), every non-null,
+ * non-empty scalar value is replaced with `marker`, failing closed while
+ * preserving keys and empty/null distinctions.
+ */
+export function projectPluginConfig(
+  rules: readonly ProjectionRule[] | undefined,
+  kafkaSafeProperties: ReadonlySet<string>,
+  config: unknown,
+  marker = REDACTED_PLACEHOLDER,
+): unknown {
+  if (config === null || config === undefined || config === "") return config;
+  if (!rules) return redactUnknownConfigForDisplay(config, marker);
+  if (!isObject(config)) return marker;
+
+  const root: Record<string, unknown> = {
+    config: JSON.parse(JSON.stringify(config)) as unknown,
+  };
+
+  const applySensitivity = (
+    holder: Container,
+    key: string | number,
+    sensitivity: ProjectionRule["sensitivity"],
+  ) => {
+    const value = memberOf(holder, key);
+    if (value === null || value === undefined || value === "") return;
+    if (sensitivity === "kafka") {
+      if (isObject(value)) {
+        for (const property of Object.keys(value)) {
+          if (kafkaSafeProperties.has(property.trim().toLowerCase())) continue;
+          applySensitivity(value, property, "secret");
+        }
+      } else {
+        (holder as Record<string | number, unknown>)[key] = marker;
+      }
+      return;
+    }
+    if (sensitivity === "endpoint" || sensitivity === "redis") {
+      (holder as Record<string | number, unknown>)[key] = projectUrlForDisplay(
+        value,
+        sensitivity,
+        marker,
+      );
+      return;
+    }
+    if (sensitivity === "certificate") {
+      if (tlsSourceWithheld(value, "public")) {
+        (holder as Record<string | number, unknown>)[key] = marker;
+      }
+      return;
+    }
+    if (sensitivity === "private-key") {
+      if (tlsSourceWithheld(value, "private-key")) {
+        (holder as Record<string | number, unknown>)[key] = marker;
+      }
+      return;
+    }
+    if (sensitivity === "endpoint-path") {
+      if (value !== "/") {
+        (holder as Record<string | number, unknown>)[key] = marker;
+      }
+      return;
+    }
+    (holder as Record<string | number, unknown>)[key] = marker;
+  };
+
+  const applyRule = (
+    holder: Container,
+    key: string | number,
+    path: readonly string[],
+    sensitivity: ProjectionRule["sensitivity"],
+  ) => {
+    if (path.length === 0) {
+      applySensitivity(holder, key, sensitivity);
+      return;
+    }
+    const [head, ...rest] = path;
+    const value = memberOf(holder, key);
+    if (Array.isArray(value)) {
+      const next = head === "*" ? rest : path;
+      value.forEach((_, index) => applyRule(value, index, next, sensitivity));
+    } else if (isObject(value)) {
+      const wanted = head === "*" ? null : normalizeConfigKey(head);
+      for (const child of Object.keys(value)) {
+        if (wanted !== null && normalizeConfigKey(child) !== wanted) continue;
+        applyRule(value, child, rest, sensitivity);
+      }
+    } else if (value !== null && value !== undefined && value !== "") {
+      applySensitivity(holder, key, "secret");
+    }
+  };
+
+  const byName = (value: unknown) => {
+    if (Array.isArray(value)) {
+      value.forEach((item) => byName(item));
+    } else if (isObject(value)) {
+      for (const child of Object.keys(value)) {
+        if (isEdgeSensitiveConfigKey(child)) {
+          applySensitivity(value, child, "secret");
+        } else if (normalizeConfigKey(child) === "redisurl") {
+          applySensitivity(value, child, "redis");
+        } else {
+          byName(value[child]);
+        }
+      }
+    }
+  };
+
+  const sweep = (holder: Container, key: string | number) => {
+    const value = memberOf(holder, key);
+    if (Array.isArray(value)) {
+      value.forEach((_, index) => sweep(value, index));
+    } else if (isObject(value)) {
+      for (const child of Object.keys(value)) {
+        sweep(value, child);
+      }
+    } else if (typeof value === "string" && carriesUserinfo(value)) {
+      (holder as Record<string | number, unknown>)[key] = redactUserinfoForDisplay(value);
+    }
+  };
+
+  const tlsMaterial = (
+    holder: Container,
+    key: string | number,
+    field: TlsMaterialField | null,
+  ) => {
+    const value = memberOf(holder, key);
+    if (typeof value === "string") {
+      if (value !== marker && tlsMaterialWithheld(value, field)) {
+        (holder as Record<string | number, unknown>)[key] = marker;
+      }
+    } else if (Array.isArray(value)) {
+      value.forEach((_, index) => tlsMaterial(value, index, field));
+    } else if (isObject(value)) {
+      for (const child of Object.keys(value)) {
+        tlsMaterial(value, child, tlsMaterialField(child));
+      }
+    }
+  };
+
+  for (const rule of rules) {
+    applyRule(root, "config", rule.path, rule.sensitivity);
+  }
+  byName(root.config);
+  sweep(root, "config");
+  tlsMaterial(root, "config", null);
+  return root.config;
+}

@@ -737,12 +737,21 @@ explanation [above](#without-a-tag), leaving the form mounted. For a conflict:
    fresh read rather than rebasing dirty fields.
 3. **No secrets on screen.** Values are rendered through `formatBaselineValue`,
    which shows credential-shaped values as `[redacted]` while still showing
-   that the field changed. A `*_path` field is shown, since a path or
-   `system://`/`k8s://` reference to material is not the material, unless its
-   value is inline PEM, which is redacted. A plugin `trigger` shows its
-   structure and visible predicates, with each `header`, `query` and `cookie`
-   operand as `[redacted]`. Nothing from the comparison is written to browser
-   storage, telemetry, or logs.
+   that the field changed. URL userinfo (`user:pass@`) is redacted in any
+   string, and inline PEM private-key blocks are detected by content and
+   redacted in any field regardless of key suffix. A `*_path` field is shown,
+   since a path or `system://`/`k8s://` reference to material is not the
+   material, unless its value is inline PEM, which is redacted. For a plugin
+   `config`, `StaleWriteDialog` projects all three comparison columns through
+   Ferrum Edge's per-plugin sensitivity table (`PLUGIN_SENSITIVITY`,
+   `KAFKA_SAFE_PRODUCER_PROPERTIES`, name floor, URL userinfo sweep, and TLS
+   material rules), keeping safe settings readable while redacting sensitive
+   fields such as custom auth headers, webhook URLs, service-account JSON,
+   endpoint/Redis credentials, and non-safe Kafka `producer_config` entries —
+   and failing closed on every non-empty value for unknown plugins. A plugin
+   `trigger` shows its structure and visible predicates, with each `header`,
+   `query` and `cookie` operand as `[redacted]`. Nothing from the comparison is
+   written to browser storage, telemetry, or logs.
 
 ### The writer can be this operator
 
@@ -773,7 +782,7 @@ so the next successful read seeds a fresh baseline.
 
 | Concern | Test |
 | --- | --- |
-| Reduction, fingerprint, three-way comparison, redaction | `src/lib/resourceBaseline.test.ts` |
+| Reduction, fingerprint, three-way comparison, redaction | `src/lib/resourceBaseline.test.ts`, `src/components/shared/StaleWriteDialog.test.tsx` |
 | Two-session regression, unguarded baseline, re-seeded save, plugin-association non-conflict, targets scope | `src/api/writeGuard.test.ts` |
 | Server-owned subset `traffic_policy` fields left out of upstream save and delete baselines, never shown as changed locally; null policy normalized, malformed subsets compared verbatim; the retired proxy pool field still compared on save | `src/api/upstreams.test.ts`, `src/api/proxies.test.ts`, `src/api/conditionalWrite.test.ts` |
 | `If-Match` from the verified read, a writer in the gap refused, re-send after a `412` on unowned fields, bounded retries, initial unusable-validator refusal, post-412 untagged refusal, explicit unguarded fallback, popup opt-out | `src/api/conditionalWrite.test.ts` |

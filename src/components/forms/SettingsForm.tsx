@@ -188,7 +188,12 @@ export function SettingsForm() {
 
   const fetchSettings = useCallback(async () => {
     try {
-      const data = await api.get("api/settings").json<Settings>();
+      const data = await api
+        .get("api/settings", {
+          // A 403 renders ReadDeniedNotice inline; the global popup must not report it again.
+          context: { [HANDLED_STATUSES]: [403] },
+        })
+        .json<Settings>();
       adoptSettings(data);
       setReadFailed(null);
     } catch (error) {
