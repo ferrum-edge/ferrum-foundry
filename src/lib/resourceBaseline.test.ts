@@ -276,6 +276,82 @@ describe("redaction", () => {
     expect(formatBaselineValue("hosts", ["a", "b"])).toBe('["a","b"]');
     expect(formatBaselineValue("name", "")).toBe('""');
   });
+
+  it("redacts URL userinfo across top-level and nested strings (#784)", () => {
+    expect(formatBaselineValue("redis_url", "redis://:supersecret@redis.internal:6379/0")).toBe(
+      "redis://redacted@redis.internal:6379/0",
+    );
+    expect(formatBaselineValue("endpoint", "https://alice:p@ss@collector.internal:4318/v1")).toBe(
+      "https://redacted@collector.internal:4318/v1",
+    );
+    expect(formatBaselineValue("ldap_url", "ldaps://bind:pw@ldap.internal:636")).toBe(
+      "ldaps://redacted@ldap.internal:636",
+    );
+    const nested = formatBaselineValue("config", {
+      opa_host: "https://svc:topsecret@opa.internal:8181",
+      urls: ["https://ok.internal/users/a@b.com", "http://user:pw@proxy.internal/api"],
+      contact: "ops@example.com",
+    });
+    expect(nested).not.toContain("topsecret");
+    expect(nested).not.toContain("user:pw");
+    expect(JSON.parse(nested)).toEqual({
+      opa_host: "https://redacted@opa.internal:8181/",
+      urls: ["https://ok.internal/users/a@b.com", "http://redacted@proxy.internal/api"],
+      contact: "ops@example.com",
+    });
+  });
+
+  it("redacts Edge-classified sensitive key names such as webhook_url and service_account_json (#784)", () => {
+    const rendered = formatBaselineValue("config", {
+      webhook_url: "https://hooks.slack.com/services/T0/B0/SECRET",
+      service_account_json: '{"type":"service_account","private_key_id":"123"}',
+      serviceAccountJson: "raw-sa-json",
+      azure_function_key: "fn-secret",
+      accessKey: "ak-secret",
+      integrityKey: "ik-secret",
+      "last-event-id": "evt-secret",
+      normal_field: "visible",
+    });
+    for (const leaked of ["SECRET", "123", "raw-sa-json", "fn-secret", "ak-secret", "ik-secret", "evt-secret"]) {
+      expect(rendered).not.toContain(leaked);
+    }
+    expect(JSON.parse(rendered)).toEqual({
+      webhook_url: "[redacted]",
+      service_account_json: "[redacted]",
+      serviceAccountJson: "[redacted]",
+      azure_function_key: "[redacted]",
+      accessKey: "[redacted]",
+      integrityKey: "[redacted]",
+      "last-event-id": "[redacted]",
+      normal_field: "visible",
+    });
+  });
+
+  it("hides inline PEM private-key blocks on any field regardless of key suffix (#784)", () => {
+    const pem = [
+      "-----BEGIN RSA PRIVATE KEY-----",
+      "MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEAAoIBAQC7syntheticAAAA",
+      "-----END RSA PRIVATE KEY-----",
+    ].join("\n");
+    const cert = "-----BEGIN CERTIFICATE-----\nMIIBIjANBgkq\n-----END CERTIFICATE-----";
+
+    expect(formatBaselineValue("custom_note", pem)).toBe("[redacted]");
+    expect(formatBaselineValue("custom_note", pem.replace("-----BEGIN", "---BEGIN"))).toBe("[redacted]");
+    // Public certificates outside *_path / *_pem fields stay readable.
+    expect(formatBaselineValue("custom_note", cert)).toBe(cert);
+
+    const nested = formatBaselineValue("config", {
+      inline_blob: pem,
+      blobs: ["safe", pem],
+      public_cert: cert,
+    });
+    expect(nested).not.toContain("MIIEvQIB");
+    expect(JSON.parse(nested)).toEqual({
+      inline_blob: "[redacted]",
+      blobs: ["safe", "[redacted]"],
+      public_cert: cert,
+    });
+  });
 });
 
 describe("plugin trigger redaction (Edge main's trigger projection)", () => {

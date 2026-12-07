@@ -15,9 +15,32 @@ import {
   type GuidedValues,
   type JsonObject,
 } from "@/lib/pluginGuidedConfig";
+import { isRedactionPlaceholder } from "@/api/maskedSecrets";
+import type { GatewayRole } from "@/lib/capabilities";
 import type { GuidedField, GuidedSection, PluginGuidedSchema } from "@/lib/pluginSchemas";
 
 const NON_ALPHANUMERIC_PATTERN = /[^a-zA-Z0-9]/g;
+
+type SecretStatus = "stored" | "masked" | "new";
+
+function readOriginalFieldValue(root: JsonObject, path: string, key: string): unknown {
+  let current: unknown = root;
+  if (path) {
+    for (const segment of path.split(".")) {
+      if (Array.isArray(current)) {
+        const index = Number(segment);
+        current = Number.isInteger(index) ? current[index] : undefined;
+      } else if (current && typeof current === "object") {
+        current = (current as Record<string, unknown>)[segment];
+      } else {
+        return undefined;
+      }
+      if (current === undefined) return undefined;
+    }
+  }
+  if (!current || typeof current !== "object" || Array.isArray(current)) return undefined;
+  return (current as Record<string, unknown>)[key];
+}
 
 export interface PluginGuidedConfigProps {
   schema: PluginGuidedSchema;
@@ -26,6 +49,8 @@ export interface PluginGuidedConfigProps {
   onChange: (nextConfigJson: string) => void;
   onIssuesChange: (issues: FieldIssue[]) => void;
   readOnly?: boolean;
+  /** Session role: decides whether a seeded `[REDACTED]` secret is masked or stored literally. */
+  role?: GatewayRole | null;
 }
 
 /**
@@ -44,6 +69,7 @@ export function PluginGuidedConfig({
   onChange,
   onIssuesChange,
   readOnly = false,
+  role,
 }: PluginGuidedConfigProps) {
   const parsed = useMemo<JsonObject>(() => {
     try {
@@ -93,6 +119,12 @@ export function PluginGuidedConfig({
   };
 
   const issueFor = (path: string) => issues.find((issue) => issue.path === path)?.message;
+  const secretStatusFor = (section: GuidedSection, field: GuidedField, path: string): SecretStatus | undefined => {
+    if (!field.secret) return undefined;
+    if (!seededRef.current[path]?.present) return "new";
+    const raw = readOriginalFieldValue(originalRef.current, section.path, field.key);
+    return role !== "admin" && isRedactionPlaceholder(raw) ? "masked" : "stored";
+  };
 
   return (
     <div className="space-y-6">
@@ -103,6 +135,7 @@ export function PluginGuidedConfig({
           values={values}
           readOnly={readOnly}
           issueFor={issueFor}
+          secretStatusFor={secretStatusFor}
           onUpdate={update}
         />
       ))}
@@ -115,12 +148,14 @@ function SectionFields({
   values,
   readOnly,
   issueFor,
+  secretStatusFor,
   onUpdate,
 }: {
   section: GuidedSection;
   values: GuidedValues;
   readOnly: boolean;
   issueFor: (path: string) => string | undefined;
+  secretStatusFor: (section: GuidedSection, field: GuidedField, path: string) => SecretStatus | undefined;
   onUpdate: (path: string, next: FieldState) => void;
 }) {
   return (
@@ -142,6 +177,7 @@ function SectionFields({
               state={state}
               readOnly={readOnly}
               error={issueFor(path)}
+              secretStatus={secretStatusFor(section, field, path)}
               onUpdate={onUpdate}
             />
           );
@@ -157,6 +193,7 @@ function FieldControl({
   state,
   readOnly,
   error,
+  secretStatus,
   onUpdate,
 }: {
   field: GuidedField;
@@ -164,6 +201,7 @@ function FieldControl({
   state: FieldState;
   readOnly: boolean;
   error?: string;
+  secretStatus?: SecretStatus;
   onUpdate: (path: string, next: FieldState) => void;
 }) {
   const controlId = `guided-${path.replace(NON_ALPHANUMERIC_PATTERN, "-")}`;
@@ -300,8 +338,13 @@ function FieldControl({
 
       {field.secret && state.present && (
         <p className="text-text-muted text-xs">
-          Stored on the gateway and never displayed here. Leave blank to keep the
-          existing value; type a new one to replace it.
+          {secretStatus === "masked"
+            ? readOnly
+              ? "Hidden from your role and not displayed here."
+              : "Hidden from your role. Enter a new value to replace it, or omit this field to clear the stored secret."
+            : secretStatus === "stored"
+              ? "Stored on the gateway and never displayed here. Leave blank to keep the existing value; type a new one to replace it."
+              : "Stored on the gateway and never displayed here. Enter a value, or omit this field to leave it unset."}
         </p>
       )}
 

@@ -141,6 +141,7 @@ function invalidateMembership(qc: QueryClient): void {
 export function useCreatePluginWithMembership() {
   const qc = useQueryClient();
   const { scope } = useNamespace();
+  const { facts } = useCapabilities();
   return useMutation({
     // Discard submitted secret variables as soon as the form resets/unmounts.
     gcTime: 0,
@@ -150,7 +151,7 @@ export function useCreatePluginWithMembership() {
     }: {
       data: PluginConfigCreate;
       proxyIds?: string[];
-    }) => createPluginWithMembership(data, proxyIds, bindPluginMembership(scope)),
+    }) => createPluginWithMembership(data, proxyIds, bindPluginMembership(scope, facts.role)),
     onSettled: () => invalidateMembership(qc),
   });
 }

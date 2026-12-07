@@ -1,5 +1,7 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { setApiErrorHandler } from '@/api/client';
+import type { ApiError } from '@/api/types';
 import { createHarness, fill, settle, stubFetch } from '@/test/__tests__/harness';
 import { auditPipeline, detailedHealth } from '@/test/__tests__/healthFixtures';
 import AuditPage from './index';
@@ -153,5 +155,18 @@ describe('audit pagination across a namespace switch', () => {
     const back = [...harness.host.querySelectorAll('button')].find(b => b.textContent === 'Go to first page')!;
     await act(async () => back.click());
     await settle(() => expect(harness.host.textContent).toContain('of 120'));
+  });
+
+  it('renders a 403 audit denial inline without opening the global error popup (#785)', async () => {
+    const reported: ApiError[] = [];
+    setApiErrorHandler((error) => reported.push(error));
+    auditPages = () => Response.json({ error: 'Insufficient role' }, { status: 403 });
+    try {
+      await harness.render(<AuditPage />);
+      await settle(() => expect(harness.host.textContent).toContain('Audit log: read not permitted'));
+      expect(reported).toEqual([]);
+    } finally {
+      setApiErrorHandler(undefined);
+    }
   });
 });

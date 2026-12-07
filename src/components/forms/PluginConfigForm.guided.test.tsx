@@ -383,4 +383,137 @@ describe("guided configuration", () => {
     expect(onSubmit).toHaveBeenCalledOnce();
     expect(onSubmit.mock.calls[0]![0].config).toMatchObject({ key_location: "header:X-API-Key" });
   });
+
+  it("remounts guided fields and clears stale values and validation errors on Reset Defaults (#782)", async () => {
+    await act(async () => {
+      root.render(
+        <PluginConfigForm
+          defaults={{ pluginName: "rate_limiting" }}
+          availablePlugins={["rate_limiting"]}
+          isLoading={false}
+          onSubmit={onSubmit}
+        />,
+      );
+    });
+
+    const rpsInput = () => labelledControl("Requests per second") as HTMLInputElement;
+    const defaultRps = rpsInput().value;
+
+    // Trigger a guided validation error on Requests per second.
+    await type("Requests per second", "2000000");
+    expect(rpsInput().getAttribute("aria-invalid")).toBe("true");
+    await submit();
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    // Reset Defaults must remount the guided editor, restoring default value and clearing the error.
+    await clickButton("Reset Defaults");
+    expect(rpsInput().value).toBe(defaultRps);
+    expect(rpsInput().getAttribute("aria-invalid")).toBeNull();
+    expect(host.textContent).not.toContain("at most 1000000");
+    expect(host.textContent).not.toContain("Reset Defaults");
+
+    // Submitting now succeeds with the default config.
+    await submit();
+    expect(onSubmit).toHaveBeenCalledOnce();
+    expect(onSubmit.mock.calls[0]![0].config).toMatchObject({
+      limits: [expect.objectContaining({ requests_per_second: Number(defaultRps) })],
+    });
+
+    // Editing another field after reset must not resurrect pre-reset values.
+    onSubmit.mockClear();
+    await type("Requests per second", "999");
+    await clickButton("Reset Defaults");
+    expect(rpsInput().value).toBe(defaultRps);
+    await type("Requests per minute", "1234");
+    await submit();
+    expect(onSubmit).toHaveBeenCalledOnce();
+    expect(onSubmit.mock.calls[0]![0].config).toMatchObject({
+      limits: [
+        expect.objectContaining({
+          requests_per_second: Number(defaultRps),
+          requests_per_minute: 1234,
+        }),
+      ],
+    });
+  });
+
+  it("shows secret help text matching stored, masked, and newly added states (#787)", async () => {
+    const baseRateLimit = {
+      limits: [{ scope: "default", requests_per_second: 100 }],
+      sync_mode: "redis",
+      redis_url: "redis://redis.internal:6379/0",
+    };
+
+    // 1. Admin editing an existing unmasked stored secret: "Leave blank to keep" applies.
+    await act(async () => {
+      root.render(
+        <PluginConfigForm
+          initialData={existing("rate_limiting", { ...baseRateLimit, redis_password: "stored-password" })}
+          availablePlugins={["rate_limiting"]}
+          isLoading={false}
+          onSubmit={onSubmit}
+          role="admin"
+        />,
+      );
+    });
+    expect(host.textContent).toContain("Leave blank to keep the existing value");
+
+    // 2. Admin editing a literal "[REDACTED]" secret (unmasked for admin): "Leave blank to keep" applies.
+    await act(async () => {
+      root.render(
+        <PluginConfigForm
+          initialData={{
+            ...existing("rate_limiting", { ...baseRateLimit, redis_password: "[REDACTED]" }),
+            id: "rate_limiting-admin-literal",
+          }}
+          availablePlugins={["rate_limiting"]}
+          isLoading={false}
+          onSubmit={onSubmit}
+          role="admin"
+        />,
+      );
+    });
+    expect(host.textContent).toContain("Leave blank to keep the existing value");
+
+    // 3. Operator editing a masked "[REDACTED]" secret: must not say "Leave blank to keep".
+    await act(async () => {
+      root.render(
+        <PluginConfigForm
+          initialData={{
+            ...existing("rate_limiting", { ...baseRateLimit, redis_password: "[REDACTED]" }),
+            id: "rate_limiting-operator-masked",
+          }}
+          availablePlugins={["rate_limiting"]}
+          isLoading={false}
+          onSubmit={onSubmit}
+          role="operator"
+        />,
+      );
+    });
+    expect(host.textContent).not.toContain("Leave blank to keep the existing value");
+    expect(host.textContent).toContain(
+      "Hidden from your role. Enter a new value to replace it, or omit this field to clear the stored secret.",
+    );
+
+    // 4. Creating a new plugin and enabling Redis password: must not say "Leave blank to keep".
+    await act(async () => {
+      root.render(
+        <PluginConfigForm
+          defaults={{ pluginName: "rate_limiting" }}
+          availablePlugins={["rate_limiting"]}
+          isLoading={false}
+          onSubmit={onSubmit}
+          role="admin"
+        />,
+      );
+    });
+    const passwordLabel = [...host.querySelectorAll("label")].find(
+      (element) => element.textContent?.trim() === "Redis password",
+    );
+    const setValueButton = passwordLabel?.parentElement?.querySelector("button");
+    expect(setValueButton?.textContent?.trim()).toBe("Set a value");
+    await act(async () => setValueButton?.click());
+    expect(host.textContent).not.toContain("Leave blank to keep the existing value");
+    expect(host.textContent).toContain("Enter a value, or omit this field to leave it unset.");
+  });
 });

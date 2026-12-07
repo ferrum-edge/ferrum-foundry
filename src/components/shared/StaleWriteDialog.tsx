@@ -7,7 +7,47 @@ import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/compone
 import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import type { StaleResourceDetail } from "@/api/conditionalWrite";
-import { compareBaselines, formatBaselineValue } from "@/lib/resourceBaseline";
+import { projectPluginConfigForDisplay } from "@/api/maskedSecretSites";
+import {
+  compareBaselines,
+  formatBaselineValue,
+  REDACTED_PLACEHOLDER,
+  type BaselineSnapshot,
+} from "@/lib/resourceBaseline";
+
+function pluginNameFor(
+  snapshot: BaselineSnapshot,
+  fallbacks: readonly BaselineSnapshot[],
+): string | null {
+  for (const candidate of [snapshot, ...fallbacks]) {
+    if (typeof candidate.plugin_name === "string" && candidate.plugin_name.length > 0) {
+      return candidate.plugin_name;
+    }
+  }
+  return null;
+}
+
+function formatConflictValue(
+  field: string,
+  value: unknown,
+  snapshot: BaselineSnapshot,
+  conflict: StaleResourceDetail,
+): string {
+  if (field === "config") {
+    const pluginName = pluginNameFor(snapshot, [
+      conflict.original,
+      conflict.current,
+      conflict.proposed,
+    ]);
+    if (pluginName !== null || conflict.resource === "plugin configuration") {
+      return formatBaselineValue(field, value, {
+        projectValue: (_name, raw) =>
+          projectPluginConfigForDisplay(pluginName ?? "", raw, REDACTED_PLACEHOLDER),
+      });
+    }
+  }
+  return formatBaselineValue(field, value);
+}
 
 export interface StaleWriteDialogProps {
   /** The refused write, or null when there is no conflict to resolve. */
@@ -130,14 +170,14 @@ export function StaleWriteDialog({
                     )}
                   </span>
                   <span className="text-text-muted break-all whitespace-pre-wrap">
-                    {formatBaselineValue(difference.field, difference.original)}
+                    {formatConflictValue(difference.field, difference.original, conflict.original, conflict)}
                   </span>
                   <span
                     className={`break-all whitespace-pre-wrap ${
                       difference.changedUpstream ? "text-warning" : "text-text-muted"
                     }`}
                   >
-                    {formatBaselineValue(difference.field, difference.current)}
+                    {formatConflictValue(difference.field, difference.current, conflict.current, conflict)}
                   </span>
                   {!isDelete && (
                     <span
@@ -145,7 +185,7 @@ export function StaleWriteDialog({
                         difference.changedLocally ? "text-orange" : "text-text-muted"
                       }`}
                     >
-                      {formatBaselineValue(difference.field, difference.proposed)}
+                      {formatConflictValue(difference.field, difference.proposed, conflict.proposed, conflict)}
                     </span>
                   )}
                 </div>

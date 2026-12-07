@@ -266,7 +266,7 @@ export function compareBaselines(
  * the conflict actionable — but the value is replaced.
  */
 const REDACTED_FIELD_PATTERN =
-  /(secret|password|passphrase|credential|api[_-]?key|client[_-]?key|private[_-]?key|_key$|^key$|token|jwk|hmac|signature|salt|certificate[_-]?pem|_pem$|authorization|cookie|bearer)/i;
+  /(secret|password|passphrase|credential|(?:api|client|private|access|function|integrity)[_-]?key|_key$|^key$|token|jwk|hmac|signature|salt|certificate[_-]?pem|_pem$|authorization|cookie|bearer|webhook|service[_-]?account|last[_-]?event[_-]?id|claim_header\.|cache_request_headers_snapshot|grpc_web_shadowed_trailers)/i;
 
 /**
  * A `*_path` field usually names where the gateway reads material (a file on
@@ -288,10 +288,73 @@ const MATERIAL_LOCATION_PATTERN = /_paths?$/i;
  */
 const INLINE_PEM_PATTERN = /-{3,}\s*BEGIN/i;
 
+/**
+ * Inline PEM private-key armor (`PRIVATE KEY`, `RSA PRIVATE KEY`,
+ * `EC PRIVATE KEY`, `ENCRYPTED PRIVATE KEY`, `OPENSSH PRIVATE KEY`, …), even
+ * with damaged armor dashes or no closing dashes. Detected by content on any
+ * string field regardless of its name or suffix, while public certificates and
+ * public keys stay readable outside `*_path`/`*_pem` fields.
+ */
+const INLINE_PRIVATE_KEY_PATTERN = /-{3,}\s*BEGIN\b[^\r\n]*PRIVATE\s+KEY/i;
+
+/**
+ * Any absolute URL carrying non-empty userinfo (`scheme://user:pass@host`),
+ * matching up to the last `@` before `/`, `?`, `#`, or whitespace so passwords
+ * containing `@` are redacted whole without affecting `@` in paths or emails.
+ */
+const URL_USERINFO_PATTERN = /([a-z][a-z0-9+.-]*:\/\/)([^/?#\s]+)@(?=\S)/gi;
+
 function carriesInlinePem(value: unknown): boolean {
   if (typeof value === "string") return INLINE_PEM_PATTERN.test(value);
   if (Array.isArray(value)) return value.some(carriesInlinePem);
   return false;
+}
+
+function carriesInlinePrivateKey(value: unknown): boolean {
+  return typeof value === "string" && INLINE_PRIVATE_KEY_PATTERN.test(value);
+}
+
+function redactUrlUserinfo(value: string): string {
+  const trimmed = value.trim();
+  if (trimmed.length > 0 && !/\s/.test(trimmed)) {
+    try {
+      const parsed = new URL(trimmed);
+      if (parsed.username !== "" || parsed.password !== "") {
+        parsed.username = "redacted";
+        parsed.password = "";
+        return parsed.href;
+      }
+    } catch {
+      // Fall through to pattern replacement for malformed or templated URLs.
+    }
+  }
+  return value.replace(URL_USERINFO_PATTERN, "$1redacted@");
+}
+
+function redactBaselineString(value: string): string {
+  if (carriesInlinePrivateKey(value)) return REDACTED_PLACEHOLDER;
+  return redactUrlUserinfo(value);
+}
+
+function redactBaselineNode(value: unknown): unknown {
+  if (typeof value === "string") return redactBaselineString(value);
+  if (Array.isArray(value)) return value.map(redactBaselineNode);
+  if (value !== null && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    return Object.fromEntries(
+      Object.keys(record).map((nestedField) => {
+        const nestedValue = record[nestedField];
+        if (isRedactedField(nestedField) || isInlineMaterial(nestedField, nestedValue)) {
+          return [
+            nestedField,
+            nestedValue === null || nestedValue === "" ? nestedValue : REDACTED_PLACEHOLDER,
+          ];
+        }
+        return [nestedField, redactBaselineNode(nestedValue)];
+      }),
+    );
+  }
+  return value;
 }
 
 export const REDACTED_PLACEHOLDER = "[redacted]";
@@ -309,14 +372,18 @@ export function isInlineMaterial(field: string, value: unknown): boolean {
   return MATERIAL_LOCATION_PATTERN.test(field) && carriesInlinePem(value);
 }
 
-/** Whether `field`'s `value` is hidden: by the field's name, or as inline material. */
+/** Whether `field`'s `value` is hidden: by field name, as inline path material, or as an inline private key. */
 export function isRedactedValue(field: string, value: unknown): boolean {
-  return isRedactedField(field) || isInlineMaterial(field, value);
+  return isRedactedField(field) || isInlineMaterial(field, value) || carriesInlinePrivateKey(value);
 }
 
-function redactFieldValue(field: string, value: unknown): unknown {
-  if (!isRedactedValue(field, value) || value === null || value === "") return value;
-  return REDACTED_PLACEHOLDER;
+export interface FormatBaselineOptions {
+  /**
+   * Optional resource-specific projection applied before the generic baseline
+   * redaction floor (for example, Ferrum Edge's per-plugin `config`
+   * sensitivity rules in `src/api/pluginSensitivity.ts`).
+   */
+  readonly projectValue?: (field: string, value: unknown) => unknown;
 }
 
 /**
@@ -325,7 +392,11 @@ function redactFieldValue(field: string, value: unknown): unknown {
  * an operator resolving a conflict needs to know a credential field moved even
  * though they must not be shown what it moved to.
  */
-export function formatBaselineValue(field: string, value: unknown): string {
+export function formatBaselineValue(
+  field: string,
+  value: unknown,
+  options?: FormatBaselineOptions,
+): string {
   if (value === undefined) return "—";
   // A plugin `trigger` is classified by Edge main's trigger projection alone
   // (`redactPluginTrigger`), as a plugin `config` is by its own rules: the
@@ -337,17 +408,16 @@ export function formatBaselineValue(field: string, value: unknown): string {
     if (typeof shown === "string") return shown.length === 0 ? '""' : shown;
     return JSON.stringify(shown);
   }
-  const shown = value;
-  if (isRedactedValue(field, shown)) {
-    if (shown === null) return "null";
-    if (typeof shown === "string" && shown.length === 0) return '""';
+  if (value === null) return "null";
+  const projected = options?.projectValue ? options.projectValue(field, value) : value;
+  if (projected === null) return "null";
+  if (isRedactedField(field) || isInlineMaterial(field, projected)) {
+    if (typeof projected === "string" && projected.length === 0) return '""';
     return REDACTED_PLACEHOLDER;
   }
-  if (shown === null) return "null";
+  const shown = redactBaselineNode(projected);
   if (typeof shown === "string") return shown.length === 0 ? '""' : shown;
-  return JSON.stringify(shown, (nestedField, nestedValue) =>
-    nestedField === "" ? nestedValue : redactFieldValue(nestedField, nestedValue),
-  );
+  return JSON.stringify(shown);
 }
 
 /* ------------------------------------------------------------------ */

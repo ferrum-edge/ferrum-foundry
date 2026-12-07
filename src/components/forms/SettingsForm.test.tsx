@@ -482,6 +482,12 @@ describe("SettingsForm failed reads", () => {
       ),
     ).toBe(false);
     expect(findButton("Retry")).toBeUndefined();
+    // The inline notice is the only report: the global popup is told the caller
+    // handles a 403 on this request (#785).
+    expect(get).toHaveBeenCalledWith(
+      "api/settings",
+      expect.objectContaining({ context: { handledStatuses: [403] } }),
+    );
   });
 });
 
