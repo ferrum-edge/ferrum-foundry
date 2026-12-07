@@ -23,8 +23,8 @@ Foundry keeps no copy of `openapi.yaml`. It stores the reviewed descriptors and
 the SHA-256 of each source component block instead:
 
 - `PLUGIN_SCHEMA_SPEC` pins the upstream commit
-  (`ferrum-edge/ferrum-edge@a2974b9f1594de32fec3722612f899946486a8ab`, Edge v1.0.1,
-  `info.version: 1.0.1`).
+  (`ferrum-edge/ferrum-edge@2835498fa6b0f270ea3e1110553fed55e2fc3c0c`, Edge v1.1.0,
+  `info.version: 1.1.0`).
 - `PLUGIN_SCHEMA_PROVENANCE` pins one digest per component.
 
 `scripts/plugin-schema-drift.mjs` (`npm run check:plugin-schemas`) fetches
@@ -154,6 +154,25 @@ blocks at `f9915358c8032214f4034a17c28cdf72d14006c3`:
 All five guided plugin schema components are byte-identical to Edge v0.9.21;
 `PLUGIN_SCHEMA_SPEC.ref` moves to `a2974b9f1594de32fec3722612f899946486a8ab`
 (`info.version: 1.0.1`). No guided descriptor changed.
+
+#### v1.1.0 review at Edge v1.1.0
+
+Re-read at `2835498fa6b0f270ea3e1110553fed55e2fc3c0c`, against the v1.0.1
+blocks at `a2974b9f1594de32fec3722612f899946486a8ab`:
+
+| Component | v1.0.1 digest | v1.1.0 digest |
+| --- | --- | --- |
+| `KeyAuthConfig` | `9385df5fb8f1900b720cdda6ac8c5ede0382b90517921d6cf9de5604c182c818` | unchanged |
+| `RateLimitingConfig` | `d378b0338ce52c2664bb9bc968e42adb344a08db59b46966ba5255f0498da5f4` | unchanged |
+| `RateLimitingRuleConfig` | `d173852f113c1823ee6231478cea929e2c915c77b778ff4abc8015dec1e270b0` | unchanged |
+| `CorsConfig` | `e85a83a4743491dc1b7fa8e80e0d2213af269de94392c250c17de2373f8005c3` | unchanged |
+| `PrometheusMetricsConfig` | `dc406f5e376290918f45dab2b3cac64234582b52951fcbbc480216171a0ac543` | unchanged |
+
+All five guided plugin schema components are byte-identical to Edge v1.0.1
+(Edge v1.1.0 changes `openapi.yaml` only in description text outside these
+blocks, `info.version`, and example version strings);
+`PLUGIN_SCHEMA_SPEC.ref` moves to `2835498fa6b0f270ea3e1110553fed55e2fc3c0c`
+(`info.version: 1.1.0`). No guided descriptor changed.
 
 ## What guided editing does to a configuration
 

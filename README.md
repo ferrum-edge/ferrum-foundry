@@ -49,15 +49,18 @@ works the same way against a live Ferrum Edge gateway.
 
 ## Supported Ferrum Edge version
 
-The current published pairing is **Foundry v1.0.0 / Ferrum Edge v1.0.1**,
-pinned by digest in `docs/compatibility.json`, which records its hosted
-qualification and the published Foundry image. Pre-1.0 published pairings (most recently
+The current candidate pairing is **Foundry v1.1.0 / Ferrum Edge v1.1.0**,
+pinned by digest in `docs/compatibility.json`; hosted qualification and
+Foundry publication are pending. The latest published pairing is **Foundry
+v1.0.0 / Ferrum Edge v1.0.1**, whose finalized record is
+[`docs/release-notes/v1.0.0.compatibility.json`](docs/release-notes/v1.0.0.compatibility.json).
+Pre-1.0 published pairings (most recently
 [v0.5.6](https://github.com/ferrum-edge/ferrum-foundry/blob/211192e61476a21204e5ee93e089d4af1ce454ec/docs/release-notes/v0.5.6.compatibility.json))
 are archived at commit
 [`211192e6`](https://github.com/ferrum-edge/ferrum-foundry/tree/211192e61476a21204e5ee93e089d4af1ce454ec/docs/release-notes);
 see the [pairing record](docs/compatibility.md#history).
 
-The 1.0.0 qualification envelope covers `database` mode on SQLite (writable and
+The 1.1.0 qualification envelope, unchanged from 1.0.0, covers `database` mode on SQLite (writable and
 `FERRUM_ADMIN_READ_ONLY`), PostgreSQL, MySQL, and MongoDB, plus `file`, `cp` +
 `dp`, and `mesh` gateway modes, the trusted-proxy starter and Starter
 Production Profile, Chromium, Firefox, and WebKit, and `linux/amd64` and
@@ -75,7 +78,7 @@ Foundry vendors the `plugin-catalog`, `plugin-config-sensitivity`, and
 implemented service-manifest schema, all its valid/invalid fixtures and the
 canonical invalid-expectations file, under
 [`contracts/ferrum-contracts/`](contracts/ferrum-contracts/), pinned to
-`contracts-edge-1.0.1` at `fe3d0661d5262fb920fe44c481b73f1bd1c5df7d` in
+`contracts-edge-1.1.0` at `d773575ae688a5c66f5a0b36949c52700d8a871c` in
 [`contracts/ferrum-contracts/PIN`](contracts/ferrum-contracts/PIN). The vendored
 files, Foundry's local plugin names, sensitivity rules, and provisioning
 markers, and the pin's tie to the paired Edge release are checked by

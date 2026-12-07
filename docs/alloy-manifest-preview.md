@@ -18,8 +18,8 @@ switches clear the draft and result and abort an outstanding preview.
 ## Contract and provenance
 
 The canonical pin is `contracts/ferrum-contracts/PIN`: immutable tag
-[`contracts-edge-1.0.1`](https://github.com/ferrum-edge/ferrum-contracts/tree/fe3d0661d5262fb920fe44c481b73f1bd1c5df7d)
-at `fe3d0661d5262fb920fe44c481b73f1bd1c5df7d`. The adopted files are the existing
+[`contracts-edge-1.1.0`](https://github.com/ferrum-edge/ferrum-contracts/tree/d773575ae688a5c66f5a0b36949c52700d8a871c)
+at `d773575ae688a5c66f5a0b36949c52700d8a871c`. The adopted files are the existing
 plugin/provisioning vocabularies and schemas, plus the service-manifest schema
 and every shared valid/invalid manifest fixture, including agents, plus the
 canonical invalid-expectations file. Each exact published file has a SHA-256 in
@@ -96,7 +96,7 @@ The reviewed producer adds stricter rules, checked after validation:
 Unknown `schemaMajor` is rejected; the version field is `schema_version` and
 only major 1 is supported.
 
-The pinned `contracts-edge-1.0.1` schema and fixtures include the cleartext
+The pinned `contracts-edge-1.1.0` schema and fixtures include the cleartext
 rule (ferrum-contracts#82): `orders-api.json` and the repaired
 `client-cert-without-key.json` use `https://otel-collector:4318/v1/traces`, and
 `otel-endpoint-cleartext-non-loopback.json` covers the refused cleartext case.

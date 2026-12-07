@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-07
+
 ### Security
 
 - **Conflict diff redaction follows Ferrum Edge's plugin sensitivity rules (#784).**
@@ -119,6 +121,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (the event's recorded route must carry the `created_at` this run's create
   got, so an earlier run's create of the same route, delivered late, does not
   count), so the gate fails if the demo stops recording mutations.
+
+### Changed
+
+- **Pair with published Ferrum Edge v1.1.0.** Pin Edge v1.1.0
+  (`2835498f`, index `sha256:e1ca062a74e6f5839d5970ee25f6ad1107f93377f4ecc8e49bbc13c6beaf2e09`, `linux/amd64`
+  `sha256:3692cea86f320e019c48ac31c0c81e727999c4be456e7e7ffabadbc230f655c0`, `linux/arm64`
+  `sha256:3c06ba1d651c0912e3bda7bebd6e3a1efa749d3f0e8daaa56c6b870aba72d8f6`) for Foundry v1.1.0. Package
+  and lockfile root versions move to `1.1.0`, the starter Compose
+  `demo-gateway` and local-run instructions use the new digest, and
+  `docs/compatibility.json` records the v1.1.0 candidate (qualification
+  pending) with the unchanged 1.0.0 qualification envelope. Edge v1.1.0 changes
+  no Admin API path, operation or `src/admin` source; it refuses repeated query
+  credentials and oversized `ai_rate_limiter` requests at runtime, and its
+  ConfigSync build identity `1.1.0+configsync.r10` means Edge control and data
+  planes are upgraded together.
+- **Re-vendor `contracts-edge-1.1.0`.** `contracts/ferrum-contracts/` moves to
+  `contracts-edge-1.1.0` (`d773575ae688a5c66f5a0b36949c52700d8a871c`, 39 scoped files). Only the
+  `plugin-catalog`, `plugin-config-sensitivity`, and `provisioned-by`
+  vocabularies change, binding Edge v1.1.0 provenance and OpenAPI SHA-256
+  `91352fd2…`; `scripts/ferrum-contracts.test.mjs` maps
+  `contracts-edge-1.1.0` to `["v1.1.0"]`.
+- **Re-read the Edge source transcriptions at v1.1.0.** Guided plugin schemas
+  (`PLUGIN_SCHEMA_SPEC.ref` at `2835498f`, `info.version: 1.1.0`; all five
+  component digests unchanged), `SubsetTrafficPolicy`
+  (`SUBSET_TRAFFIC_POLICY_SOURCE`), `PLUGIN_SENSITIVITY` (82 plugins), Edge
+  source parity (`PLUGIN_CHAIN_ORDER_SOURCE`, `EDGE_NAMESPACE_ROUTE_SOURCE`
+  with the unchanged allowlist digest `54c76ecf…`, `ADMIN_METRICS_SOURCE`), the
+  stream plugin matrix, and `docs/admin-api-coverage.md` (the same 121
+  operations across 75 paths) move their provenance to Edge v1.1.0 with no
+  table or descriptor change.
+- **Single-PR release flow (#775).** `supported-pairing.mjs release-ready`
+  accepts the unreleased `candidate` record with `qualification.status:
+  "pending"`, so the tag's `Pre-publication Gates` run is the recorded
+  qualification and no separate qualification-recording pull request precedes
+  the tag. The release workflow's run-order wait
+  (`scripts/release-run-order.mjs wait`) retries transient GitHub Actions API
+  responses with bounded backoff and fails closed on everything else, and
+  `release-metadata` drops `actions: read`.
 
 ## [1.0.0] - 2026-12-04
 
