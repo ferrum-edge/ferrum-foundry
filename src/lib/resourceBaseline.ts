@@ -307,6 +307,7 @@ const PEM_PRIVATE_KEY_LABEL = /\bPRIVATE\s+KEY\b/i;
  */
 const ABSOLUTE_URL_TOKEN_PATTERN = /[a-z][a-z0-9+.-]*:\/\/\S+/gi;
 const MALFORMED_URL_USERINFO_PATTERN = /^([a-z][a-z0-9+.-]*:\/\/)(\S+)@(?=\S)/i;
+const INLINE_URL_USERINFO_PATTERN = /([a-z][a-z0-9+.-]*:\/\/)([^/?#\s]+)@(?=\S)/gi;
 
 function carriesInlinePem(value: unknown): boolean {
   if (typeof value === "string") return INLINE_PEM_PATTERN.test(value);
@@ -345,7 +346,9 @@ function redactUrlToken(token: string): string {
 
 function redactUrlUserinfo(value: string): string {
   if (!value.includes("://")) return value;
-  return value.replace(ABSOLUTE_URL_TOKEN_PATTERN, redactUrlToken);
+  return value
+    .replace(ABSOLUTE_URL_TOKEN_PATTERN, redactUrlToken)
+    .replace(INLINE_URL_USERINFO_PATTERN, "$1redacted@");
 }
 
 function redactBaselineString(value: string): string {

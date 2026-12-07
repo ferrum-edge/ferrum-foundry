@@ -298,6 +298,16 @@ describe("redaction", () => {
     expect(formatBaselineValue("endpoint", "https://u:p?w@host.internal/api")).toBe(
       "https://redacted@host.internal/api",
     );
+    // Nested or comma-separated URLs inside a single non-whitespace token.
+    expect(
+      formatBaselineValue("callback", "https://ok.internal/cb?redirect=https://x:secret@other.internal/"),
+    ).toBe("https://ok.internal/cb?redirect=https://redacted@other.internal/");
+    expect(
+      formatBaselineValue("callback", "https://h/?next=http://u:secret@x"),
+    ).toBe("https://h/?next=http://redacted@x");
+    expect(
+      formatBaselineValue("endpoints", "https://ok.internal/a,https://u:secret@b.internal"),
+    ).toBe("https://ok.internal/a,https://redacted@b.internal");
     const nested = formatBaselineValue("config", {
       opa_host: "https://svc:topsecret@opa.internal:8181",
       urls: ["https://ok.internal/users/a@b.com", "http://user:pw@proxy.internal/api"],
