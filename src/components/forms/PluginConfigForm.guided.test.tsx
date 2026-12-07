@@ -514,6 +514,8 @@ describe("guided configuration", () => {
     expect(setValueButton?.textContent?.trim()).toBe("Set a value");
     await act(async () => setValueButton?.click());
     expect(host.textContent).not.toContain("Leave blank to keep the existing value");
-    expect(host.textContent).toContain("Enter a value, or omit this field to leave it unset.");
+    expect(host.textContent).toContain(
+      "Never displayed after saving. Enter a value, or omit this field to leave it unset.",
+    );
   });
 });

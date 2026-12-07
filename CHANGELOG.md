@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **Conflict diff redaction follows Ferrum Edge's plugin sensitivity rules (#784).**
+  `StaleWriteDialog` and `formatBaselineValue` now apply Edge's per-plugin
+  `PLUGIN_SENSITIVITY` projection (including Kafka `producer_config` safe-list
+  filtering, custom auth header maps, endpoint/Redis URL projection, webhook
+  URLs, service-account JSON, and fail-closed redaction for unknown plugins)
+  across all three comparison columns, redact URL userinfo (`user:pass@`) in
+  every string, and detect inline PEM private-key blocks by content regardless
+  of field-name suffix.
+
 - **The development BFF listens on loopback by default.** Outside
   `NODE_ENV=production`, `FERRUM_BIND_ADDRESS` now defaults to `localhost`
   (127.0.0.1 and ::1) instead of `0.0.0.0`. `npm run dev` previously exposed
@@ -19,6 +28,42 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   explicitly to listen elsewhere.
 
 ### Fixed
+
+- **Plugin creation Reset Defaults remounts the guided editor (#782).**
+  `resetConfigToPluginDefault` now increments `guidedGeneration` so guided
+  inputs and stale validation errors immediately reset to the plugin's defaults
+  instead of staying mounted on pre-reset values.
+
+- **Admin `proxy_group` plugin creation passes the session role to membership
+  binding (#783).** `useCreatePluginWithMembership` (and
+  `useDeletePluginWithMembership`) now pass `facts.role` to
+  `bindPluginMembership(scope, facts.role)`, matching
+  `useUpdatePluginWithMembership` so admin creates no longer fail with
+  `MaskedSecretWriteError` on proxies carrying a literal `"[REDACTED]"`.
+
+- **Viewer and operator `403` reads on `/settings` and `/audit` no longer open
+  a duplicate blocking error modal (#785).** `SettingsForm` (`GET api/settings`)
+  and `listAuditEvents` (`GET audit`) now pass
+  `context: { [HANDLED_STATUSES]: [403] }`, leaving their inline
+  `ReadDeniedNotice` as the sole report while preserving server/gateway
+  authorization checks.
+
+- **Starter preflight normalizes trailing slashes on `FERRUM_ADMIN_URL` (#786).**
+  `scripts/starter-preflight.mjs` now derives `/health` and `/proxies` probe
+  URLs from the validated bare origin (`URL.origin`), matching
+  `server/config.ts` so a trailing `/` no longer requests `//health` and triggers
+  a false `401`.
+
+- **Guided secret fields show role- and state-accurate help text (#787).**
+  `PluginGuidedConfig` now shows "Leave blank to keep the existing value" only
+  for fields seeded from an unmasked stored value; masked non-admin
+  `[REDACTED]` fields instruct operators to enter a new value or omit the field,
+  and newly added secret fields tell authors to enter a value or omit it.
+
+- **Deployment guide nginx `@signin` example and Mesh visibility note (#788).**
+  `docs/deployment.md` now matches on normalized `$uri` (`if ($uri ~ ^/api/)`)
+  in the `@signin` example and accurately notes that namespace-scoped sessions
+  keep the Mesh navigation entry for the namespace-scoped Gateway Trust tab.
 
 - **The starter demo can be signed in to from a browser (#777).** Getting
   started says to open `http://127.0.0.1:8088`, but the demo identity stub only

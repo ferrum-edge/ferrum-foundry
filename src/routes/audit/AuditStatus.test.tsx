@@ -1,6 +1,6 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { setApiErrorHandler } from '@/api/client';
+import { reportDeferredQueryError, setApiErrorHandler } from '@/api/client';
 import type { ApiError } from '@/api/types';
 import { createHarness, fill, settle, stubFetch } from '@/test/__tests__/harness';
 import { auditPipeline, detailedHealth } from '@/test/__tests__/healthFixtures';
@@ -160,12 +160,28 @@ describe('audit pagination across a namespace switch', () => {
   it('renders a 403 audit denial inline without opening the global error popup (#785)', async () => {
     const reported: ApiError[] = [];
     setApiErrorHandler((error) => reported.push(error));
+    // Mirror ErrorPopupProvider's QueryCache subscription so deferred query
+    // errors actually flush to the global handler when not in HANDLED_STATUSES.
+    const unsubscribe = harness.client.getQueryCache().subscribe((event) => {
+      if (event.type === 'updated' && event.action.type === 'error') {
+        reportDeferredQueryError(event.action.error);
+      }
+    });
     auditPages = () => Response.json({ error: 'Insufficient role' }, { status: 403 });
     try {
       await harness.render(<AuditPage />);
       await settle(() => expect(harness.host.textContent).toContain('Audit log: read not permitted'));
       expect(reported).toEqual([]);
+
+      // Control check: an unhandled failure status (500) still reaches the
+      // global error popup through the same deferred QueryCache pipeline.
+      auditPages = () => Response.json({ error: 'Audit backend failure' }, { status: 500 });
+      namespace = 'tenant-b';
+      await harness.render(<AuditPage />);
+      await settle(() => expect(reported).toHaveLength(1));
+      expect(reported[0]?.statusCode).toBe(500);
     } finally {
+      unsubscribe();
       setApiErrorHandler(undefined);
     }
   });

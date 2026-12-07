@@ -287,6 +287,17 @@ describe("redaction", () => {
     expect(formatBaselineValue("ldap_url", "ldaps://bind:pw@ldap.internal:636")).toBe(
       "ldaps://redacted@ldap.internal:636",
     );
+    // Passwords carrying unencoded `/`, `?`, or `#` fail WHATWG URL parsing;
+    // the fallback still redacts everything through the last `@`.
+    expect(formatBaselineValue("redis_url", "redis://:p/ss@redis.internal:6379/0")).toBe(
+      "redis://redacted@redis.internal:6379/0",
+    );
+    expect(formatBaselineValue("dsn", "pg://u:p#w@db.internal:5432/app")).toBe(
+      "pg://redacted@db.internal:5432/app",
+    );
+    expect(formatBaselineValue("endpoint", "https://u:p?w@host.internal/api")).toBe(
+      "https://redacted@host.internal/api",
+    );
     const nested = formatBaselineValue("config", {
       opa_host: "https://svc:topsecret@opa.internal:8181",
       urls: ["https://ok.internal/users/a@b.com", "http://user:pw@proxy.internal/api"],
@@ -337,6 +348,13 @@ describe("redaction", () => {
 
     expect(formatBaselineValue("custom_note", pem)).toBe("[redacted]");
     expect(formatBaselineValue("custom_note", pem.replace("-----BEGIN", "---BEGIN"))).toBe("[redacted]");
+    // Multiline PEM opening banners (split across lines) are also caught.
+    expect(
+      formatBaselineValue("custom_note", "-----BEGIN RSA\nPRIVATE KEY-----\nMIIEvQIB\n-----END RSA PRIVATE KEY-----"),
+    ).toBe("[redacted]");
+    expect(
+      formatBaselineValue("custom_note", "-----BEGIN PRIVATE\nKEY-----\nMIIEvQIB"),
+    ).toBe("[redacted]");
     // Public certificates outside *_path / *_pem fields stay readable.
     expect(formatBaselineValue("custom_note", cert)).toBe(cert);
 

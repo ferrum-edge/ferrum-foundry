@@ -289,20 +289,24 @@ const MATERIAL_LOCATION_PATTERN = /_paths?$/i;
 const INLINE_PEM_PATTERN = /-{3,}\s*BEGIN/i;
 
 /**
- * Inline PEM private-key armor (`PRIVATE KEY`, `RSA PRIVATE KEY`,
- * `EC PRIVATE KEY`, `ENCRYPTED PRIVATE KEY`, `OPENSSH PRIVATE KEY`, …), even
- * with damaged armor dashes or no closing dashes. Detected by content on any
+ * Opening and closing markers for inline PEM private-key armor (`PRIVATE KEY`,
+ * `RSA PRIVATE KEY`, `EC PRIVATE KEY`, `ENCRYPTED PRIVATE KEY`,
+ * `OPENSSH PRIVATE KEY`, …), including damaged armor dashes and labels split
+ * across lines (`-----BEGIN RSA\nPRIVATE KEY-----`). Detected by content on any
  * string field regardless of its name or suffix, while public certificates and
  * public keys stay readable outside `*_path`/`*_pem` fields.
  */
-const INLINE_PRIVATE_KEY_PATTERN = /-{3,}\s*BEGIN\b[^\r\n]*PRIVATE\s+KEY/i;
+const PEM_BEGIN_OPENING = /-{3,}\s*BEGIN\b/gi;
+const PEM_BANNER_CLOSE = /-{3,}/;
+const PEM_PRIVATE_KEY_LABEL = /\bPRIVATE\s+KEY\b/i;
 
 /**
- * Any absolute URL carrying non-empty userinfo (`scheme://user:pass@host`),
- * matching up to the last `@` before `/`, `?`, `#`, or whitespace so passwords
- * containing `@` are redacted whole without affecting `@` in paths or emails.
+ * Matches any absolute URL token (`scheme://...` up to whitespace) so each URL
+ * can be parsed individually with WHATWG `URL` and, when malformed (e.g. an
+ * unencoded `/`, `?`, or `#` inside a password), redacted up to its last `@`.
  */
-const URL_USERINFO_PATTERN = /([a-z][a-z0-9+.-]*:\/\/)([^/?#\s]+)@(?=\S)/gi;
+const ABSOLUTE_URL_TOKEN_PATTERN = /[a-z][a-z0-9+.-]*:\/\/\S+/gi;
+const MALFORMED_URL_USERINFO_PATTERN = /^([a-z][a-z0-9+.-]*:\/\/)(\S+)@(?=\S)/i;
 
 function carriesInlinePem(value: unknown): boolean {
   if (typeof value === "string") return INLINE_PEM_PATTERN.test(value);
@@ -311,24 +315,37 @@ function carriesInlinePem(value: unknown): boolean {
 }
 
 function carriesInlinePrivateKey(value: unknown): boolean {
-  return typeof value === "string" && INLINE_PRIVATE_KEY_PATTERN.test(value);
+  if (typeof value !== "string") return false;
+  PEM_BEGIN_OPENING.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = PEM_BEGIN_OPENING.exec(value)) !== null) {
+    const after = value.slice(match.index + match[0].length);
+    const closeMatch = PEM_BANNER_CLOSE.exec(after);
+    const label = closeMatch ? after.slice(0, closeMatch.index) : after;
+    if (PEM_PRIVATE_KEY_LABEL.test(label)) return true;
+  }
+  return false;
+}
+
+function redactUrlToken(token: string): string {
+  try {
+    const parsed = new URL(token);
+    if (parsed.username !== "" || parsed.password !== "") {
+      parsed.username = "redacted";
+      parsed.password = "";
+      return parsed.href;
+    }
+    return token;
+  } catch {
+    // Malformed or templated URL (for example an unencoded `/`, `?`, or `#` in
+    // a password): redact everything from `scheme://` through the last `@`.
+    return token.replace(MALFORMED_URL_USERINFO_PATTERN, "$1redacted@");
+  }
 }
 
 function redactUrlUserinfo(value: string): string {
-  const trimmed = value.trim();
-  if (trimmed.length > 0 && !/\s/.test(trimmed)) {
-    try {
-      const parsed = new URL(trimmed);
-      if (parsed.username !== "" || parsed.password !== "") {
-        parsed.username = "redacted";
-        parsed.password = "";
-        return parsed.href;
-      }
-    } catch {
-      // Fall through to pattern replacement for malformed or templated URLs.
-    }
-  }
-  return value.replace(URL_USERINFO_PATTERN, "$1redacted@");
+  if (!value.includes("://")) return value;
+  return value.replace(ABSOLUTE_URL_TOKEN_PATTERN, redactUrlToken);
 }
 
 function redactBaselineString(value: string): string {

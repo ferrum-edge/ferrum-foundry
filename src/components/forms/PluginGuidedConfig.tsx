@@ -344,7 +344,7 @@ function FieldControl({
               : "Hidden from your role. Enter a new value to replace it, or omit this field to clear the stored secret."
             : secretStatus === "stored"
               ? "Stored on the gateway and never displayed here. Leave blank to keep the existing value; type a new one to replace it."
-              : "Stored on the gateway and never displayed here. Enter a value, or omit this field to leave it unset."}
+              : "Never displayed after saving. Enter a value, or omit this field to leave it unset."}
         </p>
       )}
 
