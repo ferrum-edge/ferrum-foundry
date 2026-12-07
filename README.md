@@ -78,7 +78,7 @@ Foundry vendors the `plugin-catalog`, `plugin-config-sensitivity`, and
 implemented service-manifest schema, all its valid/invalid fixtures and the
 canonical invalid-expectations file, under
 [`contracts/ferrum-contracts/`](contracts/ferrum-contracts/), pinned to
-`contracts-edge-1.1.0` at `__CONTRACTS_COMMIT__` in
+`contracts-edge-1.1.0` at `d773575ae688a5c66f5a0b36949c52700d8a871c` in
 [`contracts/ferrum-contracts/PIN`](contracts/ferrum-contracts/PIN). The vendored
 files, Foundry's local plugin names, sensitivity rules, and provisioning
 markers, and the pin's tie to the paired Edge release are checked by

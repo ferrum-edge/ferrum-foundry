@@ -1,5 +1,5 @@
 tag contracts-edge-1.1.0
-commit __CONTRACTS_COMMIT__
+commit d773575ae688a5c66f5a0b36949c52700d8a871c
 13cab5e0bedae36bcd94e8565a6a80f8d1076565d2156d88dfa2f6d7fe9162f5  fixtures/invalid-expectations.json
 db87d1f238f6f81e258dfcc2c7ff400f34c807866fd4cd354258386622130316  fixtures/service-manifest/invalid/agents-bad-namespace.json
 112341075e1e64ad0e1c4e652ec78de2eebae3c50303f7d81a1a931309c668c5  fixtures/service-manifest/invalid/agents-enabled-not-boolean.json

@@ -253,11 +253,11 @@ describe("the supported pairing record", () => {
 
   it("pins the verified v1.1.0 distribution for hosted qualification", () => {
     const image =
-      "ferrumedge/ferrum-edge@sha256:__EDGE_IMAGE_INDEX_DIGEST__";
+      "ferrumedge/ferrum-edge@sha256:e1ca062a74e6f5839d5970ee25f6ad1107f93377f4ecc8e49bbc13c6beaf2e09";
     const sourceCommit = "2835498fa6b0f270ea3e1110553fed55e2fc3c0c";
     const manifests = {
-      "linux/amd64": "sha256:__EDGE_LINUX_AMD64_MANIFEST_DIGEST__",
-      "linux/arm64": "sha256:__EDGE_LINUX_ARM64_MANIFEST_DIGEST__",
+      "linux/amd64": "sha256:3692cea86f320e019c48ac31c0c81e727999c4be456e7e7ffabadbc230f655c0",
+      "linux/arm64": "sha256:3c06ba1d651c0912e3bda7bebd6e3a1efa749d3f0e8daaa56c6b870aba72d8f6",
     };
     assert.equal(record.edge.image, image);
     assert.equal(record.edge.source_commit, sourceCommit);
@@ -277,19 +277,19 @@ describe("the supported pairing record", () => {
     const release = record.edge.release;
     assert.deepEqual(release.binary_sha256, {
       "ferrum-cni-linux-aarch64":
-        "sha256:__EDGE_ASSET_SHA256_FERRUM_CNI_LINUX_AARCH64__",
+        "sha256:ddb745ee8eec7b889d8065ace5320316560b433711070d7e313fedfe2db1efd0",
       "ferrum-cni-linux-x86_64":
-        "sha256:__EDGE_ASSET_SHA256_FERRUM_CNI_LINUX_X86_64__",
+        "sha256:a81d689a2b91ff9c31cebd0564c70b48718211b696486362c6bf05169c916851",
       "ferrum-edge-linux-aarch64":
-        "sha256:__EDGE_ASSET_SHA256_FERRUM_EDGE_LINUX_AARCH64__",
+        "sha256:0c3f5716c4c965452338c606f0bca69f4ade2e2294f772e49f354b2b7101cea4",
       "ferrum-edge-linux-x86_64":
-        "sha256:__EDGE_ASSET_SHA256_FERRUM_EDGE_LINUX_X86_64__",
+        "sha256:2a152bd2e1efc40a50246a32239237a5659a69d963c1a58aec39b0466d02de27",
       "ferrum-edge-macos-aarch64":
-        "sha256:__EDGE_ASSET_SHA256_FERRUM_EDGE_MACOS_AARCH64__",
+        "sha256:4654033ab8bfef125cfee3819285e8876435323466b27a9855b1e613c0c3e530",
       "ferrum-edge-macos-x86_64":
-        "sha256:__EDGE_ASSET_SHA256_FERRUM_EDGE_MACOS_X86_64__",
+        "sha256:1fc7b926e6d5b6a8abd156297855bffbe600f62fe91b7a0e2d1bcbc7662d1265",
       "ferrum-edge-windows-x86_64.exe":
-        "sha256:__EDGE_ASSET_SHA256_FERRUM_EDGE_WINDOWS_X86_64_EXE__",
+        "sha256:d510959bc07c9c9500f6cdd9b1d5016340e603e1fb51f2c3637fcaeb8c6af2c3",
     });
     assert.deepEqual(release.openapi, {
       info_version: "1.1.0",

@@ -205,7 +205,7 @@ test("the PIN parser refuses every line that does not match its position", () =>
 
 test("the published manifest pin retains owner status and complete canonical integrity", () => {
   assert.equal(pin.tag, "contracts-edge-1.1.0");
-  assert.equal(pin.commit, "__CONTRACTS_COMMIT__");
+  assert.equal(pin.commit, "d773575ae688a5c66f5a0b36949c52700d8a871c");
   const schema = JSON.parse(readFileSync(
     new URL("schemas/service-manifest/v1.schema.json", contractRoot), "utf8",
   ));

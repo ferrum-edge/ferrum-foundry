@@ -18,8 +18,8 @@ switches clear the draft and result and abort an outstanding preview.
 ## Contract and provenance
 
 The canonical pin is `contracts/ferrum-contracts/PIN`: immutable tag
-[`contracts-edge-1.1.0`](https://github.com/ferrum-edge/ferrum-contracts/tree/__CONTRACTS_COMMIT__)
-at `__CONTRACTS_COMMIT__`. The adopted files are the existing
+[`contracts-edge-1.1.0`](https://github.com/ferrum-edge/ferrum-contracts/tree/d773575ae688a5c66f5a0b36949c52700d8a871c)
+at `d773575ae688a5c66f5a0b36949c52700d8a871c`. The adopted files are the existing
 plugin/provisioning vocabularies and schemas, plus the service-manifest schema
 and every shared valid/invalid manifest fixture, including agents, plus the
 canonical invalid-expectations file. Each exact published file has a SHA-256 in

@@ -80,9 +80,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - **Pair with published Ferrum Edge v1.1.0.** Pin Edge v1.1.0
-  (`2835498f`, index `sha256:__EDGE_IMAGE_INDEX_DIGEST__`, `linux/amd64`
-  `sha256:__EDGE_LINUX_AMD64_MANIFEST_DIGEST__`, `linux/arm64`
-  `sha256:__EDGE_LINUX_ARM64_MANIFEST_DIGEST__`) for Foundry v1.1.0. Package
+  (`2835498f`, index `sha256:e1ca062a74e6f5839d5970ee25f6ad1107f93377f4ecc8e49bbc13c6beaf2e09`, `linux/amd64`
+  `sha256:3692cea86f320e019c48ac31c0c81e727999c4be456e7e7ffabadbc230f655c0`, `linux/arm64`
+  `sha256:3c06ba1d651c0912e3bda7bebd6e3a1efa749d3f0e8daaa56c6b870aba72d8f6`) for Foundry v1.1.0. Package
   and lockfile root versions move to `1.1.0`, the starter Compose
   `demo-gateway` and local-run instructions use the new digest, and
   `docs/compatibility.json` records the v1.1.0 candidate (qualification
@@ -92,7 +92,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ConfigSync build identity `1.1.0+configsync.r10` means Edge control and data
   planes are upgraded together.
 - **Re-vendor `contracts-edge-1.1.0`.** `contracts/ferrum-contracts/` moves to
-  `contracts-edge-1.1.0` (`__CONTRACTS_COMMIT__`, 39 scoped files). Only the
+  `contracts-edge-1.1.0` (`d773575ae688a5c66f5a0b36949c52700d8a871c`, 39 scoped files). Only the
   `plugin-catalog`, `plugin-config-sensitivity`, and `provisioned-by`
   vocabularies change, binding Edge v1.1.0 provenance and OpenAPI SHA-256
   `91352fd2…`; `scripts/ferrum-contracts.test.mjs` maps

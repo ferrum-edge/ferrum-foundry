@@ -21,10 +21,10 @@ see [History](#history).
 | --- | --- | --- |
 | Version | v1.1.0 (candidate); previous release [v1.0.0](https://github.com/ferrum-edge/ferrum-foundry/releases/tag/v1.0.0) | [Ferrum Edge v1.1.0](https://github.com/ferrum-edge/ferrum-edge/releases/tag/v1.1.0) |
 | Source commit | *release step* | `2835498fa6b0f270ea3e1110553fed55e2fc3c0c`, immutable `v1.1.0` tag target |
-| Image | *release step* | `ferrumedge/ferrum-edge@sha256:__EDGE_IMAGE_INDEX_DIGEST__` |
-| Platforms | `linux/amd64`, `linux/arm64` (*release step*) | `linux/amd64` `sha256:__EDGE_LINUX_AMD64_MANIFEST_DIGEST__`; `linux/arm64` `sha256:__EDGE_LINUX_ARM64_MANIFEST_DIGEST__` |
-| Qualification | Pending | [Edge release run __EDGE_RELEASE_RUN_ID__](https://github.com/ferrum-edge/ferrum-edge/actions/runs/__EDGE_RELEASE_RUN_ID__) (attempt __EDGE_RELEASE_RUN_ATTEMPT__); distribution evidence only |
-| Publication | *release step* | GitHub release __EDGE_GITHUB_RELEASE_ID__, published __EDGE_PUBLISHED_AT__ |
+| Image | *release step* | `ferrumedge/ferrum-edge@sha256:e1ca062a74e6f5839d5970ee25f6ad1107f93377f4ecc8e49bbc13c6beaf2e09` |
+| Platforms | `linux/amd64`, `linux/arm64` (*release step*) | `linux/amd64` `sha256:3692cea86f320e019c48ac31c0c81e727999c4be456e7e7ffabadbc230f655c0`; `linux/arm64` `sha256:3c06ba1d651c0912e3bda7bebd6e3a1efa749d3f0e8daaa56c6b870aba72d8f6` |
+| Qualification | Pending | [Edge release run 47757307009](https://github.com/ferrum-edge/ferrum-edge/actions/runs/47757307009) (attempt 1); distribution evidence only |
+| Publication | *release step* | GitHub release 471999475, published 2026-12-07 08:32:13 UTC |
 
 Ferrum Edge v1.1.0 is the paired Edge release, a 1.x minor release. Its Admin
 API surface is unchanged from v1.0.1: `src/admin` is identical and
@@ -38,15 +38,17 @@ adopted from v1.0.1. The changes Foundry reviewed are in
 ## The CI pin
 
 Every gateway-backed gate reads `edge.image`, the published v1.1.0 default
-multi-architecture index above. Edge release `__EDGE_GITHUB_RELEASE_ID__` was
-published at __EDGE_PUBLISHED_AT__ from tag commit
-`2835498fa6b0f270ea3e1110553fed55e2fc3c0c`. Release run `__EDGE_RELEASE_RUN_ID__`
-(attempt __EDGE_RELEASE_RUN_ATTEMPT__) __EDGE_RELEASE_RUN_JOB_SUMMARY__. Docker
-Hub tags `1.1.0` and `v1.1.0` (and GHCR `v1.1.0`) must resolve to the recorded
+multi-architecture index above. Edge release `471999475` was
+published at 2026-12-07 08:32:13 UTC from tag commit
+`2835498fa6b0f270ea3e1110553fed55e2fc3c0c`. Release run `47757307009`
+(attempt 1) completed all 20 of 20 jobs successfully, including all platform builds,
+default and eBPF manifests, signing, attestation, GitHub release creation,
+anonymous image pull smoke, and release gates. Docker
+Hub tags `1.1.0` and `v1.1.0` (and GHCR `v1.1.0`) resolve to the recorded
 index digest and two platform manifests. `edge.release.binary_sha256` records
-the seven published binary hashes; each must equal its GitHub API asset digest.
+the seven published binary hashes; each equals its GitHub API asset digest.
 
-The image layers are not downloaded for this move, so
+The image layers were not downloaded for this move, so
 `distribution.default_image_binaries_match_release_assets` is `null`: no byte
 comparison of the image's `ferrum-edge` and `ferrum-cni` binaries with the
 release assets is claimed. Edge's release workflow builds the default image
@@ -54,12 +56,12 @@ from the same build artifacts it publishes as assets (`Dockerfile.release`
 copies them), and the hosted gates run the image itself. No binary or image
 ran locally for this preparation.
 
-Anonymous GHCR pull of the v1.1.0 default image is to be verified by Edge
-release run `__EDGE_RELEASE_RUN_ID__` (`Anonymous image pull smoke`). Published
+Anonymous GHCR pull of the v1.1.0 default image is verified by Edge release
+run `47757307009` (`Anonymous image pull smoke`). Published
 Edge configs have no revision label. Source identity rests on the immutable
 release tag and the release run's attestation gate; no local cryptographic
 verification is claimed. The `v1.1.0-ebpf` and `1.1.0-ebpf-tools` variants are
-outside the v1.1.0 qualification target.
+published but outside the v1.1.0 qualification target.
 
 The raw canonical OpenAPI at the immutable Edge source has SHA-256
 `91352fd2cd92ed8bc0158ae6f2d8700466e2e1332537212e4f0824b79de5b754`, with
@@ -69,8 +71,8 @@ The raw canonical OpenAPI at the immutable Edge source has SHA-256
 
 1. **Canonical contracts re-vendored (`contracts-edge-1.1.0`).**
    Tag
-   [contracts-edge-1.1.0](https://github.com/ferrum-edge/ferrum-contracts/tree/__CONTRACTS_COMMIT__)
-   (`__CONTRACTS_COMMIT__`, 39 scoped files) is vendored byte-exact in
+   [contracts-edge-1.1.0](https://github.com/ferrum-edge/ferrum-contracts/tree/d773575ae688a5c66f5a0b36949c52700d8a871c)
+   (`d773575ae688a5c66f5a0b36949c52700d8a871c`, 39 scoped files) is vendored byte-exact in
    `contracts/ferrum-contracts/PIN`. Relative to `contracts-edge-1.0.1` only the
    `plugin-catalog`, `plugin-config-sensitivity`, and `provisioned-by`
    vocabularies change, and only in their Edge provenance, `edge_release`,
