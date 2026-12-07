@@ -4,8 +4,8 @@
 /*  Every hook captures `scope` from the namespace provider and binds */
 /*  the whole operation to it. Membership plans bind their listing,   */
 /*  preflight, apply, and rollback requests through                   */
-/*  `bindPluginMembership(scope)`, so a switch mid-plan cannot split  */
-/*  the plan (or its compensation) across namespaces.                 */
+/*  `bindPluginMembership(scope, facts.role)`, so a switch mid-plan   */
+/*  cannot split the plan (or its compensation) across namespaces.    */
 /* ------------------------------------------------------------------ */
 
 import { queryScope } from "@/api/client";
@@ -141,6 +141,7 @@ function invalidateMembership(qc: QueryClient): void {
 export function useCreatePluginWithMembership() {
   const qc = useQueryClient();
   const { scope } = useNamespace();
+  const { facts } = useCapabilities();
   return useMutation({
     // Discard submitted secret variables as soon as the form resets/unmounts.
     gcTime: 0,
@@ -150,7 +151,7 @@ export function useCreatePluginWithMembership() {
     }: {
       data: PluginConfigCreate;
       proxyIds?: string[];
-    }) => createPluginWithMembership(data, proxyIds, bindPluginMembership(scope)),
+    }) => createPluginWithMembership(data, proxyIds, bindPluginMembership(scope, facts.role)),
     onSettled: () => invalidateMembership(qc),
   });
 }
@@ -194,6 +195,7 @@ export function useUpdatePluginWithMembership() {
 export function useDeletePluginWithMembership() {
   const qc = useQueryClient();
   const { scope } = useNamespace();
+  const { facts } = useCapabilities();
   return useMutation({
     // The guard's baseline can carry secrets: discard it once the page is gone.
     gcTime: 0,
@@ -210,7 +212,7 @@ export function useDeletePluginWithMembership() {
       // A committed-but-not-live answer is a completed delete: its detail
       // cache is retired below exactly as for a 204.
       const committed = await removeCommitted(() =>
-        deletePluginWithMembership(id, bindPluginMembership(scope), guard, observedProxyIds),
+        deletePluginWithMembership(id, bindPluginMembership(scope, facts.role), guard, observedProxyIds),
       );
       // Carry the mutation's namespace through completion, even after a switch.
       return { namespace: scope.namespace, id, committed };

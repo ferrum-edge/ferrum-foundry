@@ -395,6 +395,52 @@ test("the full preflight sends only the anonymous health probe to a remote plain
   );
 });
 
+test("a trailing slash on FERRUM_ADMIN_URL is normalized before probing /health and /proxies (#786)", async () => {
+  for (const [rawUrl, expectedOrigin] of [
+    ["http://127.0.0.1:9000/", "http://127.0.0.1:9000"],
+    ["https://ferrum-admin.internal:9000/", "https://ferrum-admin.internal:9000"],
+  ]) {
+    const env = { ...workingEnv, FERRUM_ADMIN_URL: rawUrl };
+    assert.notEqual(checkAdminUrl(env).status, FAIL, rawUrl);
+
+    const seen = [];
+    const fetchStub = async (url) => {
+      seen.push(String(url));
+      return Response.json({ data: [] });
+    };
+
+    const reachable = await checkGatewayReachable(env, fetchStub);
+    assert.equal(reachable.status, PASS, rawUrl);
+    assert.equal(reachable.detail, `GET ${expectedOrigin}/health returned 200`);
+
+    const creds = await checkAdminCredentials(env, fetchStub);
+    assert.deepEqual(creds.map((r) => r.status), [PASS, PASS], rawUrl);
+
+    assert.deepEqual(seen, [
+      `${expectedOrigin}/health`,
+      `${expectedOrigin}/proxies?offset=0&limit=1`,
+    ]);
+  }
+});
+
+test("invalid FERRUM_ADMIN_URL values stay unknown and send no probes (#786)", async () => {
+  for (const rawUrl of ["not a url", "https://host:9000/admin", "https://user:pw@host:9000"]) {
+    let calls = 0;
+    const fetchStub = async () => {
+      calls += 1;
+      return new Response("", { status: 200 });
+    };
+    const env = { ...workingEnv, FERRUM_ADMIN_URL: rawUrl };
+    assert.equal((await checkGatewayReachable(env, fetchStub)).status, UNKNOWN, rawUrl);
+    assert.deepEqual(
+      (await checkAdminCredentials(env, fetchStub)).map((r) => r.status),
+      [UNKNOWN],
+      rawUrl,
+    );
+    assert.equal(calls, 0, rawUrl);
+  }
+});
+
 /* ---------------- trust boundary ---------------- */
 
 test("a served forged-identity request fails", async () => {

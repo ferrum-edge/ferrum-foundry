@@ -252,30 +252,54 @@ export async function checkTlsTrust(env, fs = { stat }) {
   }
 }
 
+/**
+ * Normalize `FERRUM_ADMIN_URL` to its bare origin, matching `normalizeAdminUrl`
+ * in `server/config.ts` so a trailing slash (`http://127.0.0.1:9000/`) never
+ * produces double-slashed probe paths (`//health`, `//proxies`).
+ */
+function parseAdminOrigin(raw) {
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  if (url.pathname !== "/" || url.search || url.hash || url.username || url.password) {
+    return null;
+  }
+  return url.origin;
+}
+
 /** Reachability of the admin API. Read-only: `GET /health`. */
 export async function checkGatewayReachable(env, fetchImpl = fetch) {
-  const origin = env.FERRUM_ADMIN_URL;
-  if (!origin) return check("gateway reachable", UNKNOWN, "FERRUM_ADMIN_URL is not set");
+  const raw = env.FERRUM_ADMIN_URL;
+  if (!raw) return check("gateway reachable", UNKNOWN, "FERRUM_ADMIN_URL is not set");
+  const origin = parseAdminOrigin(raw);
+  if (!origin) {
+    return check("gateway reachable", UNKNOWN, "FERRUM_ADMIN_URL is not a valid bare origin");
+  }
+  const healthUrl = new URL("/health", origin).href;
   try {
-    const response = await fetchImpl(`${origin}/health`, {
+    const response = await fetchImpl(healthUrl, {
       signal: AbortSignal.timeout(10_000),
     });
     if (!response.ok) {
       return check(
         "gateway reachable",
         FAIL,
-        `GET ${origin}/health returned ${response.status}`,
+        `GET ${healthUrl} returned ${response.status}`,
         "The gateway is answering but not healthy. Check its logs before configuring routes.",
       );
     }
-    return check("gateway reachable", PASS, `GET ${origin}/health returned 200`);
+    return check("gateway reachable", PASS, `GET ${healthUrl} returned 200`);
   } catch (error) {
     const cause = error?.cause?.code ?? error?.code ?? error?.name ?? "unknown";
     const tls = TLS_ERROR_CODE_PATTERN.test(String(error?.cause?.code ?? ""));
     return check(
       "gateway reachable",
       FAIL,
-      `GET ${origin}/health failed (${cause})`,
+      `GET ${healthUrl} failed (${cause})`,
       tls
         ? "The gateway's certificate did not verify. Point FERRUM_TLS_CA_PATH at the issuing CA; do not disable FERRUM_TLS_VERIFY. If it is already set, this probe used it only if that path is readable on this host (see gateway TLS trust); otherwise run preflight where it resolves, or trust the CA on this host with NODE_EXTRA_CA_CERTS."
         : "Check the admin URL, network reachability, and that the gateway is running.",
@@ -289,11 +313,17 @@ export async function checkGatewayReachable(env, fetchImpl = fetch) {
  * blank page and a 401 after the operator has already logged in.
  */
 export async function checkAdminCredentials(env, fetchImpl = fetch) {
-  const origin = env.FERRUM_ADMIN_URL;
+  const raw = env.FERRUM_ADMIN_URL;
   const secret = env.FERRUM_JWT_SECRET;
   const namespace = env.FERRUM_NAMESPACE;
-  if (!origin || !secret) {
+  if (!raw || !secret) {
     return [check("admin API authentication", UNKNOWN, "admin URL or signing key missing")];
+  }
+  const origin = parseAdminOrigin(raw);
+  if (!origin) {
+    return [
+      check("admin API authentication", UNKNOWN, "FERRUM_ADMIN_URL is not a valid bare origin"),
+    ];
   }
   if (!namespace) {
     return [
@@ -347,7 +377,7 @@ export async function checkAdminCredentials(env, fetchImpl = fetch) {
   }
 
   try {
-    const response = await fetchImpl(`${origin}/proxies?offset=0&limit=1`, {
+    const response = await fetchImpl(new URL("/proxies?offset=0&limit=1", origin).href, {
       signal: AbortSignal.timeout(10_000),
       headers: {
         authorization: `Bearer ${token}`,

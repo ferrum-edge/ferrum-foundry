@@ -20,6 +20,7 @@ import {
   MaskedSecretWriteError,
   placeholderPointers,
   pluginConfigPlaceholderPointers,
+  projectPluginConfig,
   proxyPlaceholderPointers,
   type RefusedSite,
   refusedPlaceholderSiteKinds,
@@ -63,6 +64,24 @@ export interface PlaceholderSites {
  */
 export function pluginConfigRefusedSites(pluginName: string, config: unknown): string[] {
   return pluginConfigRefusedSiteKinds(pluginName, config).map((site) => site.pointer);
+}
+
+/**
+ * Project a plugin `config` for safe display in conflict diffs using Ferrum
+ * Edge's sensitivity table (`PLUGIN_SENSITIVITY`), Kafka safe-property list,
+ * name floor, URL userinfo sweep, and TLS private-key detection.
+ */
+export function projectPluginConfigForDisplay(
+  pluginName: string,
+  config: unknown,
+  marker: string,
+): unknown {
+  return projectPluginConfig(
+    PLUGIN_SENSITIVITY.get(pluginName),
+    KAFKA_SAFE_PRODUCER_PROPERTIES,
+    config,
+    marker,
+  );
 }
 
 function pluginConfigRefusedSiteKinds(pluginName: string, config: unknown): RefusedSite[] {

@@ -356,7 +356,7 @@ Things that are easy to get wrong:
 
   ```nginx
   location @signin {
-      if ($request_uri ~ ^/api/) {
+      if ($uri ~ ^/api/) {
           return 401;
       }
       return 302 /oauth2/start?rd=$request_uri;
@@ -382,8 +382,10 @@ Things that are easy to get wrong:
   the detailed view. `/admin/tls/*`, `/overload`, `/cluster`,
   `/config/apply-status`, `/mesh/*`, `/charges`, `/metrics`,
   `/backend-capabilities`, and unknown routes are refused with `403`, so such a
-  session loses the Dashboard, Metrics, TLS, Cluster, and Mesh surfaces in the
-  UI and lands on Proxies. It may not change BFF settings either:
+  session loses the Dashboard, Metrics, TLS, and Cluster surfaces and Mesh's
+  fleet tabs in the UI and lands on Proxies (Mesh navigation remains visible for
+  the namespace-scoped Gateway Trust tab, subject to its role checks). It may
+  not change BFF settings either:
   `PUT /api/settings` answers it `403 FERRUM_BFF_SETTINGS_NAMESPACE_SCOPED`.
   The audit log stays available for the session's own namespaces. Edge records
   fleet-wide actions under its default `ferrum` namespace, so an identity
