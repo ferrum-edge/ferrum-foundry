@@ -1,7 +1,9 @@
 # Ferrum Foundry — next release (draft)
 
-> **Draft notes.** The v1.0.0 release is documented in [v1.0.0.md](v1.0.0.md)
-> and the `[1.0.0]` changelog section. Pre-1.0 published pairings and their
+> **Draft notes.** The v1.1.0 release is documented in [v1.1.0.md](v1.1.0.md)
+> and the `[1.1.0]` changelog section; v1.0.0 in [v1.0.0.md](v1.0.0.md), with
+> its finalized record at [`v1.0.0.compatibility.json`](v1.0.0.compatibility.json).
+> Pre-1.0 published pairings and their
 > final immutable records are archived at commit
 > [`211192e6`](https://github.com/ferrum-edge/ferrum-foundry/tree/211192e61476a21204e5ee93e089d4af1ce454ec/docs/release-notes).
 > The release workflow requires matching package/compatibility versions,
@@ -11,14 +13,10 @@
 > Name an Edge image only in versioned notes using `edge.release` from the
 > current record; moving the pin requires full qualification.
 
-### Changes since v1.0.0
+### Changes since v1.1.0
 
-- The deployment starter and the getting-started docs now run the published
-  v1.0.0 image by default, for every Foundry-backed starter service, and
-  `docs/compatibility.json` records the v1.0.0 publication and its hosted
-  qualification run instead of the pre-publication candidate; the finalized
-  v1.0.0 record is also kept at `docs/release-notes/v1.0.0.compatibility.json`
-  (see `[Unreleased]` in the changelog).
+No changes beyond the prepared v1.1.0 release are recorded yet. Summarize
+future work from `[Unreleased]` here when preparing the next versioned notes.
 
 ### Known limitations
 

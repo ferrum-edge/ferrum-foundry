@@ -91,7 +91,7 @@ node scripts/demo-traffic-client.mjs mixed
 ### Running the gateway locally
 
 Run the Ferrum Edge image CI pins, by digest, so local results match CI. It is
-the published Ferrum Edge v1.0.1 release selected for the Foundry v1.0.0
+the published Ferrum Edge v1.1.0 release selected for the Foundry v1.1.0
 pairing; hosted pairing qualification is recorded in `docs/compatibility.json`.
 Pre-1.0 pairings remain in history.
 `edge.image` in `docs/compatibility.json` is the single source: CI reads it
@@ -112,7 +112,7 @@ docker run --rm -d --name ferrum-edge \
   -e FERRUM_ADMIN_BIND_ADDRESS=0.0.0.0 \
   -e FERRUM_ALLOW_INSECURE_ADMIN_HTTP=true \
   -p 127.0.0.1:9000:9000 -p 127.0.0.1:8000:8000 \
-  ferrumedge/ferrum-edge@sha256:c86003cf66cf4906e9c9753f6570525c9b5a477b32eeebdf313a1821e9bce631 run -m database -v
+  ferrumedge/ferrum-edge@sha256:__EDGE_IMAGE_INDEX_DIGEST__ run -m database -v
 ```
 
 The plaintext admin bind above is a local-development exception; Docker's port
@@ -427,7 +427,7 @@ See `docs/concurrent-edits.md`.
   already used", synchronously, so it escapes a trailing `.catch()`. Read error
   bodies with `getApiErrorDetail()` / `extractApiErrorData()`, never by cloning
   the response.
-- Foundry v1.0.0 queries Admin API list endpoints with **`offset` and `limit`**
+- Foundry v1.1.0 queries Admin API list endpoints with **`offset` and `limit`**
   (plus `GET /plugins/config?proxy_id=`, which `plugins.listConfigsForProxy()`
   uses and refuses if the response was not narrowed). Edge v1.0.1 also added
   `q=`, `ids=`, `applies_to_proxy=`, and `pagination.revision` / `if_revision`,

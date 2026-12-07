@@ -57,8 +57,8 @@ export interface AdminMetricsReporting {
 export const ADMIN_METRICS_SOURCE = {
   repository: "ferrum-edge/ferrum-edge",
   path: "src/admin/metrics.rs",
-  release: "v1.0.1",
-  commit: "a2974b9f1594de32fec3722612f899946486a8ab",
+  release: "v1.1.0",
+  commit: "2835498fa6b0f270ea3e1110553fed55e2fc3c0c",
 } as const;
 
 // Maps, not object literals: a mode string such as "constructor" must not

@@ -80,6 +80,7 @@ const CONTRACTS_TAG_EDGE_VERSIONS = {
   "contracts-edge-0.9.20": ["v0.9.20"],
   "contracts-edge-0.9.21": ["v0.9.21"],
   "contracts-edge-1.0.1": ["v1.0.1"],
+  "contracts-edge-1.1.0": ["v1.1.0"],
 };
 
 function describeSetDrift(actual, expected, label) {
@@ -203,8 +204,8 @@ test("the PIN parser refuses every line that does not match its position", () =>
 });
 
 test("the published manifest pin retains owner status and complete canonical integrity", () => {
-  assert.equal(pin.tag, "contracts-edge-1.0.1");
-  assert.equal(pin.commit, "fe3d0661d5262fb920fe44c481b73f1bd1c5df7d");
+  assert.equal(pin.tag, "contracts-edge-1.1.0");
+  assert.equal(pin.commit, "__CONTRACTS_COMMIT__");
   const schema = JSON.parse(readFileSync(
     new URL("schemas/service-manifest/v1.schema.json", contractRoot), "utf8",
   ));
@@ -219,13 +220,13 @@ test("the published manifest pin retains owner status and complete canonical int
   assert.equal(pinnedFiles().get("schemas/service-manifest/v1.schema.json"),
     "09c5a5010b2ea07e52b48540a873c9983fc0947d121c58d5d69fbd06c7b13dfe");
   assert.equal(pinnedFiles().get("vocabularies/plugin-catalog.json"),
-    "6bb6576f248ebd533021c5d4c2f6560224e23c1bbb36c129f8a766adf423e73c");
+    "3276c74b05e05718be6da97e135b8e2f0c73d00825f9b224e309ddd41c06e70f");
   assert.equal(pinnedFiles().get("vocabularies/plugin-config-sensitivity.json"),
-    "6339f13e1292ba0934394c329f348b15ab9bbef28fe2469fd158342f85bebadd");
+    "18a8a887105213789a379eb43544b891d7b61f6b15325ef9e68822ad0ffc1bb7");
   assert.equal(pinnedFiles().get("schemas/vocabulary-plugin-config-sensitivity/v1.schema.json"),
     "b8dc744a1f460a2e84ae37021649089c88f51a4c595f6ee8fd526fe5f4aa1d81");
   assert.equal(pinnedFiles().get("vocabularies/provisioned-by.json"),
-    "f11f26009f94388559960c1b2f3aa0c88430d77ddddfde6f89ccb7875bff7710");
+    "cb22f5d8aae00ee64170d82fad056a798129250fa670745187192640255a0739");
   assert.equal(pinnedFiles().get("fixtures/invalid-expectations.json"),
     "13cab5e0bedae36bcd94e8565a6a80f8d1076565d2156d88dfa2f6d7fe9162f5");
 });

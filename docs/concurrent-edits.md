@@ -26,7 +26,7 @@ records the baseline below, which is part of each pairing's qualification; see
 | `PUT` with a malformed `If-Match`, or `POST /proxies` with any `If-Match` | **`400`, nothing written** (`malformedIfMatchStatus: 400`, `createIfMatchStatus: 400`) |
 
 Conditional writes come from ferrum-edge#5661, first released in Ferrum Edge
-v0.9.7; every published release since, through v1.0.1, retains it
+v0.9.7; every published release since, through v1.1.0, retains it
 ([compatibility.md](compatibility.md)).
 `gateway-contract-smoke.mjs` fails if the pinned gateway issues no tag. The
 contract itself requires a usable strong tag for a guarded write and checks
@@ -814,7 +814,7 @@ These are bounded limits of the 1.0 write guard:
   policy #542 refuses guarded writes from it; explicitly unguarded operations
   and membership plans keep their untagged behavior, as described in
   [Without a tag](#without-a-tag).
-- **Managed TLS rotation (`If-Match` atomic guard).** Ferrum Edge v1.0.1 issues
+- **Managed TLS rotation (`If-Match` atomic guard).** Ferrum Edge v1.0.1 and later issue
   a strong `ETag` on managed TLS item reads and enforces `If-Match` atomically
   on `PUT`/`DELETE` under the TLS store lock. `replaceManagedRecord`
   (`src/api/tls.ts`) re-reads the record fresh, refuses before `PUT` if the
