@@ -33,9 +33,9 @@ services:
   # The production BFF. The demo runs the same definition as `foundry-demo`
   # below; the two differ only in profile and cookie policy.
   foundry: &foundry
-    # Published v1.0.0 digest. Set FOUNDRY_IMAGE to another released pairing
+    # Published v1.1.0 digest. Set FOUNDRY_IMAGE to another released pairing
     # for production; CI overrides this with the image under test.
-    image: ${FOUNDRY_IMAGE:-ferrumedge/ferrum-foundry@sha256:71f805ea4a8f4dcefaafc22ec34fedcd76ffbb629cb10447a366a07e3d5df09b}
+    image: ${FOUNDRY_IMAGE:-ferrumedge/ferrum-foundry@sha256:8a3fba340b5cb0b3df29e3e584c0b0de34fb6242e9e9922c98c18f65e9c8cff4}
     restart: unless-stopped
     # The BFF drains for up to FERRUM_SHUTDOWN_TIMEOUT (10s below) and then
     # logs and exits nonzero; orchestration grace must exceed that deadline
@@ -171,7 +171,7 @@ services:
       - ./nginx/identity:/etc/nginx/identity:ro
       - ./secrets:/etc/nginx/secrets:ro
 
-  # Published Edge v1.1.0; Foundry v1.1.0 qualification is pending (docs/compatibility.md).
+  # Published Edge v1.1.0, qualified with published Foundry v1.1.0 (docs/compatibility.md).
   # Must equal `edge.image` in docs/compatibility.json;
   # a test fails if it drifts.
   demo-gateway:
@@ -208,7 +208,7 @@ services:
       - "127.0.0.1:${FERRUM_DEMO_ADMIN_PORT:-9000}:9000"
 
   demo-backend:
-    image: ${FOUNDRY_IMAGE:-ferrumedge/ferrum-foundry@sha256:71f805ea4a8f4dcefaafc22ec34fedcd76ffbb629cb10447a366a07e3d5df09b}
+    image: ${FOUNDRY_IMAGE:-ferrumedge/ferrum-foundry@sha256:8a3fba340b5cb0b3df29e3e584c0b0de34fb6242e9e9922c98c18f65e9c8cff4}
     restart: unless-stopped
     profiles: [demo]
     # A disposable origin for the proxy created in the walkthrough. The
