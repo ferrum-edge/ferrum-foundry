@@ -5,26 +5,25 @@ with that image says nothing about any other Edge build, older or newer.
 [`compatibility.json`](compatibility.json) is the machine-readable current
 pairing record, and CI reads the gateway image from it.
 
-**Record version 2, status: candidate; qualification: pending.** The Foundry
-v1.1.0 candidate pins published Ferrum Edge v1.1.0 and vendors canonical
-`contracts-edge-1.1.0`. The latest published pairing is Foundry v1.0.0 / Ferrum
-Edge v1.0.1; its finalized record is
-[`release-notes/v1.0.0.compatibility.json`](release-notes/v1.0.0.compatibility.json).
-Pre-1.0 pairings and their final publication records are
-archived at commit
+**Record version 2, status: released; qualification: qualified.** Foundry
+v1.1.0 is published and pairs with published Ferrum Edge v1.1.0; it vendors
+canonical `contracts-edge-1.1.0`. Earlier 1.x finalized records are kept under
+`docs/release-notes/` (for example,
+[`release-notes/v1.0.0.compatibility.json`](release-notes/v1.0.0.compatibility.json));
+pre-1.0 pairings and their final publication records are archived at commit
 [`211192e6`](https://github.com/ferrum-edge/ferrum-foundry/tree/211192e61476a21204e5ee93e089d4af1ce454ec/docs/release-notes);
 see [History](#history).
 
-## The candidate pairing
+## The released pairing
 
 | | Foundry | Ferrum Edge |
 | --- | --- | --- |
-| Version | v1.1.0 (candidate); previous release [v1.0.0](https://github.com/ferrum-edge/ferrum-foundry/releases/tag/v1.0.0) | [Ferrum Edge v1.1.0](https://github.com/ferrum-edge/ferrum-edge/releases/tag/v1.1.0) |
-| Source commit | *release step* | `2835498fa6b0f270ea3e1110553fed55e2fc3c0c`, immutable `v1.1.0` tag target |
-| Image | *release step* | `ferrumedge/ferrum-edge@sha256:e1ca062a74e6f5839d5970ee25f6ad1107f93377f4ecc8e49bbc13c6beaf2e09` |
-| Platforms | `linux/amd64`, `linux/arm64` (*release step*) | `linux/amd64` `sha256:3692cea86f320e019c48ac31c0c81e727999c4be456e7e7ffabadbc230f655c0`; `linux/arm64` `sha256:3c06ba1d651c0912e3bda7bebd6e3a1efa749d3f0e8daaa56c6b870aba72d8f6` |
-| Qualification | Pending | [Edge release run 47757307009](https://github.com/ferrum-edge/ferrum-edge/actions/runs/47757307009) (attempt 1); distribution evidence only |
-| Publication | *release step* | GitHub release 471999475, published 2026-12-07 08:32:13 UTC |
+| Version | [Foundry v1.1.0](https://github.com/ferrum-edge/ferrum-foundry/releases/tag/v1.1.0); previous release [v1.0.0](https://github.com/ferrum-edge/ferrum-foundry/releases/tag/v1.0.0) | [Ferrum Edge v1.1.0](https://github.com/ferrum-edge/ferrum-edge/releases/tag/v1.1.0) |
+| Source commit | `922bb6eeac644baa74fbd5b39444b4d548746e9c`, `v1.1.0` tag target | `2835498fa6b0f270ea3e1110553fed55e2fc3c0c`, immutable `v1.1.0` tag target |
+| Image | `ferrumedge/ferrum-foundry@sha256:8a3fba340b5cb0b3df29e3e584c0b0de34fb6242e9e9922c98c18f65e9c8cff4` (`ferrumedge/ferrum-foundry:v1.1.0`, `ghcr.io/ferrum-edge/ferrum-foundry:v1.1.0`) | `ferrumedge/ferrum-edge@sha256:e1ca062a74e6f5839d5970ee25f6ad1107f93377f4ecc8e49bbc13c6beaf2e09` |
+| Platforms | `linux/amd64` `sha256:021a25426cda3585214df22bdefda264576f55ac6ddf5592a5c4a54cf8ef8546`; `linux/arm64` `sha256:252736b328c10bbb1c5abc31771668437a6fa6a4b26594c92a1880ac19aaaa94` | `linux/amd64` `sha256:3692cea86f320e019c48ac31c0c81e727999c4be456e7e7ffabadbc230f655c0`; `linux/arm64` `sha256:3c06ba1d651c0912e3bda7bebd6e3a1efa749d3f0e8daaa56c6b870aba72d8f6` |
+| Qualification | [Release run 47794173548](https://github.com/ferrum-edge/ferrum-foundry/actions/runs/47794173548) (attempt 2, `Pre-publication Gates` on tag commit `922bb6eeac644baa74fbd5b39444b4d548746e9c`); also [main push CI run 47794163334](https://github.com/ferrum-edge/ferrum-foundry/actions/runs/47794163334) (attempt 1, same commit) | [Edge release run 47757307009](https://github.com/ferrum-edge/ferrum-edge/actions/runs/47757307009) (attempt 1); distribution evidence only |
+| Publication | Release run 47794173548; GitHub release 472098917, published 2026-12-07 10:03:45 UTC | GitHub release 471999475, published 2026-12-07 08:32:13 UTC |
 
 Ferrum Edge v1.1.0 is the paired Edge release, a 1.x minor release. Its Admin
 API surface is unchanged from v1.0.1: `src/admin` is identical and
@@ -103,7 +102,7 @@ The raw canonical OpenAPI at the immutable Edge source has SHA-256
    `METRICS_MODES` / `NO_PROXY_STATE_MODES` move only their provenance commits
    to `2835498f`. `docs/admin-api-coverage.md` classifies the same 121
    operations across 75 paths at the new spec SHA-256.
-4. **Hosted pairing qualification pending.** Every job in `QUALIFICATION_JOBS`
+4. **Hosted pairing qualification.** Every job in `QUALIFICATION_JOBS`
    runs as **Pre-publication Gates** (`.github/workflows/ci.yml`) inside
    `.github/workflows/release.yml` directly on the tagged commit before any
    image or GitHub release is published:
@@ -112,11 +111,18 @@ The raw canonical OpenAPI at the immutable Edge source has SHA-256
    Starter, Starter Production Profile, Critical Journeys (Chromium, Firefox,
    and WebKit), Gateway Modes (`file`, `cp-dp`, `mesh`, `postgres`, `mysql`,
    and `mongodb`), and both Container Gates (`linux/amd64` and `linux/arm64`).
-   Foundry v1.0.0's evidence against Edge v1.0.1 cannot qualify this pin.
-5. **Foundry publication pending.** *release step* after qualification passes.
+   Foundry v1.0.0's evidence against Edge v1.0.1 cannot qualify this pin. For
+   v1.1.0, every job passed in `Release` run `47794173548` (attempt 2) on tag
+   commit `922bb6eeac644baa74fbd5b39444b4d548746e9c`, and on `main` push CI run
+   `47794163334` (attempt 1) at the same commit.
+5. **Foundry publication.** After `Pre-publication Gates` passed, `Release`
+   run `47794173548` published the image index above to Docker Hub and GHCR and
+   created GitHub release `472098917`. The post-release update on `main`
+   recorded the published `foundry` artifacts, flipped `status` to
+   `"released"`, and recorded that `Release` run in `qualification`.
 
 The database profiles, Node floors and `viewer` / `operator` / `admin` tiers are
-unchanged. Like v0.5.2 through v1.0.0, this candidate includes the initial
+unchanged. Like v0.5.2 through v1.0.0, this release includes the initial
 untagged-write refusal of the adopted guarded-write policy #542 (see
 [below](#guarded-write-initial-validator-policy-542)).
 
@@ -251,10 +257,14 @@ publication records (`v0.4.0.compatibility.json` through
 (for example, the final
 [v0.5.6 compatibility record](https://github.com/ferrum-edge/ferrum-foundry/blob/211192e61476a21204e5ee93e089d4af1ce454ec/docs/release-notes/v0.5.6.compatibility.json)).
 
-The finalized Foundry v1.0.0 record (published artifacts, `status: "released"`,
-and the tag's qualifying `Release` run) is kept at
-[`release-notes/v1.0.0.compatibility.json`](release-notes/v1.0.0.compatibility.json),
-which does not change when `compatibility.json` moves to the next candidate.
+The finalized 1.x records (published artifacts, `status: "released"`, and each
+tag's qualifying `Release` run) are kept at version-specific paths that do not
+change when `compatibility.json` moves to the next candidate:
+
+- Foundry v1.1.0 / Ferrum Edge v1.1.0:
+  [`release-notes/v1.1.0.compatibility.json`](release-notes/v1.1.0.compatibility.json)
+- Foundry v1.0.0 / Ferrum Edge v1.0.1:
+  [`release-notes/v1.0.0.compatibility.json`](release-notes/v1.0.0.compatibility.json)
 
 ## Tested support
 

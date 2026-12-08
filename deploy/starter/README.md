@@ -14,16 +14,14 @@ request.
 For a walkthrough that ends in an authenticated request through the data
 plane, see [`docs/getting-started.md`](../../docs/getting-started.md).
 
-**Candidate pairing.** The demo profile pins published Edge v1.1.0 for the
-Foundry v1.1.0 candidate; hosted qualification and Foundry publication are
-pending. The latest published pairing remains **Foundry v1.0.0 / Edge v1.0.1**
-([v1.0.0 record](../../docs/release-notes/v1.0.0.compatibility.json), source
-`d7a294879693e0dcb3aa35fd7f8a8bd745ec0ddc`, hosted qualification and
+**Published pairing.** The starter runs **Foundry v1.1.0 / Edge v1.1.0**
+([record](../../docs/compatibility.md), source
+`922bb6eeac644baa74fbd5b39444b4d548746e9c`, hosted qualification and
 publication in
-[Release run 47458265401](https://github.com/ferrum-edge/ferrum-foundry/actions/runs/47458265401)).
-The default Foundry image remains pinned to published v1.0.0
-(`ferrumedge/ferrum-foundry@sha256:71f805ea4a8f4dcefaafc22ec34fedcd76ffbb629cb10447a366a07e3d5df09b`)
-until v1.1.0 is published;
+[Release run 47794173548](https://github.com/ferrum-edge/ferrum-foundry/actions/runs/47794173548)).
+The default Foundry image is pinned to published v1.1.0
+(`ferrumedge/ferrum-foundry@sha256:8a3fba340b5cb0b3df29e3e584c0b0de34fb6242e9e9922c98c18f65e9c8cff4`)
+and the demo gateway to published Edge v1.1.0;
 set `FOUNDRY_IMAGE` to another released digest
 (`FOUNDRY_IMAGE=ferrumedge/ferrum-foundry@sha256:<digest>`) when selecting a
 different pairing. CI runs the starter with the image under test.
@@ -60,10 +58,8 @@ config grows its own copy.
 
 ## Demo
 
-Until Foundry v1.1.0 is published, the demo runs the published v1.0.0 Foundry
-image against the Edge v1.1.0 demo gateway. To run the **Foundry v1.1.0 / Edge
-v1.1.0** candidate pairing, or any Foundry image built from this checkout, pass
-it to `bootstrap-demo.sh`
+The demo runs the published **Foundry v1.1.0 / Edge v1.1.0** pairing. To run a
+Foundry image built from this checkout instead, pass it to `bootstrap-demo.sh`
 (for example `FOUNDRY_IMAGE=ferrum-foundry:local ./bootstrap-demo.sh` after
 `(cd ../.. && docker build -f docker/Dockerfile -t ferrum-foundry:local .)`);
 `.env` keeps the selection across Compose runs.

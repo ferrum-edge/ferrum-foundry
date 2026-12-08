@@ -49,12 +49,13 @@ works the same way against a live Ferrum Edge gateway.
 
 ## Supported Ferrum Edge version
 
-The current candidate pairing is **Foundry v1.1.0 / Ferrum Edge v1.1.0**,
-pinned by digest in `docs/compatibility.json`; hosted qualification and
-Foundry publication are pending. The latest published pairing is **Foundry
-v1.0.0 / Ferrum Edge v1.0.1**, whose finalized record is
-[`docs/release-notes/v1.0.0.compatibility.json`](docs/release-notes/v1.0.0.compatibility.json).
-Pre-1.0 published pairings (most recently
+The current published pairing is **Foundry v1.1.0 / Ferrum Edge v1.1.0**,
+pinned by digest in `docs/compatibility.json`, which records its hosted
+qualification and the published Foundry image (finalized copy at
+[`docs/release-notes/v1.1.0.compatibility.json`](docs/release-notes/v1.1.0.compatibility.json)).
+Earlier 1.x records (such as
+[`v1.0.0`](docs/release-notes/v1.0.0.compatibility.json)) stay in
+`docs/release-notes/`, and pre-1.0 published pairings (most recently
 [v0.5.6](https://github.com/ferrum-edge/ferrum-foundry/blob/211192e61476a21204e5ee93e089d4af1ce454ec/docs/release-notes/v0.5.6.compatibility.json))
 are archived at commit
 [`211192e6`](https://github.com/ferrum-edge/ferrum-foundry/tree/211192e61476a21204e5ee93e089d4af1ce454ec/docs/release-notes);
