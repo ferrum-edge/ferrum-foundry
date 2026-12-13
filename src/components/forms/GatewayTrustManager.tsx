@@ -264,12 +264,14 @@ export function GatewayTrustManager() {
   };
 
   const counts = bundle ? countAuthorities(bundle) : null;
-  // Only a current read of both sides can confirm publication: a failed
-  // refresh keeps the previous data, which may predate a newer rotation.
+  // Only a current read of both sides can confirm publication: a failed or
+  // still-running refresh keeps the previous data, which may predate a newer
+  // rotation (a save invalidates the list rather than writing it).
+  const storedCurrent = bundlesAvailable && !bundlesQuery.isFetching;
   const publication: TrustPublication = status
     ? trustPublication(
         status,
-        bundlesAvailable && resolveReadState(statusQuery) === "loaded" ? bundle : undefined,
+        storedCurrent && resolveReadState(statusQuery) === "loaded" ? bundle : undefined,
         selectedNamespace,
       )
     : "unconfirmed";
@@ -341,7 +343,9 @@ export function GatewayTrustManager() {
             </div>
             <p className="text-xs text-text-muted mt-2">
               Stored revision{" "}
-              <span className="font-mono">{bundle ? bundle.revision : bundlesAvailable ? "none" : "unknown"}</span>
+              <span className="font-mono">
+                {!bundlesAvailable ? "unknown" : bundle ? bundle.revision : "none"}
+              </span>
               {" "}· live revision{" "}
               <span className="font-mono">{status.configured && status.bundle ? status.bundle.revision : "none"}</span>
             </p>

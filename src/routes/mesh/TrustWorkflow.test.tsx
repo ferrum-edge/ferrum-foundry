@@ -17,6 +17,7 @@ let writes: Request[];
 /** What the gateway reports as live; `undefined` mirrors the stored bundle. */
 let live: Partial<GatewayTrustStatus> | undefined;
 let failBundleReads: boolean;
+let holdBundleRead: Promise<void> | null;
 const original: GatewayTrustBundle = {
   id: "trust-a", namespace: "tenant-a", trust_domain: "local.example.test", revision: 3,
   bundle: { local: { trust_domain: "local.example.test", x509_authorities: ["YQ=="] } },
@@ -30,6 +31,7 @@ beforeEach(() => {
   writes = [];
   live = undefined;
   failBundleReads = false;
+  holdBundleRead = null;
   stubFetch(async (request) => {
     const path = new URL(request.url).pathname.replace("/api/proxy/", "");
     if (request.method !== "GET") {
@@ -47,6 +49,7 @@ beforeEach(() => {
     if (path in meshResponses) return Response.json(meshResponses[path]);
     if (path === "health") return Response.json({ status: "ok", ready: true, mode: "mesh" });
     if (path === "gateway-trust-bundles") {
+      if (holdBundleRead) await holdBundleRead;
       if (failBundleReads) return Response.json({ error: "unavailable" }, { status: 503 });
       return Response.json(page(bundle ? [bundle] : []));
     }
@@ -269,4 +272,24 @@ it("does not confirm publication from a bundle read that failed to refresh (#805
   failBundleReads = true;
   await click("Refresh status", panel());
   await settle(() => expect(publicationBadge()).toBe("publication unconfirmed"));
+  // Once the refresh fails, the cached revision 3 is not presented as current.
+  await settle(() => expect(publicationText()).toContain("Stored revision unknown"));
+  expect(publicationBadge()).toBe("publication unconfirmed");
+});
+
+it("does not confirm publication while the stored bundle is still being re-read (#805)", async () => {
+  bundle = original;
+  live = { bundle: liveSummary(original) };
+  await mountTrust();
+  expect(publicationBadge()).toBe("published");
+  // A rotation to revision 4 elsewhere; the status answers (still revision 3)
+  // before the bundle list does.
+  bundle = { ...original, revision: 4 };
+  let release!: () => void;
+  holdBundleRead = new Promise<void>((resolve) => { release = resolve; });
+  await click("Refresh status", panel());
+  await settle(() => expect(publicationBadge()).toBe("publication unconfirmed"));
+  release();
+  await settle(() => expect(publicationText()).toContain("Stored revision 4"));
+  expect(publicationBadge()).toBe("publication unconfirmed");
 });
