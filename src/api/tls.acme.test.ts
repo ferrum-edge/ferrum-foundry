@@ -1,10 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { GuardVerificationError } from "./conditionalWrite";
 import {
+  AcmeCertificateChangedError,
+  ManagedRecordChangedError,
   createAcmeCertificate,
   getAcmeCertificate,
   removeAcmeCertificate,
+  removeManagedRecord,
   updateAcmeCertificate,
+  type AcmeCertificateRecord,
   type AcmeCertificateRequest,
+  type ManagedTlsRecord,
 } from "./tls";
 
 const ADMIN_TLS_ACME_CERTIFICATES_PATTERN = /\/admin\/tls\/acme\/certificates$/;
@@ -14,72 +20,193 @@ interface CapturedRequest {
   url: string;
   method: string;
   namespace: string | null;
+  ifMatch: string | null;
   body: unknown;
 }
 
-describe("ACME certificate API wiring", () => {
-  const captured: CapturedRequest[] = [];
-  class BasedRequest extends Request {
-    constructor(input: RequestInfo | URL, init?: RequestInit) {
-      if (typeof input === "string" && input.startsWith("/")) {
-        input = new URL(input, "http://localhost").toString();
-      }
-      super(input, init);
+class BasedRequest extends Request {
+  constructor(input: RequestInfo | URL, init?: RequestInit) {
+    if (typeof input === "string" && input.startsWith("/")) {
+      input = new URL(input, "http://localhost").toString();
     }
+    super(input, init);
   }
+}
 
-  const request: AcmeCertificateRequest = {
-    id: "edge-cert",
-    domains: ["example.com"],
-    directory_url: "https://ca.example/directory",
-    cert_pem: "-----BEGIN CERTIFICATE-----\nAQID\n-----END CERTIFICATE-----",
-    key_pem: "-----BEGIN PRIVATE KEY-----\nAQID\n-----END PRIVATE KEY-----",
-  };
+const shown: AcmeCertificateRecord = {
+  id: "edge-cert",
+  domains: ["example.com"],
+  directory_url: "https://ca.example/directory",
+  status: "issued",
+  source_uri: "acme://certificates/edge-cert",
+  fingerprint_sha256: "pair-1",
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+};
 
-  beforeEach(() => {
-    captured.length = 0;
-    vi.stubGlobal("Request", BasedRequest);
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async (input: Request | string | URL) => {
-        const outgoing = input instanceof Request ? input : new Request(String(input));
-        const text = await outgoing.clone().text();
-        captured.push({
-          url: outgoing.url,
-          method: outgoing.method,
-          namespace: outgoing.headers.get("x-ferrum-namespace"),
-          body: text ? JSON.parse(text) : undefined,
-        });
-        return new Response(
-          JSON.stringify({
-            id: "edge-cert",
-            domains: ["example.com"],
-            directory_url: "https://ca.example/directory",
-            status: "issued",
-            source_uri: "acme://certificates/edge-cert",
-            created_at: "2026-01-01T00:00:00Z",
-            updated_at: "2026-01-01T00:00:00Z",
-          }),
-          { headers: { "content-type": "application/json" } },
-        );
-      }),
-    );
-  });
+const request: AcmeCertificateRequest = {
+  id: "edge-cert",
+  domains: ["example.com"],
+  directory_url: "https://ca.example/directory",
+  cert_pem: "-----BEGIN CERTIFICATE-----\nAQID\n-----END CERTIFICATE-----",
+  key_pem: "-----BEGIN PRIVATE KEY-----\nAQID\n-----END PRIVATE KEY-----",
+};
 
-  afterEach(() => vi.unstubAllGlobals());
+const captured: CapturedRequest[] = [];
+/** What the gateway currently stores, and the tag its item read carries. */
+let stored: unknown;
+let etag: string | null;
+let writeStatus: number;
 
+beforeEach(() => {
+  captured.length = 0;
+  stored = shown;
+  etag = '"rev-1"';
+  writeStatus = 200;
+  vi.stubGlobal("Request", BasedRequest);
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: Request | string | URL) => {
+      const outgoing = input instanceof Request ? input : new Request(String(input));
+      const text = await outgoing.clone().text();
+      captured.push({
+        url: outgoing.url,
+        method: outgoing.method,
+        namespace: outgoing.headers.get("x-ferrum-namespace"),
+        ifMatch: outgoing.headers.get("if-match"),
+        body: text ? JSON.parse(text) : undefined,
+      });
+      if (outgoing.method === "GET") {
+        if (stored === null) return Response.json({ error: "not found" }, { status: 404 });
+        return Response.json(stored, etag ? { headers: { etag } } : undefined);
+      }
+      if (writeStatus === 412) {
+        return Response.json({ error: "has changed since the supplied If-Match" }, { status: 412 });
+      }
+      return outgoing.method === "DELETE"
+        ? new Response(null, { status: 204 })
+        : Response.json(stored);
+    }),
+  );
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+const writes = () => captured.filter(({ method }) => method !== "GET");
+
+describe("ACME certificate API wiring", () => {
   it("treats import, read, replace, and delete as fleet-global operations", async () => {
     localStorage.setItem("ferrum:namespace", "production");
     await createAcmeCertificate(request);
     await getAcmeCertificate("edge-cert");
-    await updateAcmeCertificate("edge-cert", { ...request, id: "wrong-id" });
-    await removeAcmeCertificate("edge-cert");
+    await updateAcmeCertificate("edge-cert", { ...request, id: "wrong-id" }, shown);
+    await removeAcmeCertificate("edge-cert", shown);
 
-    expect(captured.map(({ method }) => method)).toEqual(["POST", "GET", "PUT", "DELETE"]);
+    expect(captured.map(({ method }) => method)).toEqual(["POST", "GET", "GET", "PUT", "GET", "DELETE"]);
     expect(captured.every(({ namespace }) => namespace === null)).toBe(true);
     expect(captured[0].url).toMatch(ADMIN_TLS_ACME_CERTIFICATES_PATTERN);
     expect(captured[1].url).toMatch(ADMIN_TLS_ACME_CERTIFICATES_EDGE_PATTERN);
-    expect(captured[2].body).toMatchObject({ id: "edge-cert", key_pem: request.key_pem });
-    expect(captured[3].url).toMatch(ADMIN_TLS_ACME_CERTIFICATES_EDGE_PATTERN);
+    expect(captured[3].body).toMatchObject({ id: "edge-cert", key_pem: request.key_pem });
+    expect(captured[5].url).toMatch(ADMIN_TLS_ACME_CERTIFICATES_EDGE_PATTERN);
+    localStorage.clear();
+  });
+});
+
+describe("stale ACME certificate dialogs (#801)", () => {
+  it.each(["replace", "delete"] as const)(
+    "%s is conditional on the read that matched the row the operator chose",
+    async (operation) => {
+      if (operation === "replace") await updateAcmeCertificate("edge-cert", request, shown);
+      else await removeAcmeCertificate("edge-cert", shown);
+
+      expect(captured.map(({ method }) => method)).toEqual([
+        "GET",
+        operation === "replace" ? "PUT" : "DELETE",
+      ]);
+      expect(writes()[0].ifMatch).toBe('"rev-1"');
+    },
+  );
+
+  it.each([
+    ["replaced material", { fingerprint_sha256: "pair-2", updated_at: "2026-01-02T00:00:00Z" }],
+    ["a same-id re-creation", { created_at: "2026-01-02T00:00:00Z", updated_at: "2026-01-02T00:00:00Z" }],
+    ["changed domains", { domains: ["example.com", "www.example.com"] }],
+  ])("refuses, sending nothing, after %s", async (_, change) => {
+    stored = { ...shown, ...change };
+    for (const write of [
+      () => updateAcmeCertificate("edge-cert", request, shown),
+      () => removeAcmeCertificate("edge-cert", shown),
+    ]) {
+      await expect(write()).rejects.toBeInstanceOf(AcmeCertificateChangedError);
+    }
+    expect(writes()).toEqual([]);
+  });
+
+  it("refuses a record deleted since it was chosen as changed, sending nothing", async () => {
+    stored = null;
+    await expect(removeAcmeCertificate("edge-cert", shown)).rejects.toBeInstanceOf(
+      AcmeCertificateChangedError,
+    );
+    expect(writes()).toEqual([]);
+  });
+
+  it("reports the gateway's 412 as a changed record", async () => {
+    writeStatus = 412;
+    await expect(updateAcmeCertificate("edge-cert", request, shown)).rejects.toBeInstanceOf(
+      AcmeCertificateChangedError,
+    );
+    await expect(removeAcmeCertificate("edge-cert", shown)).rejects.toBeInstanceOf(
+      AcmeCertificateChangedError,
+    );
+  });
+
+  it("fails closed without a strong ETag", async () => {
+    etag = null;
+    await expect(removeAcmeCertificate("edge-cert", shown)).rejects.toBeInstanceOf(
+      GuardVerificationError,
+    );
+    await expect(updateAcmeCertificate("edge-cert", request, shown)).rejects.toBeInstanceOf(
+      GuardVerificationError,
+    );
+    expect(writes()).toEqual([]);
+  });
+});
+
+describe("stale managed TLS delete (#801)", () => {
+  const row: ManagedTlsRecord = {
+    id: "edge-cert",
+    name: "Edge",
+    kind: "certificate",
+    source_uri: "managed://certificates/edge-cert",
+    fingerprint_sha256: "pair-1",
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  };
+
+  it("deletes conditionally on the read that matched the row", async () => {
+    stored = row;
+    await removeManagedRecord("certificates", "edge-cert", row);
+    expect(captured.map(({ method }) => method)).toEqual(["GET", "DELETE"]);
+    expect(writes()[0].ifMatch).toBe('"rev-1"');
+  });
+
+  it.each([
+    ["renamed", { name: "Edge (rotated)", updated_at: "2026-01-02T00:00:00Z" }],
+    ["rotated", { fingerprint_sha256: "pair-2" }],
+    ["re-created", { created_at: "2026-01-02T00:00:00Z" }],
+  ])("refuses a %s record, sending nothing", async (_, change) => {
+    stored = { ...row, ...change };
+    await expect(removeManagedRecord("certificates", "edge-cert", row)).rejects.toBeInstanceOf(
+      ManagedRecordChangedError,
+    );
+    expect(writes()).toEqual([]);
+  });
+
+  it("reports the gateway's 412 as a changed record", async () => {
+    stored = row;
+    writeStatus = 412;
+    await expect(removeManagedRecord("certificates", "edge-cert", row)).rejects.toBeInstanceOf(
+      ManagedRecordChangedError,
+    );
   });
 });

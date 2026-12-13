@@ -3,7 +3,13 @@
 /* ------------------------------------------------------------------ */
 
 import { FLEET_GLOBAL, HANDLED_STATUSES, REDACT_ERRORS, SILENT_ERRORS, proxyApi } from "./client";
-import { GuardVerificationError, isPreconditionFailed, strongEtag } from "./conditionalWrite";
+import { isHTTPError } from "ky";
+import {
+  GuardVerificationError,
+  isPreconditionFailed,
+  strongEtag,
+  type GuardedOperation,
+} from "./conditionalWrite";
 import type { PaginatedResponse, PaginationParams } from "./types";
 import {
   ACME_MAX_WAIT_MS,
@@ -465,26 +471,90 @@ export async function createManagedRecord(
   );
 }
 
-/** The fields of a managed record a rotation must not silently revert. */
-export type ManagedRecordBasis = Pick<ManagedTlsRecord, "updated_at" | "name" | "description">;
+/**
+ * What the operator saw of a managed record when they chose to rotate or
+ * delete it. A rotation passes the fields it must not silently revert; a
+ * delete passes the whole row, so a changed fingerprint or a same-id
+ * re-creation is caught too.
+ */
+export type ManagedRecordBasis = Pick<ManagedTlsRecord, "updated_at" | "name" | "description"> &
+  Partial<Pick<ManagedTlsRecord, "created_at" | "fingerprint_sha256">>;
 
 /**
- * The record changed between opening the rotation and submitting it, so the
- * rotation's name and description (which replace the whole record) would
- * revert someone else's change. Nothing was sent.
+ * The record changed between opening the rotation or delete and confirming
+ * it, or the gateway refused the write's `If-Match` with `412`. Acting on the
+ * operator's older decision would overwrite or destroy someone else's change.
+ * Nothing was written.
  */
 export class ManagedRecordChangedError extends Error {
   constructor(readonly id: string) {
-    super(`Managed TLS record ${id} changed after the rotation was opened; nothing was written`);
+    super(`Managed TLS record ${id} changed after it was opened; nothing was written`);
     this.name = "ManagedRecordChangedError";
   }
 }
 
-/** The pre-rotation re-read failed, so nothing was sent. */
+/** The verification re-read failed, so nothing was sent. */
 export class ManagedRecordUnverifiableError extends Error {
   constructor(readonly id: string, cause: unknown) {
-    super(`Managed TLS record ${id} could not be re-read before rotating; nothing was sent`, { cause });
+    super(`Managed TLS record ${id} could not be re-read before writing; nothing was sent`, { cause });
     this.name = "ManagedRecordUnverifiableError";
+  }
+}
+
+/** An optional basis field is compared only when the caller captured it. */
+function sameOptional<T>(captured: T | undefined, current: T | undefined): boolean {
+  return captured === undefined || captured === current;
+}
+
+function managedRecordMatches(current: ManagedTlsRecord, basis: ManagedRecordBasis): boolean {
+  return (
+    current.updated_at === basis.updated_at &&
+    (current.name ?? "") === (basis.name ?? "") &&
+    (current.description ?? "") === (basis.description ?? "") &&
+    sameOptional(basis.created_at, current.created_at) &&
+    sameOptional(basis.fingerprint_sha256, current.fingerprint_sha256)
+  );
+}
+
+/**
+ * Verify-then-write for a fleet-global TLS store record (#801), the way
+ * `guardedReplace` does it for configuration resources: re-read the record,
+ * refuse if it no longer matches what the operator decided on, refuse if the
+ * read carries no strong `ETag`, then write conditionally on that read so a
+ * change landing in between is refused by the gateway with `412`. A newer tag
+ * is never paired with an older decision without the comparison.
+ */
+async function verifiedTlsRecordWrite<T, R>({
+  operation,
+  read,
+  matches,
+  changed,
+  unverifiable,
+  write,
+}: {
+  readonly operation: GuardedOperation;
+  readonly read: () => Promise<{ readonly value: T; readonly etag: string | null }>;
+  readonly matches: (current: T) => boolean;
+  readonly changed: () => Error;
+  readonly unverifiable: (cause: unknown) => Error;
+  readonly write: (ifMatch: string) => Promise<R>;
+}): Promise<R> {
+  let current: T;
+  let etag: string | null;
+  try {
+    ({ value: current, etag } = await read());
+  } catch (error) {
+    // Gone since the operator chose it: deleted, or about to be re-created.
+    if (isHTTPError(error) && error.response.status === 404) throw changed();
+    throw unverifiable(error);
+  }
+  if (!matches(current)) throw changed();
+  if (etag === null) throw new GuardVerificationError(operation);
+  try {
+    return await write(etag);
+  } catch (error) {
+    if (isPreconditionFailed(error)) throw changed();
+    throw error;
   }
 }
 
@@ -531,51 +601,53 @@ export async function replaceManagedRecord(
   data: ManagedTlsRequest,
   basis: ManagedRecordBasis,
 ): Promise<ManagedTlsRecord> {
-  let current: ManagedTlsRecord;
-  let etag: string | null;
-  try {
-    ({ value: current, etag } = await readManagedRecordTagged(collection, id));
-  } catch (error) {
-    throw new ManagedRecordUnverifiableError(id, error);
-  }
-  if (
-    current.updated_at !== basis.updated_at ||
-    (current.name ?? "") !== (basis.name ?? "") ||
-    (current.description ?? "") !== (basis.description ?? "")
-  ) {
-    throw new ManagedRecordChangedError(id);
-  }
-  if (etag === null) {
-    throw new GuardVerificationError("save");
-  }
-  try {
-    return await withRedactedFailure(secretValues(data), () =>
-      proxyApi
-        .put(`admin/tls/${pathSegment(collection)}/${pathSegment(id)}`, {
-          json: data,
-          headers: { "If-Match": etag },
-          // Never replayed: a lost answer is reported as an unknown outcome.
-          retry: 0,
-          context: { ...FLEET_GLOBAL_SILENT_CONTEXT, [HANDLED_STATUSES]: [412] },
-        })
-        .json<ManagedTlsRecord>(),
-    );
-  } catch (error) {
-    if (isPreconditionFailed(error)) {
-      throw new ManagedRecordChangedError(id);
-    }
-    throw error;
-  }
+  return verifiedTlsRecordWrite({
+    operation: "save",
+    read: () => readManagedRecordTagged(collection, id),
+    matches: (current) => managedRecordMatches(current, basis),
+    changed: () => new ManagedRecordChangedError(id),
+    unverifiable: (cause) => new ManagedRecordUnverifiableError(id, cause),
+    write: (etag) =>
+      withRedactedFailure(secretValues(data), () =>
+        proxyApi
+          .put(`admin/tls/${pathSegment(collection)}/${pathSegment(id)}`, {
+            json: data,
+            headers: { "If-Match": etag },
+            // Never replayed: a lost answer is reported as an unknown outcome.
+            retry: 0,
+            context: { ...FLEET_GLOBAL_SILENT_CONTEXT, [HANDLED_STATUSES]: [412] },
+          })
+          .json<ManagedTlsRecord>(),
+      ),
+  });
 }
 
+/**
+ * Delete a managed record only if it is still the one the operator chose
+ * (`basis`, the row their confirmation showed), conditionally on the read
+ * that proved it (#801). Refused as `ManagedRecordChangedError` if it changed
+ * or the gateway answers `412`; nothing is deleted.
+ */
 export async function removeManagedRecord(
   collection: ManagedTlsCollection,
   id: string,
+  basis: ManagedRecordBasis,
 ): Promise<void> {
-  await proxyApi.delete(
-    `admin/tls/${pathSegment(collection)}/${pathSegment(id)}`,
-    { context: FLEET_GLOBAL_CONTEXT },
-  );
+  await verifiedTlsRecordWrite({
+    operation: "delete",
+    read: () => readManagedRecordTagged(collection, id),
+    matches: (current) => managedRecordMatches(current, basis),
+    changed: () => new ManagedRecordChangedError(id),
+    unverifiable: (cause) => new ManagedRecordUnverifiableError(id, cause),
+    write: (etag) =>
+      proxyApi.delete(`admin/tls/${pathSegment(collection)}/${pathSegment(id)}`, {
+        headers: { "If-Match": etag },
+        // A retried delete after a lost answer would be refused with 412 and
+        // misreported as a conflict.
+        retry: 0,
+        context: { ...FLEET_GLOBAL_CONTEXT, [HANDLED_STATUSES]: [412] },
+      }),
+  });
 }
 
 /* ---------- ACME ---------- */
@@ -618,26 +690,121 @@ export async function getAcmeCertificate(
     .json<AcmeCertificateRecord>();
 }
 
-export async function updateAcmeCertificate(
-  id: string,
-  data: AcmeCertificateRequest,
-): Promise<AcmeCertificateRecord> {
-  const body = { ...data, id };
-  return withRedactedFailure(secretValues(body), () =>
-    proxyApi
-      .put(`admin/tls/acme/certificates/${pathSegment(id)}`, {
-        json: body,
-        context: FLEET_GLOBAL_REDACTED_CONTEXT,
-      })
-      .json<AcmeCertificateRecord>(),
+/**
+ * What the operator saw of an ACME certificate when they opened Replace or
+ * Delete: the row itself. Its material, identity and ACME metadata are
+ * compared against a fresh read before the write.
+ */
+export type AcmeCertificateBasis = Pick<
+  AcmeCertificateRecord,
+  | "updated_at"
+  | "created_at"
+  | "fingerprint_sha256"
+  | "domains"
+  | "directory_url"
+  | "account_id"
+  | "order_url"
+>;
+
+/**
+ * The ACME certificate changed (replaced, renewed, re-created, or removed)
+ * after the operator opened Replace or Delete, or the gateway refused the
+ * write's `If-Match` with `412`. Nothing was written.
+ */
+export class AcmeCertificateChangedError extends Error {
+  constructor(readonly id: string) {
+    super(`ACME certificate ${id} changed after it was opened; nothing was written`);
+    this.name = "AcmeCertificateChangedError";
+  }
+}
+
+/** The verification re-read failed, so nothing was sent. */
+export class AcmeCertificateUnverifiableError extends Error {
+  constructor(readonly id: string, cause: unknown) {
+    super(`ACME certificate ${id} could not be re-read before writing; nothing was sent`, { cause });
+    this.name = "AcmeCertificateUnverifiableError";
+  }
+}
+
+function acmeCertificateMatches(
+  current: AcmeCertificateRecord,
+  basis: AcmeCertificateBasis,
+): boolean {
+  return (
+    current.updated_at === basis.updated_at &&
+    current.created_at === basis.created_at &&
+    current.fingerprint_sha256 === basis.fingerprint_sha256 &&
+    current.directory_url === basis.directory_url &&
+    (current.account_id ?? "") === (basis.account_id ?? "") &&
+    (current.order_url ?? "") === (basis.order_url ?? "") &&
+    current.domains.length === basis.domains.length &&
+    current.domains.every((domain, index) => domain === basis.domains[index])
   );
 }
 
+async function readAcmeCertificateTagged(
+  id: string,
+): Promise<{ readonly value: AcmeCertificateRecord; readonly etag: string | null }> {
+  const response = await proxyApi.get(`admin/tls/acme/certificates/${pathSegment(id)}`, {
+    context: FLEET_GLOBAL_SILENT_CONTEXT,
+    retry: 0,
+  });
+  const value = await response.json<AcmeCertificateRecord>();
+  return { value, etag: strongEtag(response.headers.get("etag")) };
+}
+
+/**
+ * Replace an ACME certificate's material only if the record is still the one
+ * the operator opened Replace on, conditionally on the read that proved it
+ * (#801). A stale dialog is refused as `AcmeCertificateChangedError`.
+ */
+export async function updateAcmeCertificate(
+  id: string,
+  data: AcmeCertificateRequest,
+  basis: AcmeCertificateBasis,
+): Promise<AcmeCertificateRecord> {
+  const body = { ...data, id };
+  return verifiedTlsRecordWrite({
+    operation: "save",
+    read: () => readAcmeCertificateTagged(id),
+    matches: (current) => acmeCertificateMatches(current, basis),
+    changed: () => new AcmeCertificateChangedError(id),
+    unverifiable: (cause) => new AcmeCertificateUnverifiableError(id, cause),
+    write: (etag) =>
+      withRedactedFailure(secretValues(body), () =>
+        proxyApi
+          .put(`admin/tls/acme/certificates/${pathSegment(id)}`, {
+            json: body,
+            headers: { "If-Match": etag },
+            // Never replayed: a resend after a lost answer would be a 412.
+            retry: 0,
+            context: { ...FLEET_GLOBAL_REDACTED_CONTEXT, [HANDLED_STATUSES]: [412] },
+          })
+          .json<AcmeCertificateRecord>(),
+      ),
+  });
+}
+
+/**
+ * Delete an ACME certificate only if it is still the one the operator's
+ * confirmation showed, conditionally on the read that proved it (#801).
+ */
 export async function removeAcmeCertificate(
   id: string,
+  basis: AcmeCertificateBasis,
 ): Promise<void> {
-  await proxyApi.delete(`admin/tls/acme/certificates/${pathSegment(id)}`, {
-    context: FLEET_GLOBAL_CONTEXT,
+  await verifiedTlsRecordWrite({
+    operation: "delete",
+    read: () => readAcmeCertificateTagged(id),
+    matches: (current) => acmeCertificateMatches(current, basis),
+    changed: () => new AcmeCertificateChangedError(id),
+    unverifiable: (cause) => new AcmeCertificateUnverifiableError(id, cause),
+    write: (etag) =>
+      proxyApi.delete(`admin/tls/acme/certificates/${pathSegment(id)}`, {
+        headers: { "If-Match": etag },
+        retry: 0,
+        context: { ...FLEET_GLOBAL_CONTEXT, [HANDLED_STATUSES]: [412] },
+      }),
   });
 }
 
