@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **Upgraded glibc in the runtime image for `CVE-2026-136270`.** The runtime
+  stage now also upgrades `libc6` and `libc-bin` to the Debian 13 point release
+  `2.41-12+deb13u6`, pinned by exact version like the other upgraded packages,
+  clearing the high-severity glibc privilege escalation that the Container Gate
+  Trivy scan reports against `2.41-12+deb13u5` in the pinned
+  `node:24-trixie-slim` digest.
+
 ### Changed
 
 - **Recorded the Foundry v1.1.0 publication and updated the starter default.**
