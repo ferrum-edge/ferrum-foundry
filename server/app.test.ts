@@ -309,90 +309,145 @@ describe('SPA shell nonce (#594)', () => {
 });
 
 describe('graceful close with keep-alive clients (#802)', () => {
-  /** An app with a route that holds its response until `release()`. */
-  async function appWithHeldRoute() {
+  /** A route per name that holds its response until that name is released. */
+  async function appWithHeldRoutes(bodies: Record<string, string | Buffer>) {
     const app = await loadApp();
-    let entered!: () => void;
-    const handlerEntered = new Promise<void>((resolve) => { entered = resolve; });
-    let release!: () => void;
-    const released = new Promise<void>((resolve) => { release = resolve; });
-    app.get('/held', async () => {
-      entered();
-      await released;
-      return { ok: true };
-    });
+    const entered = new Map<string, () => void>();
+    const handlersEntered = new Map<string, Promise<void>>();
+    const releases = new Map<string, () => void>();
+    for (const [name, body] of Object.entries(bodies)) {
+      handlersEntered.set(name, new Promise<void>((resolve) => { entered.set(name, resolve); }));
+      const released = new Promise<void>((resolve) => { releases.set(name, resolve); });
+      app.get(`/held/${name}`, async (_request, reply) => {
+        entered.get(name)!();
+        await released;
+        return reply.type('application/octet-stream').send(body);
+      });
+    }
     await app.listen({ host: '127.0.0.1', port: 0 });
     const { port } = app.server.address() as AddressInfo;
-    return { app, port, handlerEntered, release };
+    const releaseAll = () => { for (const release of releases.values()) release(); };
+    return {
+      app, port, releaseAll,
+      entered: (name: string) => handlersEntered.get(name)!,
+      release: (name: string) => releases.get(name)!(),
+    };
   }
 
-  /** One GET over a persistent (keep-alive) agent, read to the end. */
-  function get(port: number, agent: Agent) {
-    return new Promise<{ status: number; body: string; connection: string | undefined }>((resolve, reject) => {
-      const req = httpRequest({ host: '127.0.0.1', port, path: '/held', agent }, (res) => {
-        let body = '';
-        res.setEncoding('utf8');
-        res.on('data', (chunk: string) => { body += chunk; });
-        res.on('end', () => resolve({
-          status: res.statusCode ?? 0, body, connection: res.headers.connection,
-        }));
+  /**
+   * One GET over a persistent (keep-alive) agent, read to the end. With
+   * `paused`, nothing is read until `resume()`, so the response backs up.
+   */
+  function get(port: number, agent: Agent, name: string, options: { paused?: boolean } = {}) {
+    let resumeReading: () => void = () => {};
+    const resume = () => resumeReading();
+    const response = new Promise<{ status: number; length: number; body: string }>((resolve, reject) => {
+      const req = httpRequest({ host: '127.0.0.1', port, path: `/held/${name}`, agent }, (res) => {
+        const chunks: Buffer[] = [];
+        if (options.paused) {
+          res.pause();
+          resumeReading = () => res.resume();
+        }
+        res.on('data', (chunk: Buffer) => { chunks.push(chunk); });
+        res.on('end', () => {
+          const body = Buffer.concat(chunks);
+          resolve({ status: res.statusCode ?? 0, length: body.length, body: body.toString('utf8') });
+        });
+        res.on('aborted', () => reject(new Error(`/held/${name} aborted`)));
         res.on('error', reject);
       });
       req.on('error', reject);
       req.end();
     });
+    return { response, resume: () => resume() };
   }
 
-  /** Whether `promise` settles within `ms`. */
-  function settlesWithin(promise: Promise<unknown>, ms: number) {
+  /** How `promise` stands after up to `ms`. */
+  function outcomeWithin(promise: Promise<unknown>, ms: number) {
     return Promise.race([
-      promise.then(() => true, () => true),
-      new Promise<boolean>((resolve) => { setTimeout(() => resolve(false), ms).unref(); }),
+      promise.then(() => 'resolved' as const, () => 'rejected' as const),
+      new Promise<'pending'>((resolve) => { setTimeout(() => resolve('pending'), ms).unref(); }),
     ]);
   }
 
+  /** Let close() reach server.close(), which reaps only connections idle then. */
+  async function closeStarted(app: Awaited<ReturnType<typeof loadApp>>) {
+    await vi.waitFor(() => expect(app.server.listening).toBe(false));
+  }
+
   it('finishes closing once an in-flight response completes, though the client keeps its connection', async () => {
-    const { app, port, handlerEntered, release } = await appWithHeldRoute();
+    const held = await appWithHeldRoutes({ a: '{"ok":true}' });
     const agent = new Agent({ keepAlive: true });
     try {
-      const response = get(port, agent);
-      await handlerEntered;
+      const { response } = get(held.port, agent, 'a');
+      await held.entered('a');
 
-      const closing = app.close();
-      // Let close() reach server.close(), which reaps only connections idle
-      // at that moment; this one is still busy with the held response.
-      await vi.waitFor(() => expect(app.server.listening).toBe(false));
-      release();
+      const closing = held.app.close();
+      await closeStarted(held.app);
+      held.release('a');
       await expect(response).resolves.toMatchObject({ status: 200, body: '{"ok":true}' });
 
       // The client never closes its keep-alive socket. Without reaping it,
       // close() waits out Node's 72 s keep-alive timeout and the shutdown
       // deadline reports a failure after a complete response.
-      expect(await settlesWithin(closing, 2_000)).toBe(true);
+      expect(await outcomeWithin(closing, 2_000)).toBe('resolved');
     } finally {
       agent.destroy();
-      release();
-      await app.close();
+      held.releaseAll();
+      await held.app.close();
     }
   });
 
   it('still waits for a response that is in flight', async () => {
-    const { app, port, handlerEntered, release } = await appWithHeldRoute();
+    const held = await appWithHeldRoutes({ a: '{"ok":true}' });
     const agent = new Agent({ keepAlive: true });
     try {
-      const response = get(port, agent);
-      await handlerEntered;
+      const { response } = get(held.port, agent, 'a');
+      await held.entered('a');
 
-      const closing = app.close();
-      expect(await settlesWithin(closing, 300)).toBe(false);
+      const closing = held.app.close();
+      expect(await outcomeWithin(closing, 300)).toBe('pending');
 
-      release();
+      held.release('a');
       await expect(response).resolves.toMatchObject({ status: 200, body: '{"ok":true}' });
-      expect(await settlesWithin(closing, 2_000)).toBe(true);
+      expect(await outcomeWithin(closing, 2_000)).toBe('resolved');
     } finally {
       agent.destroy();
-      release();
-      await app.close();
+      held.releaseAll();
+      await held.app.close();
+    }
+  });
+
+  it('does not cut off a response still being written when another one completes', async () => {
+    // Larger than the loopback socket buffers, so it backs up while unread.
+    const large = Buffer.alloc(16 * 1024 * 1024, 120);
+    const held = await appWithHeldRoutes({ small: '{"ok":true}', large });
+    const smallAgent = new Agent({ keepAlive: true });
+    const largeAgent = new Agent({ keepAlive: true });
+    try {
+      const small = get(held.port, smallAgent, 'small');
+      const slow = get(held.port, largeAgent, 'large', { paused: true });
+      await held.entered('small');
+      await held.entered('large');
+
+      const closing = held.app.close();
+      await closeStarted(held.app);
+      // The large response is ended but stays queued behind a client that
+      // is not reading, when the small response completes.
+      held.release('large');
+      await new Promise((resolve) => { setTimeout(resolve, 100); });
+      held.release('small');
+      await expect(small.response).resolves.toMatchObject({ status: 200 });
+      await new Promise((resolve) => { setTimeout(resolve, 100); });
+
+      slow.resume();
+      await expect(slow.response).resolves.toMatchObject({ status: 200, length: large.length });
+      expect(await outcomeWithin(closing, 2_000)).toBe('resolved');
+    } finally {
+      smallAgent.destroy();
+      largeAgent.destroy();
+      held.releaseAll();
+      await held.app.close();
     }
   });
 });

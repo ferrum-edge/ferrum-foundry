@@ -1,4 +1,6 @@
 import { readFile } from 'node:fs/promises';
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { Socket } from 'node:net';
 import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import cookie from '@fastify/cookie';
@@ -183,16 +185,38 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   // that moment. A response still in flight then finishes on a keep-alive
   // connection, and a client that keeps it open holds `close()` until Node's
   // keep-alive timeout (72 s), past the shutdown deadline, so a drained
-  // process exits 1. While closing, reap idle connections as each response
-  // completes. Connections still serving a request are not touched, so the
-  // deadline still bounds work that is actually in flight.
+  // process exits 1. While closing, each response tells the client the
+  // connection ends with it, and a connection is closed once its last
+  // response has been handed to the OS. Only that connection: Node's
+  // `closeIdleConnections()` also destroys a connection whose response is
+  // ended but still queued behind a slow reader, truncating it. Connections
+  // still serving a request are not touched, so the deadline still bounds
+  // work that is actually in flight.
   let draining = false;
+  const responsesInFlight = new WeakMap<Socket, number>();
+  fastify.server.on('request', (request: IncomingMessage, response: ServerResponse) => {
+    const { socket } = request;
+    responsesInFlight.set(socket, (responsesInFlight.get(socket) ?? 0) + 1);
+    // `close` follows `finish` (the response was handed to the OS) or an
+    // abort. A pipelined request was counted when Node parsed it.
+    response.once('close', () => {
+      const remaining = (responsesInFlight.get(socket) ?? 1) - 1;
+      responsesInFlight.set(socket, remaining);
+      if (draining && remaining === 0) {
+        setImmediate(() => {
+          if ((responsesInFlight.get(socket) ?? 0) === 0) socket.destroy();
+        });
+      }
+    });
+  });
   fastify.addHook('preClose', async () => {
     draining = true;
   });
-  fastify.addHook('onResponse', async () => {
-    // The socket becomes idle after `finish`, so reap on the next turn.
-    if (draining) setImmediate(() => fastify.server.closeIdleConnections());
+  fastify.addHook('onSend', async (_request, reply, payload) => {
+    // Fastify marks requests that arrive while closing; this covers the ones
+    // already in flight, so the client does not reuse a closing connection.
+    if (draining) reply.header('connection', 'close');
+    return payload;
   });
   fastify.addHook('onClose', async () => closeDispatchers());
   return fastify;
