@@ -17,7 +17,7 @@ import {
   serverWaitTimeout,
 } from '../../server/waitBudget';
 import { observeMutation } from './mutationOutcome';
-import { secretValues, withRedactedFailure } from './secretRedaction';
+import { RedactedWriteError, secretValues, withRedactedFailure } from './secretRedaction';
 import { pathSegment } from "./pathSegment";
 
 /* ---------- Inventory ---------- */
@@ -501,6 +501,12 @@ export class ManagedRecordUnverifiableError extends Error {
   }
 }
 
+/** A `404`, whether or not the write's failure was redacted. */
+function isNotFound(error: unknown): boolean {
+  if (error instanceof RedactedWriteError) return error.response?.status === 404;
+  return isHTTPError(error) && error.response.status === 404;
+}
+
 /** An optional basis field is compared only when the caller captured it. */
 function sameOptional<T>(captured: T | undefined, current: T | undefined): boolean {
   return captured === undefined || captured === current;
@@ -553,7 +559,10 @@ async function verifiedTlsRecordWrite<T, R>({
   try {
     return await write(etag);
   } catch (error) {
-    if (isPreconditionFailed(error)) throw changed();
+    // 412: changed after the verification read. 404: deleted after it.
+    if (isPreconditionFailed(error) || isNotFound(error)) {
+      throw changed();
+    }
     throw error;
   }
 }
@@ -615,7 +624,7 @@ export async function replaceManagedRecord(
             headers: { "If-Match": etag },
             // Never replayed: a lost answer is reported as an unknown outcome.
             retry: 0,
-            context: { ...FLEET_GLOBAL_SILENT_CONTEXT, [HANDLED_STATUSES]: [412] },
+            context: { ...FLEET_GLOBAL_SILENT_CONTEXT, [HANDLED_STATUSES]: [404, 412] },
           })
           .json<ManagedTlsRecord>(),
       ),
@@ -645,7 +654,7 @@ export async function removeManagedRecord(
         // A retried delete after a lost answer would be refused with 412 and
         // misreported as a conflict.
         retry: 0,
-        context: { ...FLEET_GLOBAL_CONTEXT, [HANDLED_STATUSES]: [412] },
+        context: { ...FLEET_GLOBAL_CONTEXT, [HANDLED_STATUSES]: [404, 412] },
       }),
   });
 }
@@ -778,7 +787,7 @@ export async function updateAcmeCertificate(
             headers: { "If-Match": etag },
             // Never replayed: a resend after a lost answer would be a 412.
             retry: 0,
-            context: { ...FLEET_GLOBAL_REDACTED_CONTEXT, [HANDLED_STATUSES]: [412] },
+            context: { ...FLEET_GLOBAL_REDACTED_CONTEXT, [HANDLED_STATUSES]: [404, 412] },
           })
           .json<AcmeCertificateRecord>(),
       ),
@@ -803,7 +812,7 @@ export async function removeAcmeCertificate(
       proxyApi.delete(`admin/tls/acme/certificates/${pathSegment(id)}`, {
         headers: { "If-Match": etag },
         retry: 0,
-        context: { ...FLEET_GLOBAL_CONTEXT, [HANDLED_STATUSES]: [412] },
+        context: { ...FLEET_GLOBAL_CONTEXT, [HANDLED_STATUSES]: [404, 412] },
       }),
   });
 }

@@ -57,6 +57,7 @@ let failReads: boolean;
 let readFailureStatus: number;
 let managedItemEtag: string | null;
 let holdCollectionRead: (() => Promise<void>) | null;
+let holdAcmeItemRead: (() => Promise<void>) | null;
 const mutate = vi.fn<(request: Request) => Promise<Response>>();
 const popup = vi.fn();
 
@@ -71,6 +72,7 @@ beforeEach(() => {
   readFailureStatus = 500;
   managedItemEtag = '"managed-tls-etag-1"';
   holdCollectionRead = null;
+  holdAcmeItemRead = null;
   mutate.mockReset();
   mutate.mockImplementation(async () => { throw new Error("Unexpected TLS mutation"); });
   popup.mockClear();
@@ -89,6 +91,7 @@ beforeEach(() => {
     }
     const path = new URL(request.url).pathname.replace("/api/proxy/admin/tls/", "");
     if (path.startsWith("acme/certificates/")) {
+      if (holdAcmeItemRead) await holdAcmeItemRead();
       const id = path.slice("acme/certificates/".length);
       const found = (collections["acme/certificates"] as AcmeCertificateRecord[]).find((entry) => entry.id === id);
       if (!found) return Response.json({ error: "not found" }, { status: 404 });
@@ -1335,6 +1338,32 @@ describe("ACME workflows", () => {
     expect(writes()).toEqual([]);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(document.body.textContent).not.toContain("ACME certificate material replaced");
+    // The refused submission's key material does not linger in the mutation cache.
+    await settle(() => expect(ui.client.getMutationCache().getAll()
+      .filter((mutation) => JSON.stringify(mutation.state.variables ?? null).includes(keyPem))).toEqual([]));
+  });
+
+  it("leaves an editor opened later alone when an earlier stale Replace is refused (#801)", async () => {
+    await mount("ACME");
+    await settle(() => expect(panel().textContent).toContain("acme://certificates/acme-edge"));
+    await click("Replace", panel());
+    collections["acme/certificates"] = [
+      { ...certificate, fingerprint_sha256: "pair-2", updated_at: "2026-09-02T00:00:00Z" },
+    ];
+    let release!: () => void;
+    holdAcmeItemRead = () => new Promise<void>((resolve) => { release = resolve; });
+    await fill(getByRole(dialog(), "textbox", { name: "Leaf certificate PEM" }), certPem);
+    await fill(getByRole(dialog(), "textbox", { name: "Private key PEM" }), keyPem);
+    await click("Replace material", dialog());
+    // While that verification is pending, the operator cancels and starts an import.
+    await click("Cancel", dialog());
+    holdAcmeItemRead = null;
+    await click("Import Certificate", panel());
+    await fill(inputByLabel(dialog(), "Certificate ID"), "another-cert");
+    await act(async () => release());
+    await settle(() => expect(document.body.textContent).toContain("changed after you opened Replace"));
+    expect(inputByLabel(dialog(), "Certificate ID").value).toBe("another-cert");
+    expect(writes()).toEqual([]);
   });
 
   it("refuses a stale certificate Delete, sending nothing, after a newer replacement (#801)", async () => {

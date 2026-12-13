@@ -83,6 +83,7 @@ beforeEach(() => {
       if (writeStatus === 412) {
         return Response.json({ error: "has changed since the supplied If-Match" }, { status: 412 });
       }
+      if (writeStatus === 404) return Response.json({ error: "not found" }, { status: 404 });
       return outgoing.method === "DELETE"
         ? new Response(null, { status: 204 })
         : Response.json(stored);
@@ -152,6 +153,16 @@ describe("stale ACME certificate dialogs (#801)", () => {
 
   it("reports the gateway's 412 as a changed record", async () => {
     writeStatus = 412;
+    await expect(updateAcmeCertificate("edge-cert", request, shown)).rejects.toBeInstanceOf(
+      AcmeCertificateChangedError,
+    );
+    await expect(removeAcmeCertificate("edge-cert", shown)).rejects.toBeInstanceOf(
+      AcmeCertificateChangedError,
+    );
+  });
+
+  it("reports a record deleted between the verification read and the write as changed", async () => {
+    writeStatus = 404;
     await expect(updateAcmeCertificate("edge-cert", request, shown)).rejects.toBeInstanceOf(
       AcmeCertificateChangedError,
     );

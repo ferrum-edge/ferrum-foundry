@@ -1079,6 +1079,12 @@ function AcmeTab() {
     setCertificateEditor(null);
     setCertificateForm(EMPTY_ACME_CERTIFICATE_FORM);
   };
+  // The editor a settling save belongs to: a refusal that arrives after the
+  // operator cancelled and opened another editor must not close that one.
+  const certificateEditorRef = useRef(certificateEditor);
+  useEffect(() => {
+    certificateEditorRef.current = certificateEditor;
+  }, [certificateEditor]);
 
   const runRowAction = async (key: string, action: () => Promise<void>) => {
     if (pendingKeysRef.current.has(key)) return;
@@ -1107,6 +1113,7 @@ function AcmeTab() {
   const saveCertificate = async () => {
     if (!canWrite.allowed) return;
     if (!certificateEditor) return;
+    const submittedEditor = certificateEditor;
     try {
       const data = {
         ...buildAcmeCertificateRequest(certificateForm),
@@ -1138,13 +1145,15 @@ function AcmeTab() {
       }
       if (error instanceof AcmeCertificateChangedError) {
         // The decision was made against a version that no longer exists:
-        // close the editor so Replace is reopened on the refreshed row.
+        // close the editor so Replace is reopened on the refreshed row, and
+        // drop the refused submission's key material from the mutation cache.
         toast(
           "error",
           "This certificate changed after you opened Replace, so nothing was written: replacing " +
             "it would have overwritten a newer update. Open Replace again from the refreshed list.",
         );
-        closeCertificateEditor();
+        updateCert.reset();
+        if (certificateEditorRef.current === submittedEditor) closeCertificateEditor();
         return;
       }
       if (error instanceof GuardVerificationError) {
