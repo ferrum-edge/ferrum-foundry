@@ -16,6 +16,7 @@ let failure: boolean;
 let writes: Request[];
 /** What the gateway reports as live; `undefined` mirrors the stored bundle. */
 let live: Partial<GatewayTrustStatus> | undefined;
+let failBundleReads: boolean;
 const original: GatewayTrustBundle = {
   id: "trust-a", namespace: "tenant-a", trust_domain: "local.example.test", revision: 3,
   bundle: { local: { trust_domain: "local.example.test", x509_authorities: ["YQ=="] } },
@@ -28,6 +29,7 @@ beforeEach(() => {
   failure = false;
   writes = [];
   live = undefined;
+  failBundleReads = false;
   stubFetch(async (request) => {
     const path = new URL(request.url).pathname.replace("/api/proxy/", "");
     if (request.method !== "GET") {
@@ -44,7 +46,10 @@ beforeEach(() => {
     }
     if (path in meshResponses) return Response.json(meshResponses[path]);
     if (path === "health") return Response.json({ status: "ok", ready: true, mode: "mesh" });
-    if (path === "gateway-trust-bundles") return Response.json(page(bundle ? [bundle] : []));
+    if (path === "gateway-trust-bundles") {
+      if (failBundleReads) return Response.json({ error: "unavailable" }, { status: 503 });
+      return Response.json(page(bundle ? [bundle] : []));
+    }
     if (path === "gateway-trust/status") {
       const status: GatewayTrustStatus = {
         namespace: "tenant-a", configured: Boolean(bundle), authority_unresolved: false, generation: "test-generation",
@@ -251,4 +256,17 @@ it("confirms a bundle the gateway reports live at the stored revision (#805)", a
   expect(publicationBadge()).toBe("published");
   expect(publicationText()).toContain("Stored revision 3 · live revision 3");
   expect(publicationText()).not.toContain("does not yet report");
+});
+
+it("does not confirm publication from a bundle read that failed to refresh (#805)", async () => {
+  bundle = original;
+  live = { bundle: liveSummary(original) };
+  await mountTrust();
+  expect(publicationBadge()).toBe("published");
+  // Another administrator rotates to revision 4; the gateway still serves 3,
+  // and this tab's bundle refresh fails, keeping the cached revision 3.
+  bundle = { ...original, revision: 4 };
+  failBundleReads = true;
+  await click("Refresh status", panel());
+  await settle(() => expect(publicationBadge()).toBe("publication unconfirmed"));
 });

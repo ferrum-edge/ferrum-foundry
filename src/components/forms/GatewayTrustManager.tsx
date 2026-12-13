@@ -264,8 +264,14 @@ export function GatewayTrustManager() {
   };
 
   const counts = bundle ? countAuthorities(bundle) : null;
+  // Only a current read of both sides can confirm publication: a failed
+  // refresh keeps the previous data, which may predate a newer rotation.
   const publication: TrustPublication = status
-    ? trustPublication(status, bundle, selectedNamespace)
+    ? trustPublication(
+        status,
+        bundlesAvailable && resolveReadState(statusQuery) === "loaded" ? bundle : undefined,
+        selectedNamespace,
+      )
     : "unconfirmed";
   // Publication numbers describe a bundle that exists. With no bundle and a
   // status that says so, the tiles and the publication card contradicted the
