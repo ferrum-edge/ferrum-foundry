@@ -130,6 +130,8 @@ describe("stale ACME certificate dialogs (#801)", () => {
 
   it.each([
     ["replaced material", { fingerprint_sha256: "pair-2", updated_at: "2026-01-02T00:00:00Z" }],
+    // Edge stamps every write, so a same-material replacement differs only here.
+    ["a same-material replacement", { updated_at: "2026-01-01T00:00:00.000000001Z" }],
     ["a same-id re-creation", { created_at: "2026-01-02T00:00:00Z", updated_at: "2026-01-02T00:00:00Z" }],
     ["changed domains", { domains: ["example.com", "www.example.com"] }],
   ])("refuses, sending nothing, after %s", async (_, change) => {
@@ -204,6 +206,7 @@ describe("stale managed TLS delete (#801)", () => {
   it.each([
     ["renamed", { name: "Edge (rotated)", updated_at: "2026-01-02T00:00:00Z" }],
     ["rotated", { fingerprint_sha256: "pair-2" }],
+    ["rotated with the same material", { updated_at: "2026-01-01T00:00:00.000000001Z" }],
     ["re-created", { created_at: "2026-01-02T00:00:00Z" }],
   ])("refuses a %s record, sending nothing", async (_, change) => {
     stored = { ...row, ...change };
