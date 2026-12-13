@@ -14,6 +14,8 @@ let bundle: GatewayTrustBundle | undefined;
 let conflict: boolean;
 let failure: boolean;
 let writes: Request[];
+/** What the gateway reports as live; `undefined` mirrors the stored bundle. */
+let live: Partial<GatewayTrustStatus> | undefined;
 const original: GatewayTrustBundle = {
   id: "trust-a", namespace: "tenant-a", trust_domain: "local.example.test", revision: 3,
   bundle: { local: { trust_domain: "local.example.test", x509_authorities: ["YQ=="] } },
@@ -25,6 +27,7 @@ beforeEach(() => {
   conflict = false;
   failure = false;
   writes = [];
+  live = undefined;
   stubFetch(async (request) => {
     const path = new URL(request.url).pathname.replace("/api/proxy/", "");
     if (request.method !== "GET") {
@@ -47,6 +50,8 @@ beforeEach(() => {
         namespace: "tenant-a", configured: Boolean(bundle), authority_unresolved: false, generation: "test-generation",
         process: { published_generations_total: 3, load_rejections_total: 0, ambiguous_authority_total: 0,
           last_published_unix_seconds: 1788220800, last_failure_reason: "none" },
+        ...(bundle && { bundle: liveSummary(bundle) }),
+        ...live,
       };
       return Response.json(status);
     }
@@ -57,6 +62,35 @@ afterEach(async () => {
   await ui.dispose();
   vi.unstubAllGlobals();
 });
+
+function liveSummary(published: GatewayTrustBundle) {
+  return {
+    namespace: published.namespace, trust_domain: published.trust_domain, revision: published.revision,
+    x509_authority_count: 1, jwt_authority_count: 0, federated_count: 0, updated_at: "2026-09-01T00:00:00Z",
+  };
+}
+
+function publicationCard() {
+  const card = [...panel().querySelectorAll("div")].find((element) =>
+    element.firstElementChild?.firstElementChild?.textContent === "Publication status");
+  expect(card).toBeTruthy();
+  return card!;
+}
+
+function publicationText() {
+  return publicationCard().textContent ?? "";
+}
+
+/** The badge beside the "Publication status" heading. */
+function publicationBadge() {
+  return publicationCard().firstElementChild?.children[1]?.textContent ?? "";
+}
+
+async function mountTrust() {
+  await ui.render(<MeshPage />);
+  await selectTab("Trust");
+  await settle(() => expect(panel().textContent).toContain("Publication status"));
+}
 
 function dialog() {
   const element = document.querySelector<HTMLElement>('[role="dialog"]');
@@ -153,4 +187,68 @@ it("keeps an editor and the published bundle on ordinary save and revoke failure
   expect(panel().textContent).toContain("revision 3");
   await act(async () => { await Promise.resolve(); });
   expect(dialog().textContent).toContain("Delete trust for local.example.test");
+});
+
+it("does not call a just-created bundle published before the gateway publishes it (#805)", async () => {
+  await mount();
+  // The control plane has not polled yet: nothing is live.
+  live = { configured: false, bundle: null };
+  await click("Create Trust Bundle", panel());
+  await fill(inputByLabel(dialog(), "Trust domain"), "local.example.test");
+  await fill(dialog().querySelectorAll("textarea")[0], "YQ==");
+  await click("Create bundle", dialog());
+  await settle(() => expect(panel().textContent).toContain("revision 1"));
+  // Status says configured "no" because nothing reached the live swap yet...
+  await settle(() => expect(panel().textContent).toContain("Publication status"));
+  expect(publicationBadge()).toBe("publication unconfirmed");
+  expect(publicationText()).toContain("Stored revision 1");
+  expect(publicationText()).toContain("live revision none");
+
+  // ...and the operator can confirm publication once it happens.
+  live = undefined;
+  await click("Refresh status", panel());
+  await settle(() => expect(publicationBadge()).toBe("published"));
+  expect(publicationText()).toContain("live revision 1");
+});
+
+it("keeps a rotation unconfirmed while the gateway still serves the prior revision (#805)", async () => {
+  bundle = { ...original, revision: 3 };
+  live = { bundle: liveSummary({ ...original, revision: 2 }) };
+  await mountTrust();
+  expect(publicationBadge()).toBe("publication unconfirmed");
+  expect(publicationText()).toContain("Stored revision 3");
+  expect(publicationText()).toContain("live revision 2");
+});
+
+it.each([
+  ["another trust domain", { trust_domain: "other.example.test" }],
+  ["another namespace", { namespace: "tenant-b" }],
+])("does not confirm publication of %s at the stored revision (#805)", async (_, change) => {
+  bundle = original;
+  live = { bundle: { ...liveSummary(original), ...change } };
+  await mountTrust();
+  expect(publicationBadge()).toBe("publication unconfirmed");
+});
+
+it("does not call a revoked bundle published while the gateway still serves it (#805)", async () => {
+  bundle = undefined;
+  live = { configured: true, bundle: liveSummary(original) };
+  await mountTrust();
+  expect(publicationBadge()).toBe("publication unconfirmed");
+  expect(publicationText()).toContain("Stored revision none");
+});
+
+it("still reports an unresolved authority as unresolved (#805)", async () => {
+  bundle = original;
+  live = { authority_unresolved: true };
+  await mountTrust();
+  expect(publicationBadge()).toBe("unresolved");
+});
+
+it("confirms a bundle the gateway reports live at the stored revision (#805)", async () => {
+  bundle = original;
+  await mountTrust();
+  expect(publicationBadge()).toBe("published");
+  expect(publicationText()).toContain("Stored revision 3 · live revision 3");
+  expect(publicationText()).not.toContain("does not yet report");
 });
