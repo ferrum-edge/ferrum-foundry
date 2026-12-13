@@ -1075,16 +1075,21 @@ function AcmeTab() {
   const pendingKeysRef = useRef(new Set<string>());
   const [pendingKeys, setPendingKeys] = useState<ReadonlySet<string>>(new Set());
 
+  const certificateSaving = importCert.isPending || updateCert.isPending;
   const closeCertificateEditor = () => {
     setCertificateEditor(null);
     setCertificateForm(EMPTY_ACME_CERTIFICATE_FORM);
+    // Submitted key material must not outlive the editor in the mutation
+    // cache (a mounted observer keeps `gcTime: 0` from clearing it).
+    importCert.reset();
+    updateCert.reset();
   };
-  // The editor a settling save belongs to: a refusal that arrives after the
-  // operator cancelled and opened another editor must not close that one.
-  const certificateEditorRef = useRef(certificateEditor);
-  useEffect(() => {
-    certificateEditorRef.current = certificateEditor;
-  }, [certificateEditor]);
+  // The editor belongs to its save until the save settles: a Replace still
+  // verifying or writing cannot be cancelled into a different editor (#801).
+  const cancelCertificateEditor = () => {
+    if (certificateSaving) return;
+    closeCertificateEditor();
+  };
 
   const runRowAction = async (key: string, action: () => Promise<void>) => {
     if (pendingKeysRef.current.has(key)) return;
@@ -1113,7 +1118,6 @@ function AcmeTab() {
   const saveCertificate = async () => {
     if (!canWrite.allowed) return;
     if (!certificateEditor) return;
-    const submittedEditor = certificateEditor;
     try {
       const data = {
         ...buildAcmeCertificateRequest(certificateForm),
@@ -1152,8 +1156,7 @@ function AcmeTab() {
           "This certificate changed after you opened Replace, so nothing was written: replacing " +
             "it would have overwritten a newer update. Open Replace again from the refreshed list.",
         );
-        updateCert.reset();
-        if (certificateEditorRef.current === submittedEditor) closeCertificateEditor();
+        closeCertificateEditor();
         return;
       }
       if (error instanceof GuardVerificationError) {
@@ -1575,7 +1578,7 @@ function AcmeTab() {
           only in this component state and cleared whenever the dialog closes. */}
       <Dialog
         open={!!certificateEditor}
-        onOpenChange={(open) => !open && closeCertificateEditor()}
+        onOpenChange={(open) => !open && cancelCertificateEditor()}
       >
         <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
           <DialogTitle>
@@ -1703,7 +1706,9 @@ function AcmeTab() {
               </p>
             )}
             <div className="flex justify-end gap-2">
-              <Button variant="secondary" onClick={closeCertificateEditor}>Cancel</Button>
+              <Button variant="secondary" disabled={certificateSaving} onClick={cancelCertificateEditor}>
+                Cancel
+              </Button>
               <Button
                 onClick={() => void saveCertificate()}
                 loading={importCert.isPending || updateCert.isPending}
