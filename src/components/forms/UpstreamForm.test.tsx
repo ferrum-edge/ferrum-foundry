@@ -107,6 +107,52 @@ describe("Consul required fields", () => {
   });
 });
 
+describe("service name follows the selected provider (#798)", () => {
+  const providers = ["dns_sd", "kubernetes", "consul", "mesh"] as const;
+  type Provider = (typeof providers)[number];
+  const block = (provider: Provider, serviceName: string) =>
+    ({
+      dns_sd: { dns_sd: { service_name: serviceName, poll_interval_seconds: 30 } },
+      kubernetes: { kubernetes: { service_name: serviceName, namespace: "default" } },
+      consul: {
+        consul: { address: "http://consul:8500", service_name: serviceName, datacenter: "dc1" },
+      },
+      mesh: { mesh: { service_name: serviceName, namespace: "default" } },
+    })[provider];
+  const pairs = providers.flatMap((active) =>
+    providers.filter((inactive) => inactive !== active).map((inactive) => [active, inactive]),
+  );
+
+  it.each(pairs)(
+    "keeps the %s service name when a populated %s block is retained",
+    async (active, inactive) => {
+      const initialData: Upstream = {
+        id: "upstream-1",
+        name: "payments",
+        algorithm: "round_robin",
+        targets: [],
+        created_at: "2026-09-06T00:00:00Z",
+        updated_at: "2026-09-06T00:00:00Z",
+        service_discovery: {
+          provider: active,
+          ...block(inactive, "inventory"),
+          ...block(active, "payments"),
+        } as ServiceDiscoveryConfig,
+      };
+      await act(async () => {
+        root.render(
+          <UpstreamForm initialData={initialData} onSubmit={submit} isLoading={false} />,
+        );
+      });
+      await save();
+      expect(submit).toHaveBeenCalledOnce();
+      const sd = submit.mock.calls[0]?.[0].service_discovery as ServiceDiscoveryConfig;
+      expect(sd.provider).toBe(active);
+      expect((sd[active] as { service_name: string }).service_name).toBe("payments");
+    },
+  );
+});
+
 describe("UpstreamForm masked Consul token (ferrum-edge#5925)", () => {
   async function mountMasked(token: string, role?: "admin" | "operator") {
     const initialData: Upstream = {

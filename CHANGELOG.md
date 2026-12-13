@@ -33,6 +33,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   README, getting started, starter README, and release-security docs no longer
   describe v1.1.0 as a pending candidate or ask for a locally built image.
 
+### Fixed
+
+- **Saving an upstream keeps the selected discovery provider's service name
+  (#798).** The upstream editor seeded **Service Name** from the first provider
+  block that had one (DNS-SD, then Kubernetes, Consul, mesh), so an upstream
+  that also retained another provider's block saved that provider's name into
+  the selected provider and redirected discovery to a different service. It is
+  now read from the selected provider's block only.
+
 ## [1.1.0] - 2026-12-07
 
 ### Security
