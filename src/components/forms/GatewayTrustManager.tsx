@@ -267,11 +267,12 @@ export function GatewayTrustManager() {
   // Only a current read of both sides can confirm publication: a failed or
   // still-running refresh keeps the previous data, which may predate a newer
   // rotation (a save invalidates the list rather than writing it).
-  const storedCurrent = bundlesAvailable && !bundlesQuery.isFetching;
+  const readsSettled = bundlesAvailable && resolveReadState(statusQuery) === "loaded" &&
+    !bundlesQuery.isFetching && !statusQuery.isFetching;
   const publication: TrustPublication = status
     ? trustPublication(
         status,
-        storedCurrent && resolveReadState(statusQuery) === "loaded" ? bundle : undefined,
+        readsSettled ? bundle : undefined,
         selectedNamespace,
       )
     : "unconfirmed";

@@ -18,6 +18,7 @@ let writes: Request[];
 let live: Partial<GatewayTrustStatus> | undefined;
 let failBundleReads: boolean;
 let holdBundleRead: Promise<void> | null;
+let holdStatusRead: Promise<void> | null;
 const original: GatewayTrustBundle = {
   id: "trust-a", namespace: "tenant-a", trust_domain: "local.example.test", revision: 3,
   bundle: { local: { trust_domain: "local.example.test", x509_authorities: ["YQ=="] } },
@@ -32,6 +33,7 @@ beforeEach(() => {
   live = undefined;
   failBundleReads = false;
   holdBundleRead = null;
+  holdStatusRead = null;
   stubFetch(async (request) => {
     const path = new URL(request.url).pathname.replace("/api/proxy/", "");
     if (request.method !== "GET") {
@@ -54,6 +56,7 @@ beforeEach(() => {
       return Response.json(page(bundle ? [bundle] : []));
     }
     if (path === "gateway-trust/status") {
+      if (holdStatusRead) await holdStatusRead;
       const status: GatewayTrustStatus = {
         namespace: "tenant-a", configured: Boolean(bundle), authority_unresolved: false, generation: "test-generation",
         process: { published_generations_total: 3, load_rejections_total: 0, ambiguous_authority_total: 0,
@@ -291,5 +294,22 @@ it("does not confirm publication while the stored bundle is still being re-read 
   await settle(() => expect(publicationBadge()).toBe("publication unconfirmed"));
   release();
   await settle(() => expect(publicationText()).toContain("Stored revision 4"));
+  expect(publicationBadge()).toBe("publication unconfirmed");
+});
+
+it("does not confirm publication while the status is still being re-read (#805)", async () => {
+  bundle = original;
+  live = { bundle: liveSummary(original) };
+  await mountTrust();
+  expect(publicationBadge()).toBe("published");
+  // The bundle list answers first (unchanged); the status answer is pending
+  // and will report that nothing is live.
+  live = { configured: false, bundle: null };
+  let release!: () => void;
+  holdStatusRead = new Promise<void>((resolve) => { release = resolve; });
+  await click("Refresh status", panel());
+  await settle(() => expect(publicationBadge()).toBe("publication unconfirmed"));
+  release();
+  await settle(() => expect(publicationText()).toContain("live revision none"));
   expect(publicationBadge()).toBe("publication unconfirmed");
 });
