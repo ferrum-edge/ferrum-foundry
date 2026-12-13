@@ -33,6 +33,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   README, getting started, starter README, and release-security docs no longer
   describe v1.1.0 as a pending candidate or ask for a locally built image.
 
+### Fixed
+
+- **The mobile sidebar focus test no longer races Radix's deferred focus
+  restoration.** Radix returns focus from a zero-delay timer after the dialog
+  unmounts, so the test could see the dialog gone while focus was still on
+  `body`, failing the coverage gate intermittently. It now waits for focus to
+  reach the toggle (bounded by `vi.waitFor`'s timeout), and a second case runs
+  that timer 30 ms late so a non-waiting assertion fails every time (#800).
+
 ## [1.1.0] - 2026-12-07
 
 ### Security
