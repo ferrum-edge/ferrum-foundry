@@ -1,4 +1,6 @@
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { Agent, request as httpRequest } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -302,6 +304,95 @@ describe('SPA shell nonce (#594)', () => {
       );
     } finally {
       await rm(stale, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('graceful close with keep-alive clients (#802)', () => {
+  /** An app with a route that holds its response until `release()`. */
+  async function appWithHeldRoute() {
+    const app = await loadApp();
+    let entered!: () => void;
+    const handlerEntered = new Promise<void>((resolve) => { entered = resolve; });
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => { release = resolve; });
+    app.get('/held', async () => {
+      entered();
+      await released;
+      return { ok: true };
+    });
+    await app.listen({ host: '127.0.0.1', port: 0 });
+    const { port } = app.server.address() as AddressInfo;
+    return { app, port, handlerEntered, release };
+  }
+
+  /** One GET over a persistent (keep-alive) agent, read to the end. */
+  function get(port: number, agent: Agent) {
+    return new Promise<{ status: number; body: string; connection: string | undefined }>((resolve, reject) => {
+      const req = httpRequest({ host: '127.0.0.1', port, path: '/held', agent }, (res) => {
+        let body = '';
+        res.setEncoding('utf8');
+        res.on('data', (chunk: string) => { body += chunk; });
+        res.on('end', () => resolve({
+          status: res.statusCode ?? 0, body, connection: res.headers.connection,
+        }));
+        res.on('error', reject);
+      });
+      req.on('error', reject);
+      req.end();
+    });
+  }
+
+  /** Whether `promise` settles within `ms`. */
+  function settlesWithin(promise: Promise<unknown>, ms: number) {
+    return Promise.race([
+      promise.then(() => true, () => true),
+      new Promise<boolean>((resolve) => { setTimeout(() => resolve(false), ms).unref(); }),
+    ]);
+  }
+
+  it('finishes closing once an in-flight response completes, though the client keeps its connection', async () => {
+    const { app, port, handlerEntered, release } = await appWithHeldRoute();
+    const agent = new Agent({ keepAlive: true });
+    try {
+      const response = get(port, agent);
+      await handlerEntered;
+
+      const closing = app.close();
+      // Let close() reach server.close(), which reaps only connections idle
+      // at that moment; this one is still busy with the held response.
+      await vi.waitFor(() => expect(app.server.listening).toBe(false));
+      release();
+      await expect(response).resolves.toMatchObject({ status: 200, body: '{"ok":true}' });
+
+      // The client never closes its keep-alive socket. Without reaping it,
+      // close() waits out Node's 72 s keep-alive timeout and the shutdown
+      // deadline reports a failure after a complete response.
+      expect(await settlesWithin(closing, 2_000)).toBe(true);
+    } finally {
+      agent.destroy();
+      release();
+      await app.close();
+    }
+  });
+
+  it('still waits for a response that is in flight', async () => {
+    const { app, port, handlerEntered, release } = await appWithHeldRoute();
+    const agent = new Agent({ keepAlive: true });
+    try {
+      const response = get(port, agent);
+      await handlerEntered;
+
+      const closing = app.close();
+      expect(await settlesWithin(closing, 300)).toBe(false);
+
+      release();
+      await expect(response).resolves.toMatchObject({ status: 200, body: '{"ok":true}' });
+      expect(await settlesWithin(closing, 2_000)).toBe(true);
+    } finally {
+      agent.destroy();
+      release();
+      await app.close();
     }
   });
 });

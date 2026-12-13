@@ -33,6 +33,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   README, getting started, starter README, and release-security docs no longer
   describe v1.1.0 as a pending candidate or ask for a locally built image.
 
+### Fixed
+
+- **Graceful shutdown no longer times out on an idle keep-alive connection.**
+  `server.close()` only reaps connections that are idle when it runs, so a
+  request in flight at `SIGTERM` finished on a keep-alive connection that the
+  client kept open, and the BFF waited out Node's 72 s keep-alive timeout,
+  hit `FERRUM_SHUTDOWN_TIMEOUT` and exited 1 after a complete response. While
+  closing, the BFF now closes idle connections as each response completes;
+  requests still in flight remain bounded by the deadline (#802).
+
 ## [1.1.0] - 2026-12-07
 
 ### Security

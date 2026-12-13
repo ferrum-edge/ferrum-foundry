@@ -179,6 +179,21 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     });
   }
 
+  // Graceful close (#802): `server.close()` reaps only the connections idle at
+  // that moment. A response still in flight then finishes on a keep-alive
+  // connection, and a client that keeps it open holds `close()` until Node's
+  // keep-alive timeout (72 s), past the shutdown deadline, so a drained
+  // process exits 1. While closing, reap idle connections as each response
+  // completes. Connections still serving a request are not touched, so the
+  // deadline still bounds work that is actually in flight.
+  let draining = false;
+  fastify.addHook('preClose', async () => {
+    draining = true;
+  });
+  fastify.addHook('onResponse', async () => {
+    // The socket becomes idle after `finish`, so reap on the next turn.
+    if (draining) setImmediate(() => fastify.server.closeIdleConnections());
+  });
   fastify.addHook('onClose', async () => closeDispatchers());
   return fastify;
 }
