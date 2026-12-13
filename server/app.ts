@@ -1,5 +1,4 @@
 import { readFile } from 'node:fs/promises';
-import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Socket } from 'node:net';
 import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -65,6 +64,9 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     // socket peer, and anything a client could append further out is ignored.
     trustProxy: isProduction ? trustDirectlyConnectedProxy : false,
   });
+  // Before every other onRequest hook, so a request one of them answers is
+  // still tracked for graceful close.
+  const drain = trackResponsesForClose(fastify);
   // First, so a body refused by any later onRequest hook is discarded under
   // the BFF's own bounds rather than Node's unbounded one.
   installUploadDrain(fastify);
@@ -181,38 +183,59 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     });
   }
 
-  // Graceful close (#802): `server.close()` reaps only the connections idle at
-  // that moment. A response still in flight then finishes on a keep-alive
-  // connection, and a client that keeps it open holds `close()` until Node's
-  // keep-alive timeout (72 s), past the shutdown deadline, so a drained
-  // process exits 1. While closing, a connection is closed once its last
-  // response has been handed to the OS. Only that connection: Node's
-  // `closeIdleConnections()` also destroys a connection whose response is
-  // ended but still queued behind a slow reader, truncating it. No
-  // `Connection: close` is added to in-flight responses either: Node would
-  // end the socket after the first of two pipelined responses and drop the
-  // second. Connections still serving a request are not touched, so the
-  // deadline still bounds work that is actually in flight.
+  fastify.addHook('onClose', async () => closeDispatchers());
+  // onClose hooks run in reverse order: this one runs before the gateway
+  // connection pool closes, and after Fastify has closed its servers.
+  fastify.addHook('onClose', async () => drain.settled());
+  return fastify;
+}
+
+/**
+ * Graceful close (#802). `server.close()` reaps only the connections idle at
+ * that moment. A response still in flight then finishes on a keep-alive
+ * connection, and a client that keeps it open holds `close()` until Node's
+ * keep-alive timeout (72 s), past the shutdown deadline, so a drained process
+ * exits 1. While closing, each connection is closed once its last response
+ * (pipelined ones included) has been handed to the OS:
+ * - only that connection: Node's `closeIdleConnections()` also destroys one
+ *   whose response is ended but still queued behind a slow reader;
+ * - without adding `Connection: close` to in-flight responses, which would
+ *   make Node end the socket after the first of two pipelined responses.
+ * Tracking runs in an onRequest hook, so it covers every server Fastify binds
+ * (`localhost` binds 127.0.0.1 and ::1). Fastify does not wait for its
+ * secondary servers, so `settled()` holds close until every tracked response
+ * has finished. Connections still serving a request are not touched, and the
+ * shutdown deadline still bounds work that is actually in flight.
+ */
+function trackResponsesForClose(fastify: FastifyInstance): { settled: () => Promise<void> } {
   let draining = false;
-  const responsesInFlight = new WeakMap<Socket, number>();
-  fastify.server.on('request', (request: IncomingMessage, response: ServerResponse) => {
-    const { socket } = request;
-    responsesInFlight.set(socket, (responsesInFlight.get(socket) ?? 0) + 1);
+  let inFlight = 0;
+  let onSettled: (() => void) | undefined;
+  const perSocket = new WeakMap<Socket, number>();
+  fastify.addHook('onRequest', async (request, reply) => {
+    const { socket } = request.raw;
+    perSocket.set(socket, (perSocket.get(socket) ?? 0) + 1);
+    inFlight += 1;
     // `close` follows `finish` (the response was handed to the OS) or an
     // abort. A pipelined request was counted when Node parsed it.
-    response.once('close', () => {
-      const remaining = (responsesInFlight.get(socket) ?? 1) - 1;
-      responsesInFlight.set(socket, remaining);
+    reply.raw.once('close', () => {
+      inFlight -= 1;
+      const remaining = (perSocket.get(socket) ?? 1) - 1;
+      perSocket.set(socket, remaining);
       if (draining && remaining === 0) {
         setImmediate(() => {
-          if ((responsesInFlight.get(socket) ?? 0) === 0) socket.destroy();
+          if ((perSocket.get(socket) ?? 0) === 0) socket.destroy();
         });
       }
+      if (inFlight === 0) onSettled?.();
     });
   });
   fastify.addHook('preClose', async () => {
     draining = true;
   });
-  fastify.addHook('onClose', async () => closeDispatchers());
-  return fastify;
+  return {
+    settled: () => (inFlight === 0
+      ? Promise.resolve()
+      : new Promise<void>((resolve) => { onSettled = resolve; })),
+  };
 }

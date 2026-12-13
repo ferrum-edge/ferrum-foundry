@@ -518,4 +518,56 @@ describe('graceful close with keep-alive clients (#802)', () => {
       await held.app.close();
     }
   });
+
+  it('waits for a response on every address a localhost bind listens on', async () => {
+    const app = await loadApp();
+    const releases = new Map<string, () => void>();
+    const entered = new Map<string, Promise<void>>();
+    const enteredBy = new Map<string, () => void>();
+    for (const name of ['primary', 'secondary']) {
+      entered.set(name, new Promise<void>((resolve) => { enteredBy.set(name, resolve); }));
+      const released = new Promise<void>((resolve) => { releases.set(name, resolve); });
+      app.get(`/held/${name}`, async () => {
+        enteredBy.get(name)!();
+        await released;
+        return { name };
+      });
+    }
+    await app.listen({ host: 'localhost', port: 0 });
+    const addresses = app.addresses() as AddressInfo[];
+    const primary = app.server.address() as AddressInfo;
+    const secondary = addresses.find((entry) => entry.address !== primary.address);
+    const agent = new Agent({ keepAlive: true });
+    try {
+      if (secondary === undefined) return; // A single-stack host binds one address.
+      const read = (address: string, name: string) => new Promise<string>((resolve, reject) => {
+        httpRequest({ host: address, port: primary.port, path: `/held/${name}`, agent }, (res) => {
+          let body = '';
+          res.setEncoding('utf8');
+          res.on('data', (chunk: string) => { body += chunk; });
+          res.on('end', () => resolve(body));
+          res.on('error', reject);
+        }).on('error', reject).end();
+      });
+      const onPrimary = read(primary.address, 'primary');
+      const onSecondary = read(secondary.address, 'secondary');
+      await entered.get('primary');
+      await entered.get('secondary');
+
+      const closing = app.close();
+      await closeStarted(app);
+      releases.get('primary')!();
+      await expect(onPrimary).resolves.toBe('{"name":"primary"}');
+      // Fastify closes its secondary server without waiting for it.
+      expect(await outcomeWithin(closing, 300)).toBe('pending');
+
+      releases.get('secondary')!();
+      await expect(onSecondary).resolves.toBe('{"name":"secondary"}');
+      expect(await outcomeWithin(closing, 2_000)).toBe('resolved');
+    } finally {
+      agent.destroy();
+      for (const release of releases.values()) release();
+      await app.close();
+    }
+  });
 });

@@ -43,8 +43,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   closing, the BFF now closes each connection once its last response
   (pipelined ones included) has been handed to the OS, without Node's
   server-wide `closeIdleConnections()`, which would also cut off a response
-  still queued behind a slow reader. Requests still in flight remain bounded
-  by the deadline (#802).
+  still queued behind a slow reader. Close also waits for responses on every
+  address a `localhost` bind listens on, since Fastify does not wait for its
+  secondary (`::1`) server. Requests still in flight remain bounded by the
+  deadline (#802).
 
 ## [1.1.0] - 2026-12-07
 
