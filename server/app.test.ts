@@ -1,6 +1,7 @@
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { Agent, request as httpRequest } from 'node:http';
-import type { AddressInfo } from 'node:net';
+import { connect, type AddressInfo } from 'node:net';
+import { PassThrough } from 'node:stream';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -446,6 +447,73 @@ describe('graceful close with keep-alive clients (#802)', () => {
     } finally {
       smallAgent.destroy();
       largeAgent.destroy();
+      held.releaseAll();
+      await held.app.close();
+    }
+  });
+
+  it('closes a keep-alive connection whose streamed response began before closing', async () => {
+    const app = await loadApp();
+    const stream = new PassThrough();
+    app.get('/stream', async (_request, reply) => reply.type('text/plain').send(stream));
+    await app.listen({ host: '127.0.0.1', port: 0 });
+    const { port } = app.server.address() as AddressInfo;
+    const agent = new Agent({ keepAlive: true });
+    try {
+      let firstChunk!: () => void;
+      const headersAndFirstChunk = new Promise<void>((resolve) => { firstChunk = resolve; });
+      const response = new Promise<{ connection: string | undefined; body: string }>((resolve, reject) => {
+        httpRequest({ host: '127.0.0.1', port, path: '/stream', agent }, (res) => {
+          let body = '';
+          res.setEncoding('utf8');
+          res.on('data', (chunk: string) => { body += chunk; firstChunk(); });
+          res.on('end', () => resolve({ connection: res.headers.connection, body }));
+          res.on('error', reject);
+        }).on('error', reject).end();
+      });
+      stream.write('first ');
+      await headersAndFirstChunk;
+
+      // The headers (keep-alive) went out before closing began.
+      const closing = app.close();
+      await closeStarted(app);
+      stream.end('last');
+      await expect(response).resolves.toEqual({ connection: 'keep-alive', body: 'first last' });
+      expect(await outcomeWithin(closing, 2_000)).toBe('resolved');
+    } finally {
+      agent.destroy();
+      stream.destroy();
+      await app.close();
+    }
+  });
+
+  it('answers every pipelined request before closing the connection', async () => {
+    const held = await appWithHeldRoutes({ one: 'first', two: 'second' });
+    const socket = connect(held.port, '127.0.0.1');
+    try {
+      let received = '';
+      socket.setEncoding('utf8');
+      socket.on('data', (chunk: string) => { received += chunk; });
+      const ended = new Promise<void>((resolve) => { socket.once('close', () => resolve()); });
+      socket.write(
+        'GET /held/one HTTP/1.1\r\nHost: localhost\r\n\r\n'
+        + 'GET /held/two HTTP/1.1\r\nHost: localhost\r\n\r\n',
+      );
+      await held.entered('one');
+
+      const closing = held.app.close();
+      await closeStarted(held.app);
+      held.release('one');
+      await vi.waitFor(() => expect(received).toContain('first'));
+      await held.entered('two');
+      held.release('two');
+
+      await ended;
+      expect(received.match(/HTTP\/1\.1 200/g)).toHaveLength(2);
+      expect(received).toContain('second');
+      expect(await outcomeWithin(closing, 2_000)).toBe('resolved');
+    } finally {
+      socket.destroy();
       held.releaseAll();
       await held.app.close();
     }

@@ -40,11 +40,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   request in flight at `SIGTERM` finished on a keep-alive connection that the
   client kept open, and the BFF waited out Node's 72 s keep-alive timeout,
   hit `FERRUM_SHUTDOWN_TIMEOUT` and exited 1 after a complete response. While
-  closing, the BFF now answers in-flight requests with `Connection: close` and
-  closes each connection once its last response has been handed to the OS,
-  without Node's server-wide `closeIdleConnections()`, which would also cut
-  off a response still queued behind a slow reader. Requests still in flight
-  remain bounded by the deadline (#802).
+  closing, the BFF now closes each connection once its last response
+  (pipelined ones included) has been handed to the OS, without Node's
+  server-wide `closeIdleConnections()`, which would also cut off a response
+  still queued behind a slow reader. Requests still in flight remain bounded
+  by the deadline (#802).
 
 ## [1.1.0] - 2026-12-07
 

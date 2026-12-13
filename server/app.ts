@@ -185,13 +185,14 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   // that moment. A response still in flight then finishes on a keep-alive
   // connection, and a client that keeps it open holds `close()` until Node's
   // keep-alive timeout (72 s), past the shutdown deadline, so a drained
-  // process exits 1. While closing, each response tells the client the
-  // connection ends with it, and a connection is closed once its last
+  // process exits 1. While closing, a connection is closed once its last
   // response has been handed to the OS. Only that connection: Node's
   // `closeIdleConnections()` also destroys a connection whose response is
-  // ended but still queued behind a slow reader, truncating it. Connections
-  // still serving a request are not touched, so the deadline still bounds
-  // work that is actually in flight.
+  // ended but still queued behind a slow reader, truncating it. No
+  // `Connection: close` is added to in-flight responses either: Node would
+  // end the socket after the first of two pipelined responses and drop the
+  // second. Connections still serving a request are not touched, so the
+  // deadline still bounds work that is actually in flight.
   let draining = false;
   const responsesInFlight = new WeakMap<Socket, number>();
   fastify.server.on('request', (request: IncomingMessage, response: ServerResponse) => {
@@ -211,12 +212,6 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
   });
   fastify.addHook('preClose', async () => {
     draining = true;
-  });
-  fastify.addHook('onSend', async (_request, reply, payload) => {
-    // Fastify marks requests that arrive while closing; this covers the ones
-    // already in flight, so the client does not reuse a closing connection.
-    if (draining) reply.header('connection', 'close');
-    return payload;
   });
   fastify.addHook('onClose', async () => closeDispatchers());
   return fastify;
