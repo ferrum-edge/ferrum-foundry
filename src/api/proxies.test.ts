@@ -3,6 +3,7 @@ import type { Proxy } from "./types";
 import {
   listAll,
   mergeFormUpdatePayload,
+  proxyDeleteGuard,
   remove,
   toUpdatePayload,
 } from "./proxies";
@@ -252,6 +253,47 @@ describe("proxy item path segments", () => {
     await remove({ namespace: "tenant-a" }, id, null);
 
     expect(paths).toEqual([expectedPath]);
+  });
+
+  it("keeps the proxy's upstream rather than orphan-cleaning it (#806)", async () => {
+    const urls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: Request | string | URL) => {
+        const request = input instanceof Request ? input : new Request(String(input));
+        urls.push(`${request.method} ${new URL(request.url).pathname}${new URL(request.url).search}`);
+        return new Response(null, { status: 204 });
+      }),
+    );
+
+    await remove({ namespace: "tenant-a" }, "checkout", null);
+
+    expect(urls).toEqual([
+      "DELETE /api/proxy/proxies/checkout?cleanup_orphaned_upstream=false",
+    ]);
+  });
+
+  it("keeps the upstream on a guarded delete too, conditional on the verifying read (#806)", async () => {
+    const shown = { ...fullProxy(), upstream_id: "outlet" };
+    const urls: string[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: Request | string | URL) => {
+        const request = input instanceof Request ? input : new Request(String(input));
+        const url = new URL(request.url);
+        urls.push(`${request.method} ${url.pathname}${url.search} ${request.headers.get("If-Match") ?? ""}`.trim());
+        return request.method === "GET"
+          ? Response.json(shown, { headers: { ETag: '"r1"' } })
+          : new Response(null, { status: 204 });
+      }),
+    );
+
+    await remove({ namespace: "tenant-a" }, "proxy-1", proxyDeleteGuard(shown));
+
+    expect(urls).toEqual([
+      "GET /api/proxy/proxies/proxy-1",
+      'DELETE /api/proxy/proxies/proxy-1?cleanup_orphaned_upstream=false "r1"',
+    ]);
   });
 
   it.each([".", ".."])("refuses dot segment identifier %j before sending", async (id) => {

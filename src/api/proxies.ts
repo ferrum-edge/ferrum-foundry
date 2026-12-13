@@ -312,10 +312,19 @@ export async function replace(
 }
 
 /**
- * Delete a proxy. `guard` is the detail page's baseline: the delete goes out
- * only if the proxy still holds what the operator was looking at, and
- * conditionally on the read that proved it. Pass `null` only from a caller
- * with nothing on screen to compare.
+ * Edge's `DELETE /proxies/{id}` also deletes a last-referenced hand-owned
+ * upstream unless told not to. That upstream is a separate resource the
+ * operator did not name, may have edited since, and that no `If-Match` on the
+ * proxy protects, so Foundry always keeps it (#806). The spec cascade of a
+ * spec-owned proxy is unaffected by this flag.
+ */
+const KEEP_ORPHANED_UPSTREAM = { cleanup_orphaned_upstream: "false" } as const;
+
+/**
+ * Delete a proxy, keeping its upstream. `guard` is the detail page's baseline:
+ * the delete goes out only if the proxy still holds what the operator was
+ * looking at, and conditionally on the read that proved it. Pass `null` only
+ * from a caller with nothing on screen to compare.
  */
 export async function remove(
   scope: NamespaceScope,
@@ -323,13 +332,14 @@ export async function remove(
   guard: WriteGuard<Proxy | ProxyCreate> | null,
 ): Promise<void> {
   const path = `proxies/${pathSegment(id)}`;
-  if (!guard) return conditionalDelete(scope, path, null);
+  const options = { searchParams: KEEP_ORPHANED_UPSTREAM };
+  if (!guard) return conditionalDelete(scope, path, null, options);
   return guardedRemove<Proxy>({
     resource: "proxy",
     id,
     namespace: scope.namespace,
     guard,
     read: () => readTagged<Proxy>(scope, path),
-    remove: (ifMatch) => conditionalDelete(scope, path, ifMatch),
+    remove: (ifMatch) => conditionalDelete(scope, path, ifMatch, options),
   });
 }

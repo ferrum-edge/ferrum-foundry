@@ -33,6 +33,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   README, getting started, starter README, and release-security docs no longer
   describe v1.1.0 as a pending candidate or ask for a locally built image.
 
+### Fixed
+
+- **Deleting a proxy keeps its upstream (#806).** Edge's `DELETE /proxies/{id}`
+  also deletes a hand-owned upstream that no other proxy or mesh route
+  references, unless told not to. Confirming **Delete Proxy** therefore also
+  removed a separately managed upstream the dialog never named, including
+  changes another administrator had just saved to it, which no `If-Match` on
+  the proxy can protect. Foundry now sends `cleanup_orphaned_upstream=false`
+  on every proxy delete, and the confirmation for a hand-managed proxy says
+  that its upstream is kept. A spec-owned proxy's spec cascade is unchanged.
+
 ## [1.1.0] - 2026-12-07
 
 ### Security
