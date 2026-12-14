@@ -350,8 +350,9 @@ Things that are easy to get wrong:
   The provider must issue a refresh token for the starter's client (Entra ID
   and Okta need `offline_access` added to `--scope` in `compose.yaml`; do not
   add it for Keycloak, where it creates offline sessions that outlive the
-  user's SSO session); without one a session ends when its access token or
-  the cookie expires, whichever is first. A role change takes effect on
+  user's SSO session); without one a session ends at the first refresh
+  check after its access token expires (up to one refresh period late), or
+  when the cookie expires, whichever is first. A role change takes effect on
   refresh only if the provider returns a new ID token with the groups claim.
   With the cookie session store, a provider that rotates single-use refresh
   tokens can refuse the second of two requests that refresh the same session

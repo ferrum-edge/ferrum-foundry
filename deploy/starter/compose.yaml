@@ -133,8 +133,8 @@ services:
       # provider returns a new ID token, re-reads the user's groups. A
       # provider that cannot be reached leaves the session as it is. No
       # session outlives the cookie expiry, counted from its last successful
-      # refresh; one without a refresh token can end sooner, with its access
-      # token. nginx/foundry.conf passes the refreshed cookie back to the
+      # refresh; one without a refresh token can end sooner, at the first
+      # refresh check after its access token expires. nginx/foundry.conf passes the refreshed cookie back to the
       # browser. Both values come from .env.
       - --cookie-refresh=${FOUNDRY_SESSION_REFRESH:-5m}
       - --cookie-expire=${FOUNDRY_SESSION_EXPIRE:-12h}

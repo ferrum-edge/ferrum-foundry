@@ -83,7 +83,8 @@ Ferrum group gets the new role, provided the provider returns a new ID token
 on refresh (Keycloak and Entra ID do; oauth2-proxy keeps the old groups
 otherwise). No session outlives 12 hours
 without a successful refresh (`--cookie-expire=12h`); one the provider gave no
-refresh token can end sooner, when its access token expires, and while the
+refresh token can end sooner, at the first refresh check after its access
+token expires, and while the
 provider cannot be reached oauth2-proxy keeps the session and retries the
 refresh on each request. Set `FOUNDRY_SESSION_REFRESH` and
 `FOUNDRY_SESSION_EXPIRE` in the starter's `.env` to change them; see

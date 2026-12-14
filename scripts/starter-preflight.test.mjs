@@ -1192,6 +1192,8 @@ test("oauth2-proxy re-checks sessions with the provider and nginx returns the re
     // A refresh expires the parts the session no longer has, so a session
     // that crossed 4 KB leaves no stale part (a whole cookie is read first).
     assert.ok(body.includes(`"refreshed:" "${name}=; Path=/; Max-Age=0; HttpOnly; Secure";`), `${name} is expired when unused`);
+    // A session oauth2-proxy refreshed and then cleared is never handed back.
+    assert.ok(body.includes(`"~^cleared:" "${name}=; Path=/; Max-Age=0; HttpOnly; Secure";`), `${name} is expired when cleared`);
     assert.ok(body.includes(`default     "${name}=$o2p_cookie${part}$o2p_cookie_attributes";`), `${name} keeps oauth2-proxy's attributes`);
   }
 });
