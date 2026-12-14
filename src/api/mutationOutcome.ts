@@ -22,6 +22,16 @@ export class MutationOutcomeUnknownError extends Error {
   }
 }
 
+/**
+ * A 5xx that still proves nothing was done: `501 Not Implemented` is the
+ * gateway refusing a feature it was built without (an Edge image without the
+ * `acme` Cargo feature answers every ACME order write this way), before any
+ * side effect. Its own message is the useful report, not "outcome unknown".
+ */
+export function isDefiniteRefusal(status: number): boolean {
+  return status === 501;
+}
+
 export async function observeMutation<T>(operation: string, request: Promise<T>): Promise<T> {
   try {
     return await request;
@@ -52,7 +62,7 @@ export async function observeMutation<T>(operation: string, request: Promise<T>)
       !committed &&
       !localPathRefusal &&
       !uploadRejected &&
-      (status === undefined || status === 408 || status >= 500)
+      (status === undefined || status === 408 || (status >= 500 && !isDefiniteRefusal(status)))
     ) {
       throw new MutationOutcomeUnknownError(operation, error);
     }

@@ -430,6 +430,14 @@ release notes.
   the eBPF variants of the same release.
 - Browser latency, more than one operator editing at scale, and anything above
   the [tested scale](#tested-scale).
+- ACME order creation, finalization and renewal. Edge builds them only with its
+  optional `acme` Cargo feature, and the published Edge images (the paired
+  `edge.image` included) are built without it: `POST /admin/tls/acme/orders`,
+  `.../finalize` and `/admin/tls/acme/renew/{id}` answer
+  `501 {"error":"ACME order creation requires the 'acme' Cargo feature"}` before
+  doing anything. Foundry shows that message as a definite refusal, and the
+  operator may submit again once the gateway supports it. Reading, importing,
+  replacing and deleting ACME certificate records work on every image.
 
 Guided plugin editing covers four plugins (`key_auth`, `rate_limiting`, `cors`,
 `prometheus_metrics`); every other plugin is edited as raw JSON and admitted

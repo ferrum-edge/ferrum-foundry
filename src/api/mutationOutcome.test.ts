@@ -36,7 +36,7 @@ describe('mutation outcome classification', () => {
     await expect(observeMutation('Import', Promise.reject(error))).rejects.toBe(error);
   });
 
-  it.each([400, 401, 403, 409, 413, 429])('preserves a definite HTTP %s rejection', async (status) => {
+  it.each([400, 401, 403, 409, 413, 429, 501])('preserves a definite HTTP %s rejection', async (status) => {
     const error = Object.assign(new Error('rejected'), { response: new Response(null, { status }) });
     await expect(observeMutation('Import', Promise.reject(error))).rejects.toBe(error);
   });

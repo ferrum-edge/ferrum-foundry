@@ -1,10 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GuardVerificationError } from "./conditionalWrite";
+import { getApiErrorMessage } from "./client";
+import { MutationOutcomeUnknownError } from "./mutationOutcome";
 import {
   AcmeCertificateChangedError,
+  AcmeFinalizationUnknownError,
   ManagedRecordChangedError,
   createAcmeCertificate,
+  createAcmeOrder,
+  finalizeAcmeOrder,
   getAcmeCertificate,
+  renewAcmeCertificate,
   removeAcmeCertificate,
   removeManagedRecord,
   updateAcmeCertificate,
@@ -222,5 +228,54 @@ describe("stale managed TLS delete (#801)", () => {
     await expect(removeManagedRecord("certificates", "edge-cert", row)).rejects.toBeInstanceOf(
       ManagedRecordChangedError,
     );
+  });
+});
+
+describe("ACME order writes against a gateway built without the acme feature", () => {
+  const refusal = "ACME order creation requires the 'acme' Cargo feature";
+  class BasedRequest extends Request {
+    constructor(input: RequestInfo | URL, init?: RequestInit) {
+      if (typeof input === "string" && input.startsWith("/")) {
+        input = new URL(input, "http://localhost").toString();
+      }
+      super(input, init);
+    }
+  }
+
+  beforeEach(() => {
+    vi.stubGlobal("Request", BasedRequest);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        new Response(JSON.stringify({ error: refusal }), {
+          status: 501,
+          headers: { "content-type": "application/json" },
+        }),
+      ),
+    );
+  });
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("reports the gateway's 501 as a definite refusal with its message, not an unknown outcome", async () => {
+    const attempts: Array<[string, () => Promise<unknown>]> = [
+      ["create", () => createAcmeOrder({
+        id: "order-1",
+        domains: ["a.example.com"],
+        directory_url: "https://ca.example/directory",
+        terms_of_service_agreed: true,
+      })],
+      ["finalize", () => finalizeAcmeOrder("order-1")],
+      ["renew", () => renewAcmeCertificate("cert-1", { id: "renew-1", terms_of_service_agreed: true })],
+    ];
+    for (const [what, attempt] of attempts) {
+      const error = await attempt().then(
+        () => { throw new Error(`${what} unexpectedly succeeded`); },
+        (e: unknown) => e,
+      );
+      expect(error, what).not.toBeInstanceOf(MutationOutcomeUnknownError);
+      expect(error, what).not.toBeInstanceOf(AcmeFinalizationUnknownError);
+      expect(await getApiErrorMessage(error, "fallback"), what).toContain(refusal);
+    }
   });
 });

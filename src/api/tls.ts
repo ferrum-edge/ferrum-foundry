@@ -16,7 +16,7 @@ import {
   longRunningClientTimeout,
   serverWaitTimeout,
 } from '../../server/waitBudget';
-import { observeMutation } from './mutationOutcome';
+import { isDefiniteRefusal, observeMutation } from './mutationOutcome';
 import { RedactedWriteError, secretValues, withRedactedFailure } from './secretRedaction';
 import { pathSegment } from "./pathSegment";
 
@@ -921,7 +921,7 @@ export async function finalizeAcmeOrder(
     const status = error instanceof Error && "response" in error
       ? (error as { response: Response }).response.status
       : undefined;
-    if (status === undefined || status >= 500 || status === 408) {
+    if (status === undefined || (status >= 500 && !isDefiniteRefusal(status)) || status === 408) {
       throw new AcmeFinalizationUnknownError(id, error);
     }
     throw error;
