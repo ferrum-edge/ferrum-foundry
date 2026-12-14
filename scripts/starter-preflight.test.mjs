@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,6 +21,7 @@ import {
   checkSecrets,
   checkTlsTrust,
   checkTrustBoundary,
+  composeEnvValue,
   createGatewayFetch,
   parseEnvFile,
   runPreflight,
@@ -1242,6 +1243,8 @@ test("the IdP sign-out check warns when neither logout setting is configured", (
     { FERRUM_AUTH_LOGOUT_URL: "/oauth2/sign_out" },
     { FERRUM_AUTH_LOGOUT_URL: "/oauth2/sign_out?rd=%2F" },
     { FERRUM_AUTH_LOGOUT_URL: "/oauth2/sign_out?rd=" },
+    // oauth2-proxy refuses a redirect without `//`, though `new URL` repairs it.
+    { FERRUM_AUTH_LOGOUT_URL: "/oauth2/sign_out?rd=https%3A%2Fidp.example.com%2Flogout" },
     { OAUTH2_PROXY_BACKEND_LOGOUT_URL: "" },
   ]) {
     const results = checkIdentityProviderLogout(env);
@@ -1266,6 +1269,14 @@ test("the IdP sign-out check is silent with either logout setting", () => {
     }),
     [],
   );
+});
+
+test("the oauth2-proxy logout setting is read as Compose reads its env file", () => {
+  assert.equal(composeEnvValue(undefined), "");
+  assert.equal(composeEnvValue('"" # off'), "");
+  assert.equal(composeEnvValue("https://idp.example.com/logout # keycloak"), "https://idp.example.com/logout");
+  assert.equal(composeEnvValue("'https://idp.example.com/a#b' # x"), "https://idp.example.com/a#b");
+  assert.equal(composeEnvValue("https://idp.example.com/a#b"), "https://idp.example.com/a#b");
 });
 
 test("only the production profile runs the IdP sign-out check, and it fails nothing", async () => {
@@ -1302,12 +1313,12 @@ test("the preflight exits 0 with only a warning, honours --profile, and reads oa
       ].join("\n"),
     );
     const script = fileURLToPath(new URL("starter-preflight.mjs", import.meta.url));
-    const run = async (...args) => {
+    const run = async (args = [], extraEnv = {}) => {
       try {
         const { stdout } = await promisify(execFile)(
           process.execPath,
           [script, "--env", envPath, "--json", ...args],
-          { env: { PATH: process.env.PATH } },
+          { env: { PATH: process.env.PATH, ...extraEnv } },
         );
         return { code: 0, report: JSON.parse(stdout) };
       } catch (error) {
@@ -1320,7 +1331,14 @@ test("the preflight exits 0 with only a warning, honours --profile, and reads oa
     assert.equal(production.report.failed, 0);
     assert.equal(production.report.warned, 1);
 
-    const demo = await run("--profile", "demo");
+    // oauth2-proxy never sees this shell, so exporting the setting here
+    // proves nothing about the deployed proxy.
+    const exported = await run([], {
+      OAUTH2_PROXY_BACKEND_LOGOUT_URL: "https://idp.example.com/logout",
+    });
+    assert.equal(exported.report.warned, 1);
+
+    const demo = await run(["--profile", "demo"]);
     assert.equal(demo.code, 0);
     assert.equal(demo.report.warned, 0);
 
@@ -1328,11 +1346,30 @@ test("the preflight exits 0 with only a warning, honours --profile, and reads oa
       join(dir, "oauth2-proxy.env"),
       "OAUTH2_PROXY_BACKEND_LOGOUT_URL=https://idp.example.com/logout?id_token_hint={id_token}\n",
     );
-    const configured = await run("--profile", "production");
+    const configured = await run(["--profile", "production"]);
     assert.equal(configured.code, 0);
     assert.equal(configured.report.warned, 0);
 
-    const bogus = await run("--profile", "staging");
+    // A commented-out value is unset, as Compose reads it.
+    await writeFile(join(dir, "oauth2-proxy.env"), 'OAUTH2_PROXY_BACKEND_LOGOUT_URL="" # off\n');
+    assert.equal((await run()).report.warned, 1);
+
+    // An unreadable oauth2-proxy.env leaves the setting unknown: still a
+    // report, still a warning, still exit 0.
+    if (process.getuid?.() !== 0) {
+      await writeFile(
+        join(dir, "oauth2-proxy.env"),
+        "OAUTH2_PROXY_BACKEND_LOGOUT_URL=https://idp.example.com/logout\n",
+        { mode: 0o000 },
+      );
+      await chmod(join(dir, "oauth2-proxy.env"), 0o000);
+      const unreadable = await run();
+      assert.equal(unreadable.code, 0);
+      assert.equal(unreadable.report.warned, 1);
+      await chmod(join(dir, "oauth2-proxy.env"), 0o600);
+    }
+
+    const bogus = await run(["--profile", "staging"]);
     assert.equal(bogus.code, 2);
     assert.match(bogus.stderr, PROFILE_USAGE_PATTERN);
   } finally {

@@ -39,6 +39,8 @@ import { mayCarrySecret } from "../shared/admin-origin.js";
 import { isPlaceholderSecret, isPublishedDevelopmentSecret } from "../shared/published-secrets.js";
 
 const TLS_ERROR_CODE_PATTERN = /CERT|SELF_SIGNED|UNABLE_TO_VERIFY|altnames/i;
+const ABSOLUTE_HTTP_URL_PATTERN = /^https?:\/\/[^/]/i;
+const INLINE_COMMENT_PATTERN = /\s+#.*$/;
 
 export const PASS = "pass";
 export const FAIL = "fail";
@@ -621,12 +623,30 @@ function signOutRedirectsAway(raw) {
   if (!raw) return false;
   try {
     const rd = new URL(raw, "https://foundry.invalid").searchParams.get("rd");
-    if (!rd) return false;
-    const target = new URL(rd);
-    return target.protocol === "https:" || target.protocol === "http:";
+    // Spelled out, as oauth2-proxy's redirect validator requires: `new URL`
+    // would also repair `https:/host` into a URL oauth2-proxy refuses.
+    if (!rd || !ABSOLUTE_HTTP_URL_PATTERN.test(rd)) return false;
+    new URL(rd);
+    return true;
   } catch {
     return false;
   }
+}
+
+/**
+ * The value Compose reads from an env-file line that `parseEnvFile` keeps
+ * verbatim: a quoted value ends at its closing quote, and an unquoted one at
+ * a ` #` comment. Used only for the oauth2-proxy logout setting, so an
+ * `OAUTH2_PROXY_BACKEND_LOGOUT_URL="" # off` line reads as unset.
+ */
+export function composeEnvValue(value) {
+  if (!value) return "";
+  const quote = value[0];
+  if (quote === '"' || quote === "'") {
+    const end = value.indexOf(quote, 1);
+    return end === -1 ? value : value.slice(1, end);
+  }
+  return value.replace(INLINE_COMMENT_PATTERN, "").trim();
 }
 
 /**
@@ -639,15 +659,18 @@ function signOutRedirectsAway(raw) {
  * never fails. Configured either way, it reports nothing: whether the provider
  * actually ends its session can only be tested against the provider.
  */
-export function checkIdentityProviderLogout(env) {
+export function checkIdentityProviderLogout(env, { proxyEnvUnreadable } = {}) {
   if (env.OAUTH2_PROXY_BACKEND_LOGOUT_URL || signOutRedirectsAway(env.FERRUM_AUTH_LOGOUT_URL)) {
     return [];
   }
+  const unread = proxyEnvUnreadable
+    ? ` (oauth2-proxy.env could not be read: ${proxyEnvUnreadable})`
+    : "";
   return [
     check(
       "identity-provider sign-out",
       WARN,
-      "Sign out will end only the proxy session: neither OAUTH2_PROXY_BACKEND_LOGOUT_URL (oauth2-proxy.env) is set nor does FERRUM_AUTH_LOGOUT_URL carry an rd= redirect to the provider, so the identity provider stays signed in and the next Continue with SSO signs the same user back in without a password",
+      `Sign out will end only the proxy session: neither OAUTH2_PROXY_BACKEND_LOGOUT_URL (oauth2-proxy.env) is set${unread} nor does FERRUM_AUTH_LOGOUT_URL carry an rd= redirect to the provider, so the identity provider stays signed in and the next Continue with SSO signs the same user back in without a password`,
       "Fine where every browser that reaches Foundry is single-user. Otherwise end the provider session as docs/deployment.md section 3, \"Reverse proxy example (nginx and oauth2-proxy)\", describes (the starter README: \"Signing out of the identity provider\").",
     ),
   ];
@@ -684,7 +707,11 @@ export async function createGatewayFetch(env, deps = {}) {
   }
 }
 
-export async function runPreflight(env, deps = {}, { profile = "production" } = {}) {
+export async function runPreflight(
+  env,
+  deps = {},
+  { profile = "production", proxyEnvUnreadable } = {},
+) {
   const fetchImpl = deps.fetch ?? fetch;
   const gatewayFetch = await createGatewayFetch(env, deps);
   const results = [
@@ -694,7 +721,7 @@ export async function runPreflight(env, deps = {}, { profile = "production" } = 
     await checkGatewayReachable(env, gatewayFetch),
     ...(await checkAdminCredentials(env, gatewayFetch)),
     ...(await checkTrustBoundary(env, fetchImpl)),
-    ...(profile === "production" ? checkIdentityProviderLogout(env) : []),
+    ...(profile === "production" ? checkIdentityProviderLogout(env, { proxyEnvUnreadable }) : []),
   ];
   return {
     results,
@@ -751,21 +778,22 @@ if (
   // without a file is checked as it actually runs.
   const env = { ...fileEnv, ...process.env };
 
-  // oauth2-proxy reads its own env file (compose.yaml), not `.env`, so its
-  // logout setting is taken from there. Only that one value is kept: the file
-  // also holds the OAuth client and cookie secrets.
+  // oauth2-proxy reads its own env file (compose.yaml), never `.env` or this
+  // shell, so its logout setting is taken from that file alone. Only that one
+  // value is kept: the file also holds the OAuth client and cookie secrets. A
+  // file that cannot be read leaves the setting unknown, so the warning stands.
+  let proxyEnvUnreadable;
   if (profile === "production") {
     let proxyEnv = {};
     try {
       proxyEnv = parseEnvFile(await readFile(join(dirname(envPath), "oauth2-proxy.env"), "utf8"));
     } catch (error) {
-      if (error.code !== "ENOENT") throw error;
+      if (error.code !== "ENOENT") proxyEnvUnreadable = error.code ?? "unreadable";
     }
-    env.OAUTH2_PROXY_BACKEND_LOGOUT_URL =
-      process.env.OAUTH2_PROXY_BACKEND_LOGOUT_URL || proxyEnv.OAUTH2_PROXY_BACKEND_LOGOUT_URL || "";
+    env.OAUTH2_PROXY_BACKEND_LOGOUT_URL = composeEnvValue(proxyEnv.OAUTH2_PROXY_BACKEND_LOGOUT_URL);
   }
 
-  const report = await runPreflight(env, {}, { profile });
+  const report = await runPreflight(env, {}, { profile, proxyEnvUnreadable });
 
   console.log(argv.includes("--json") ? JSON.stringify(report, null, 2) : render(report));
   process.exit(report.failed > 0 ? 1 : 0);
