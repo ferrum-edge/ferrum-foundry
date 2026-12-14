@@ -289,22 +289,26 @@ keep the identities apart.
   identity provider's own session survives, so on a provider that keeps one
   (Keycloak, Entra, Okta, ...) the next **Continue with SSO** signs the same
   user back in without a password, with their role. On a shared or kiosk
-  browser that hands the next person the previous user's session. How to end
-  the provider session depends on the provider, so check its logout
-  documentation and test it:
-  - A provider whose logout endpoint accepts a server-side call with the ID
-    token (Keycloak does): set `OAUTH2_PROXY_BACKEND_LOGOUT_URL` in
-    `oauth2-proxy.env` (the example file shows Keycloak's, with `{id_token}`
-    as the `id_token_hint`). oauth2-proxy calls it on sign-out.
-  - A provider whose session lives only in a browser cookie (Okta, for
-    example) needs the browser sent to its logout endpoint, usually with an
-    `id_token_hint` that the starter cannot add to a static URL. Until the
-    provider offers a server-side logout, keep such deployments off shared
-    browsers, or shorten the provider's session lifetime.
+  browser that hands the next person the previous user's session. End the
+  provider session as your provider's logout documentation requires, and test
+  it:
+  - **Server-side**, for a provider whose logout endpoint accepts a call from
+    oauth2-proxy with the ID token (Keycloak does): set
+    `OAUTH2_PROXY_BACKEND_LOGOUT_URL` in `oauth2-proxy.env` (the example file
+    shows Keycloak's, with `{id_token}` as the `id_token_hint`).
+  - **In the browser**, for a provider whose session lives only in a browser
+    cookie (Okta, for example): send the browser to the provider's
+    `end_session_endpoint` after oauth2-proxy signs it out. Set
+    `FERRUM_AUTH_LOGOUT_URL` in `.env` to `/oauth2/sign_out?rd=` followed by
+    the URL-encoded logout URL, with `id_token_hint=%7Bid_token%7D` in it;
+    oauth2-proxy replaces `{id_token}` with the session's ID token. Allow
+    the provider's host as a redirect target with
+    `OAUTH2_PROXY_WHITELIST_DOMAINS` in `oauth2-proxy.env`.
 
   Environment files are read when a container is created, so after editing
-  `oauth2-proxy.env` recreate oauth2-proxy
-  (`docker compose --profile production up -d --force-recreate oauth2-proxy`);
+  `oauth2-proxy.env` or `.env` recreate the services that read them, and nginx
+  with them, since it resolves `oauth2-proxy` once at startup:
+  `docker compose --profile production up -d --force-recreate oauth2-proxy foundry proxy`.
   `docker compose restart` keeps the old values.
 - **The network range.** If `10.73.88.0/24` overlaps another Docker network,
   `up` fails with an overlapping-pool error; if it overlaps a LAN or VPN the
