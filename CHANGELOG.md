@@ -183,6 +183,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   production smoke test signs in a user whose session cookie is split in two
   ([#815](https://github.com/ferrum-edge/ferrum-foundry/issues/815)).
 
+- **`MOCK_GATEWAY_MODE=node_agent` answers as a node agent does (#833).** The
+  mock reported `mode: node_agent` but otherwise served a writable database
+  gateway: a full `GET /backup`, populated configuration lists, an accepted TLS
+  rotation, and a database in `/health`. Following Edge v1.1.1, where a node
+  agent's admin API has no database, cached configuration or proxy state, it
+  now answers `GET /backup` with `503 "No database configured and no cached
+  config available"`, proxy, consumer, upstream, plugin configuration and
+  gateway trust bundle list and detail reads with `503 "No database and no
+  cached config available"`, API spec reads with `503 "No database
+  configured"`, `GET /gateway-trust/status` with `503 "No database"`,
+  `POST /restore` with `503 "No database"` (before the read-only refusal), and
+  `POST /admin/tls/rotate/{surface}` with Edge's no-watcher `404` (a node
+  agent without admin TLS live reload). `/health` has no `database` block and
+  reports `cached_config` as `{"available": false}`, as Edge's detailed tier
+  does, so the Status page still reads it as a detailed snapshot.
+
 - **The starter's production profile no longer loops on Sign out and Continue
   with SSO.** `deploy/starter/nginx/foundry.conf` set
   `X-Auth-Request-Redirect: $request_uri` on `location /oauth2/`, which

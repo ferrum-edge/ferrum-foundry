@@ -412,10 +412,16 @@ release notes.
   the fleet operations (the backend-capability refresh and the mesh egress
   dry-run) are unavailable, with Edge's typed `503` as the reason; the
   ungated actions (TLS rotation and validation, and BFF settings) stay
-  available to an unrestricted operator or administrator, as Edge serves them;
-  and the Metrics page and Dashboard show its zeroed runtime values as not
-  reported. The mock admin gateway (`MOCK_GATEWAY_MODE=node_agent`) reproduces
-  those answers; no real node agent runs in CI.
+  available to an unrestricted operator or administrator, as Edge serves them
+  (without admin TLS live reload a node agent registers no reload watcher,
+  so Edge answers a rotation with `404`; one serving admin HTTPS with
+  `FERRUM_FRONTEND_TLS_LIVE_RELOAD_ENABLED=true` and refreshable sources
+  registers an `admin_https` watcher, and rotating `admin`, `admin_https` or
+  `all` answers `202`); configuration reads answer Edge's no-database `503`,
+  which the list pages show as unavailable; and the Metrics page and Dashboard
+  show its zeroed runtime values as not reported. The mock admin gateway
+  (`MOCK_GATEWAY_MODE=node_agent`) reproduces those answers, modelling a node
+  agent without admin TLS live reload; no real node agent runs in CI.
 - Support applies to published releases only: any published Foundry release
   against an Edge release other than the one its immutable record names
   ([History](#history)) is unsupported, as is any unpublished build. The tagged
