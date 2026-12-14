@@ -400,3 +400,42 @@ describe("a proxy save that committed but is not yet live (#430)", () => {
     expect(dialogText()).not.toContain("changed after you opened it");
   });
 });
+
+describe("the delete confirmation names the upstream it keeps (#806)", () => {
+  beforeEach(() => {
+    localStorage.setItem(NAMESPACE_STORAGE_KEY, "tenant-a");
+    deleteMutateAsync.mockReset();
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    host.remove();
+    localStorage.clear();
+  });
+
+  it("says a hand-managed proxy's upstream is kept", async () => {
+    served = { ...proxyAt(OPENED_HOST), upstream_id: "outlet" };
+    await render();
+    await clickButton("Delete");
+
+    const text = dialogText();
+    expect(text).toContain('Are you sure you want to delete "checkout"?');
+    expect(text).toContain('Its upstream "outlet" is kept');
+  });
+
+  it("claims nothing about an upstream a spec-owned proxy's cascade decides", async () => {
+    served = { ...proxyAt(OPENED_HOST), upstream_id: "outlet", api_spec_id: "spec-1" };
+    await render();
+    await clickButton("Delete");
+
+    expect(dialogText()).not.toContain("is kept");
+  });
+
+  it("mentions no upstream for a proxy without one", async () => {
+    served = proxyAt(OPENED_HOST);
+    await render();
+    await clickButton("Delete");
+
+    expect(dialogText()).not.toContain("upstream");
+  });
+});

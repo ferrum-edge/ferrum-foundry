@@ -101,7 +101,7 @@ function httpRequest(target, headers) {
 
 const NGINX_REQUEST_ID = "0123456789abcdef0123456789abcdef";
 
-function nginxHeaders(uri, { redirect = false } = {}) {
+function nginxHeaders(uri) {
   return [
     ["Host", HOST],
     ["X-Real-IP", PEER],
@@ -110,7 +110,6 @@ function nginxHeaders(uri, { redirect = false } = {}) {
     ["X-Forwarded-Proto", "https"],
     ["X-Forwarded-Uri", uri],
     ["X-Request-Id", NGINX_REQUEST_ID],
-    ...(redirect ? [["X-Auth-Request-Redirect", uri]] : []),
   ];
 }
 
@@ -139,7 +138,7 @@ function request(target, headers, port) {
 function cleanRequests() {
   return [
     request("/oauth2/start?rd=%2F", [
-      ...nginxHeaders("/oauth2/start?rd=%2F", { redirect: true }),
+      ...nginxHeaders("/oauth2/start?rd=%2F"),
       ["x-smoke-probe", "start"],
     ], 4180),
     request("/oauth2/auth", [
@@ -204,7 +203,7 @@ test("a request split across segments and captured on every interface is read on
 test("an Ethernet capture yields one stream per connection, and a cut-off record is ignored", () => {
   const frames = [40001, 40002].map((port) => ethernet(ipv4Tcp({
     source: NGINX, destination: OAUTH2_PROXY, sourcePort: port, destinationPort: 4180, sequence: 100,
-    payload: httpRequest(`/oauth2/start?port=${port}`, nginxHeaders("/oauth2/start", { redirect: true })),
+    payload: httpRequest(`/oauth2/start?port=${port}`, nginxHeaders("/oauth2/start")),
   })));
   const capture = pcap(1, frames, { littleEndian: false });
   const truncated = Buffer.concat([capture, Buffer.alloc(16, 0xff)]);
@@ -225,6 +224,7 @@ test("nginx's own forwarded headers pass", () => {
   const { errors, observed, passthrough } = checkProbes(cleanRequests(), EXPECTATIONS);
   assert.deepEqual(errors, []);
   assert.deepEqual(observed.map((entry) => entry.probe), ["start", "auth-session", "foundry-session"]);
+  assert.deepEqual(observed[0].headers["x-auth-request-redirect"], [], "the sign-in route sends no redirect");
   assert.deepEqual(observed[1].headers["x-auth-request-redirect"], [], "the auth subrequest sends no redirect");
   for (const entry of [observed[0], observed[1]]) {
     for (const header of ["x-ferrum-auth-secret", "x-forwarded-user", "x-ferrum-role", "x-ferrum-namespaces"]) {
@@ -305,10 +305,12 @@ test("a duplicated, missing, or rewritten header fails", () => {
   assert.ok(checkProbes(duplicated, EXPECTATIONS).errors
     .some((error) => error.includes("x-forwarded-uri arrived 2 times")));
 
-  const noRedirect = cleanRequests();
-  noRedirect[0].headers = noRedirect[0].headers.filter(([name]) => name !== "x-auth-request-redirect");
-  assert.ok(checkProbes(noRedirect, EXPECTATIONS).errors
-    .some((error) => error.includes("start: x-auth-request-redirect arrived 0 times")));
+  // #817: a sign-in route's own URI as its redirect header made Sign out and
+  // Continue with SSO redirect to themselves.
+  const selfRedirect = cleanRequests();
+  selfRedirect[0].headers.push(["x-auth-request-redirect", "/oauth2/start?rd=%2F"]);
+  assert.ok(checkProbes(selfRedirect, EXPECTATIONS).errors
+    .some((error) => error.includes("start: x-auth-request-redirect must not reach oauth2-proxy")));
 
   const wrongProto = cleanRequests();
   replaceHeader(wrongProto[0], "x-forwarded-proto", "http");

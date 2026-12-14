@@ -219,20 +219,31 @@ YAML
       # A one-member replica set: Edge needs one for transactions (snapshot
       # full reloads, crash-atomic change records); a standalone server falls
       # back to full reloads.
+      # GLIBC_TUNABLES keeps MongoDB clear of the ubuntu-26.04 kernel rseq
+      # startup check (ferrum-edge#6589). Every `docker exec ... mongosh` sets
+      # HOME=/tmp because the mongo image defaults HOME=/data/db; without that,
+      # mongosh creates and unlinks /data/db/.mongodb/mongosh/*.lock while the
+      # entrypoint's `chown` walks /data/db, aborting container startup.
       docker run --detach --name ferrum-modes-db --network ferrum-modes \
+        --env GLIBC_TUNABLES=glibc.pthread.rseq=1 \
         mongo@sha256:479e85ced54ffb8a40dade1dcde2da2a9ae858515b9415e9cc54bfb8f0575d01 \
         --replSet rs0 --bind_ip_all
       for _attempt in $(seq 1 60); do
-        if docker exec ferrum-modes-db mongosh --quiet --eval 'db.adminCommand({ ping: 1 }).ok' >/dev/null 2>&1; then break; fi
+        if docker exec -e HOME=/tmp ferrum-modes-db mongosh --quiet --eval 'db.adminCommand({ ping: 1 }).ok' >/dev/null 2>&1; then break; fi
+        if [ "$(docker inspect --format '{{.State.Running}}' ferrum-modes-db 2>/dev/null || true)" != true ]; then
+          docker logs ferrum-modes-db >&2 || true
+          echo "ferrum-modes-db exited before becoming ready" >&2
+          exit 1
+        fi
         sleep 2
       done
-      docker exec ferrum-modes-db mongosh --quiet --eval \
+      docker exec -e HOME=/tmp ferrum-modes-db mongosh --quiet --eval \
         'rs.initiate({ _id: "rs0", members: [{ _id: 0, host: "ferrum-modes-db:27017" }] })'
       for _attempt in $(seq 1 60); do
-        if [ "$(docker exec ferrum-modes-db mongosh --quiet --eval 'db.hello().isWritablePrimary' 2>/dev/null)" = true ]; then break; fi
+        if [ "$(docker exec -e HOME=/tmp ferrum-modes-db mongosh --quiet --eval 'db.hello().isWritablePrimary' 2>/dev/null)" = true ]; then break; fi
         sleep 2
       done
-      test "$(docker exec ferrum-modes-db mongosh --quiet --eval 'db.hello().isWritablePrimary')" = true
+      test "$(docker exec -e HOME=/tmp ferrum-modes-db mongosh --quiet --eval 'db.hello().isWritablePrimary')" = true
       db_type=mongodb
       db_url='mongodb://ferrum-modes-db:27017/?replicaSet=rs0'
       db_extra=(--env FERRUM_MONGO_REPLICA_SET=rs0 --env FERRUM_MONGO_DATABASE=ferrum)
