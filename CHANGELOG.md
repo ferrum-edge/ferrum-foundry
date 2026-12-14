@@ -35,6 +35,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`docs/deployment.md` states the startup refusals the BFF actually makes
+  (#819).** The placeholder-secret refusal covers `FERRUM_JWT_SECRET` and the
+  secret the selected `FERRUM_AUTH_MODE` reads, not the other mode's secret,
+  and an empty optional variable (such as `FERRUM_JWT_ISSUER=`) takes its
+  default rather than failing startup. Behaviour is unchanged; config tests
+  now pin both rules.
+
 - **Saving an upstream keeps the selected discovery provider's service name
   (#798).** The upstream editor seeded **Service Name** from the first provider
   block that had one (DNS-SD, then Kubernetes, Consul, mesh), so an upstream

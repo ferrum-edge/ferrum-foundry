@@ -93,7 +93,11 @@ peer, so run exactly one proxy hop in front of it.
 
 `server/config.ts` reads every variable below at startup. Invalid values fail
 startup instead of being coerced. Booleans accept only `true` and `false`.
-Durations are integers.
+Durations are integers. An optional variable that is empty or only whitespace
+is treated as unset and takes its default (for example `FERRUM_JWT_ISSUER=`
+starts with `ferrum-edge`); a required one fails startup. The exception is
+`FERRUM_JWT_NAMESPACES`: set but empty, it fails startup in every auth mode
+(see the `FERRUM_JWT_NAMESPACES` rules under [Downstream JWT claims](#downstream-jwt-claims)).
 
 ### Core
 
@@ -106,12 +110,15 @@ Durations are integers.
 | `FERRUM_BIND_ADDRESS` | No | `0.0.0.0` with `NODE_ENV=production` (the image); `localhost` otherwise | literal IPv4/IPv6 address or `localhost` | Interface the BFF listens on. `localhost` listens on both `127.0.0.1` and `::1`, so a development BFF is not reachable from the network unless you set an address |
 
 Published placeholder secrets. The BFF refuses to start when
-`FERRUM_JWT_SECRET`, `FERRUM_TRUSTED_PROXY_SECRET`, or `FERRUM_BFF_AUTH_TOKEN`
-holds a value Foundry itself publishes:
+`FERRUM_JWT_SECRET`, or the secret the selected `FERRUM_AUTH_MODE` uses
+(`FERRUM_TRUSTED_PROXY_SECRET` for `trusted-proxy`, `FERRUM_BFF_AUTH_TOKEN` for
+`static`), holds a value Foundry itself publishes. The other mode's secret is
+not read, so a placeholder left in it does not stop startup, and is refused
+only once you switch to that mode. The published values are:
 
 - the `replace-me-...` placeholder from `deploy/starter/.env.example` (any value
-  matching `replace-me`, `replace_me`, or `replaceme`, case-insensitive), in
-  every mode;
+  matching `replace-me`, `replace_me`, or `replaceme`, case-insensitive), with
+  or without `NODE_ENV=production`;
 - under `NODE_ENV=production`, the development example values printed in the
   contributor instructions (`dev-secret-at-least-32-characters-long`,
   `dev-bff-token-at-least-32-characters-long`).
