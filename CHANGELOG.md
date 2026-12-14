@@ -48,6 +48,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   replaces nothing, refreshes the list, and asks for a fresh decision; a
   record deleted in the meantime is reported the same way, including for
   Rotate.
+- **Mesh Trust no longer shows "published" before the gateway publishes
+  (#805).** The publication badge was green whenever the authority was
+  resolved, so a just-created bundle showed "published" beside "Configured:
+  no", and a rotation showed "published" while Edge still served the prior
+  revision. `GET /gateway-trust/status` reports the live generation, which
+  catches up on the control plane's next poll. The badge is now green only
+  when the status is configured for this namespace and its live bundle has
+  the stored bundle's trust domain and revision; otherwise it reads
+  "publication unconfirmed". The card shows the stored and live revisions
+  side by side and has a **Refresh status** button that re-reads both, and
+  the save confirmation no longer implies the bundle is already live.
 
 ## [1.1.0] - 2026-12-07
 
