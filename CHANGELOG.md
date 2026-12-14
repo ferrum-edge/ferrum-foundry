@@ -60,9 +60,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   rotation, and a database in `/health`. Following Edge v1.1.1, where a node
   agent's admin API has no database, cached configuration or proxy state, it
   now answers `GET /backup` with `503 "No database configured and no cached
-  config available"`, proxy, consumer, upstream and plugin configuration
-  list and detail reads with `503 "No database and no cached config
-  available"`, API spec reads with `503 "No database configured"`,
+  config available"`, proxy, consumer, upstream, plugin configuration and
+  gateway trust bundle list and detail reads with `503 "No database and no
+  cached config available"`, API spec reads with `503 "No database
+  configured"`, `GET /gateway-trust/status` with `503 "No database"`,
   `POST /restore` with `503 "No database"` (before the read-only refusal), and
   `POST /admin/tls/rotate/{surface}` with Edge's no-watcher `404`, and drops
   `database` and `cached_config` from `/health`.

@@ -617,10 +617,12 @@ test("node_agent answers configuration reads, export and restore with Edge's no-
   for (const path of [
     "/proxies", "/proxies/proxy-orders-api", "/consumers", "/consumers/c-1",
     "/upstreams", "/upstreams/u-1", "/plugins/config", "/plugins/config/plg-1",
+    "/gateway-trust-bundles", "/gateway-trust-bundles/tb-1",
   ]) {
     assert.deepEqual(nodeAgentResponse("GET", path), noCachedConfig, path);
   }
   assert.deepEqual(nodeAgentResponse("GET", "/api-specs"), [503, { error: "No database configured" }]);
+  assert.deepEqual(nodeAgentResponse("GET", "/gateway-trust/status"), [503, { error: "No database" }]);
   assert.deepEqual(nodeAgentResponse("GET", "/backup"),
     [503, { error: "No database configured and no cached config available" }]);
   // `require_db` runs before the read-only gate.
@@ -675,6 +677,9 @@ test("MOCK_GATEWAY_MODE=node_agent serves a node agent's answers over HTTP", asy
       [503, { error: "No database configured and no cached config available" }]);
     assert.deepEqual(await call("GET", "/proxies"),
       [503, { error: "No database and no cached config available" }]);
+    assert.deepEqual(await call("GET", "/gateway-trust-bundles"),
+      [503, { error: "No database and no cached config available" }]);
+    assert.deepEqual(await call("GET", "/gateway-trust/status"), [503, { error: "No database" }]);
     assert.equal((await call("POST", "/admin/tls/rotate/admin"))[0], 404);
     assert.deepEqual(await call("POST", "/restore"), [503, { error: "No database" }]);
     assert.deepEqual(await call("POST", "/proxies"), [403, { error: "Admin API is in read-only mode" }]);

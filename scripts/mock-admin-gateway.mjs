@@ -988,6 +988,7 @@ const TLS_ROTATE_SURFACES = new Map([
 const NODE_AGENT_CONFIG_READ_PATHS = [
   /^\/proxies(\/[^/]+)?$/, /^\/consumers(\/[^/]+)?$/,
   /^\/upstreams(\/[^/]+)?$/, /^\/plugins\/config(\/[^/]+)?$/,
+  /^\/gateway-trust-bundles(\/[^/]+)?$/,
 ];
 
 /**
@@ -1005,6 +1006,8 @@ export function nodeAgentResponse(method, path) {
   if (method === 'GET' && NODE_AGENT_CONFIG_READ_PATHS.some((pattern) => pattern.test(path))) {
     return [503, { error: 'No database and no cached config available' }];
   }
+  // `handle_gateway_trust_status` answers before reading any snapshot.
+  if (method === 'GET' && path === '/gateway-trust/status') return [503, { error: 'No database' }];
   if (method === 'GET' && /^\/api-specs(\/|$)/.test(path)) {
     return [503, { error: 'No database configured' }];
   }
