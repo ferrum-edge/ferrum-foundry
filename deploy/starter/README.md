@@ -284,6 +284,19 @@ keep the identities apart.
   `oauth2-proxy.env` (an empty value also turns it off) and restart
   oauth2-proxy. Logins then rely on the client secret alone to redeem a code.
   Do not switch to `plain`, which sends the verifier itself as the challenge.
+- **Signing out of the identity provider.** Foundry's **Sign out**
+  (`/oauth2/sign_out`) clears only oauth2-proxy's session cookie. The
+  identity provider's own session survives, so on a provider that keeps one
+  (Keycloak, Entra, Okta, ...) the next **Continue with SSO** signs the same
+  user back in without a password, with their role. On a shared or kiosk
+  browser that hands the next person the previous user's session. Set
+  `OAUTH2_PROXY_BACKEND_LOGOUT_URL` in `oauth2-proxy.env` to the provider's
+  logout endpoint (the example file shows Keycloak's, with `{id_token}` as
+  the `id_token_hint`), and restart oauth2-proxy: sign-out then ends the
+  provider session too. A provider without a back-channel logout URL can be
+  sent through front-channel instead: set `FERRUM_AUTH_LOGOUT_URL` to
+  `/oauth2/sign_out?rd=` plus the URL-encoded `end_session_endpoint`, and add
+  the provider's host to oauth2-proxy's `--whitelist-domain`.
 - **The network range.** If `10.73.88.0/24` overlaps another Docker network,
   `up` fails with an overlapping-pool error; if it overlaps a LAN or VPN the
   host reaches, the containers lose their route to it. Set

@@ -35,6 +35,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The starter says that Sign out leaves the identity provider signed in,
+  and how to end that session (#820).** `/oauth2/sign_out` clears only
+  oauth2-proxy's cookie, so with Keycloak, Entra, Okta or another provider
+  that keeps a session, the next **Continue with SSO** signed the same user
+  back in without a password. `oauth2-proxy.env.example` now documents
+  `OAUTH2_PROXY_BACKEND_LOGOUT_URL` (commented, with Keycloak's endpoint as the
+  example), and the starter README, `docs/deployment.md` §3 and the production
+  checklist explain it and the front-channel alternative. No default changes:
+  the logout endpoint is provider-specific.
+
 - **`docs/deployment.md` states the startup refusals the BFF actually makes
   (#819).** The placeholder-secret refusal covers `FERRUM_JWT_SECRET` and the
   secret the selected `FERRUM_AUTH_MODE` reads, not the other mode's secret,

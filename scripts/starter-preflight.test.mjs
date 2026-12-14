@@ -96,6 +96,9 @@ const NONROOT_USER_PATTERN = /^USER 65532:65532$/m;
 const COMMAND_E_PATTERN = /^ {4}command:\n {6}- "-e"\n/m;
 const DOT_ENV_ENTRY_PATTERN = /-\s+\.env\s*$/m;
 const PATH_OAUTH2_PROXY_ENV_PATTERN = /path: oauth2-proxy\.env/;
+const IDP_LOGOUT_SETTING_PATTERN = /^# OAUTH2_PROXY_BACKEND_LOGOUT_URL=$/m;
+const IDP_LOGOUT_PLACEHOLDER_PATTERN = /id_token_hint=\{id_token\}/;
+const IDP_LOGOUT_SETTING_NAME_PATTERN = /OAUTH2_PROXY_BACKEND_LOGOUT_URL/;
 const STARTER_SECRET_NAMES_PATTERN = /FERRUM_JWT_SECRET|FERRUM_TRUSTED_PROXY_SECRET/;
 const FERRUM_AUTH_MAX_FAILURES_DEFAULT_PATTERN =
   /FERRUM_AUTH_MAX_FAILURES: \$\{FERRUM_AUTH_MAX_FAILURES:-10\}/;
@@ -1197,6 +1200,20 @@ test("oauth2-proxy re-checks sessions with the provider and nginx returns the re
     assert.ok(body.includes(`"~^cleared:" "${name}=; Path=/; Max-Age=0; HttpOnly; Secure";`), `${name} is expired when cleared`);
     assert.ok(body.includes(`default     "${name}=$o2p_cookie${part}$o2p_cookie_attributes";`), `${name} keeps oauth2-proxy's attributes`);
   }
+});
+
+// #820: /oauth2/sign_out clears only oauth2-proxy's cookie, so the starter
+// must show operators where the identity provider's logout goes and say why.
+test("oauth2-proxy.env.example documents identity-provider logout", async () => {
+  const text = await readFile(new URL("oauth2-proxy.env.example", STARTER), "utf8");
+  assert.match(text, IDP_LOGOUT_SETTING_PATTERN);
+  assert.match(text, IDP_LOGOUT_PLACEHOLDER_PATTERN);
+  // Commented out: a provider-specific URL has no safe default.
+  assert.equal(parseEnvFile(text).OAUTH2_PROXY_BACKEND_LOGOUT_URL, undefined);
+  const readme = await readFile(new URL("README.md", STARTER), "utf8");
+  assert.match(readme, IDP_LOGOUT_SETTING_NAME_PATTERN);
+  const guide = await readFile(new URL("../../docs/deployment.md", STARTER), "utf8");
+  assert.match(guide, IDP_LOGOUT_SETTING_NAME_PATTERN);
 });
 
 test("oauth2-proxy trusts forwarded headers only from the stack's fixed subnet", async () => {
