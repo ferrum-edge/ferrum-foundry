@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import type { Socket } from 'node:net';
+import { Socket } from 'node:net';
 import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import cookie from '@fastify/cookie';
@@ -214,21 +214,39 @@ function trackResponsesForClose(fastify: FastifyInstance): { settled: () => Prom
   const perSocket = new WeakMap<Socket, number>();
   fastify.addHook('onRequest', async (request, reply) => {
     const { socket } = request.raw;
+    // Skip synthetic requests (e.g. fastify.inject) and responses whose socket
+    // or stream is already closed, so `inFlight` can never leak past teardown.
+    if (reply.raw.closed || !(socket instanceof Socket) || socket.destroyed || socket.closed) {
+      return;
+    }
     perSocket.set(socket, (perSocket.get(socket) ?? 0) + 1);
     inFlight += 1;
-    // `close` follows `finish` (the response was handed to the OS) or an
-    // abort. A pipelined request was counted when Node parsed it.
-    reply.raw.once('close', () => {
+    let settled = false;
+    const settle = () => {
+      if (settled) return;
+      settled = true;
+      reply.raw.off('close', settle);
+      socket.off('close', settle);
       inFlight -= 1;
       const remaining = (perSocket.get(socket) ?? 1) - 1;
       perSocket.set(socket, remaining);
-      if (draining && remaining === 0) {
+      if (draining && remaining === 0 && !socket.destroyed) {
         setImmediate(() => {
-          if ((perSocket.get(socket) ?? 0) === 0) socket.destroy();
+          if ((perSocket.get(socket) ?? 0) === 0 && !socket.destroyed) socket.destroy();
         });
       }
-      if (inFlight === 0) onSettled?.();
-    });
+      if (inFlight === 0) {
+        onSettled?.();
+        onSettled = undefined;
+      }
+    };
+    // `close` follows `finish` (the response was handed to the OS) or an
+    // abort. A pipelined request was counted when Node parsed it: if the
+    // client disconnects while an earlier response owns the socket, the queued
+    // response never attaches to the socket or emits `close`, so listen on the
+    // socket too and detach both listeners once either fires.
+    reply.raw.once('close', settle);
+    socket.once('close', settle);
   });
   fastify.addHook('preClose', async () => {
     draining = true;

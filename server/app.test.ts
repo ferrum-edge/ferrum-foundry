@@ -519,6 +519,37 @@ describe('graceful close with keep-alive clients (#802)', () => {
     }
   });
 
+  it('closes cleanly after a pipelined client disconnects while the first request is in flight', async () => {
+    const held = await appWithHeldRoutes({ one: 'first', two: 'second' });
+    const socket = connect(held.port, '127.0.0.1');
+    try {
+      socket.on('error', () => {});
+      const closed = new Promise<void>((resolve) => { socket.once('close', () => resolve()); });
+      socket.write(
+        'GET /held/one HTTP/1.1\r\nHost: localhost\r\n\r\n'
+        + 'GET /held/two HTTP/1.1\r\nHost: localhost\r\n\r\n',
+      );
+      await held.entered('one');
+      await held.entered('two');
+
+      // Disconnect while request 1 is awaiting async work: Node destroys the
+      // socket and response 1, while response 2 never attaches to the socket
+      // or emits 'close' even after its handler completes.
+      socket.resetAndDestroy();
+      await closed;
+      await new Promise((resolve) => { setTimeout(resolve, 50); });
+      held.releaseAll();
+      await new Promise((resolve) => { setTimeout(resolve, 50); });
+
+      const closing = held.app.close();
+      expect(await outcomeWithin(closing, 2_000)).toBe('resolved');
+    } finally {
+      socket.destroy();
+      held.releaseAll();
+      await outcomeWithin(held.app.close(), 500);
+    }
+  });
+
   it('waits for a response on every address a localhost bind listens on', async () => {
     const app = await loadApp();
     const releases = new Map<string, () => void>();
