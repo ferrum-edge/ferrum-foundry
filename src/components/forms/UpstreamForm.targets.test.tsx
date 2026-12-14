@@ -230,6 +230,95 @@ describe("TargetForm inside the upstream payload editor", () => {
     ]);
   });
 
+  describe("an unfinished inline target holds the upstream save (#821)", () => {
+    const blue = { host: "blue.example.com", port: 80, weight: 1, path: null, locality: null, tags: {} };
+    const green = { ...blue, host: "green.example.com" };
+    const hosts = () => submit.mock.calls[0][0].targets.map((target) => target.host);
+    // A click on the outer submit button, so native submission (and any
+    // implicit-submission path that reaches it) is exercised.
+    const create = () => click("Create Upstream", ui.host);
+
+    async function withBlue() {
+      await mount();
+      await fill(inputByLabel(ui.host, "Name"), "orders");
+      await click("Add Target", ui.host);
+      await fill(inputByLabel(ui.host, "Host"), "blue.example.com");
+      await click("Add Target", ui.host);
+      expect(ui.host.textContent).toContain("blue.example.com:80");
+    }
+
+    it("refuses while an edit is open, then submits the committed edit", async () => {
+      await withBlue();
+      await click("Edit target blue.example.com:80", ui.host);
+      await fill(inputByLabel(ui.host, "Host"), "green.example.com");
+      await create();
+      expect(submit).not.toHaveBeenCalled();
+      expect(ui.host.textContent).toContain("Finish the target you are editing");
+      expect(inputByLabel(ui.host, "Host").value).toBe("green.example.com");
+      await click("Update Target", ui.host);
+      expect(ui.host.textContent).not.toContain("Finish the target");
+      await create();
+      expect(submit).toHaveBeenCalledOnce();
+      expect(submit.mock.calls[0][0].targets).toEqual([green]);
+    });
+
+    it("refuses while an edit is open, then submits the original after Cancel", async () => {
+      await withBlue();
+      await click("Edit target blue.example.com:80", ui.host);
+      await fill(inputByLabel(ui.host, "Host"), "green.example.com");
+      await save();
+      expect(submit).not.toHaveBeenCalled();
+      await click("Cancel", ui.host); // the inline editor's, first in DOM order
+      expect(ui.host.textContent).not.toContain("Finish the target");
+      await create();
+      expect(hosts()).toEqual(["blue.example.com"]);
+    });
+
+    it("refuses while an added row is open, then submits it once added", async () => {
+      await withBlue();
+      await click("Add Target", ui.host);
+      await fill(inputByLabel(ui.host, "Host"), "green.example.com");
+      await create();
+      expect(submit).not.toHaveBeenCalled();
+      expect(ui.host.textContent).toContain("Finish the target you are adding");
+      await click("Add Target", ui.host);
+      await create();
+      expect(hosts()).toEqual(["blue.example.com", "green.example.com"]);
+    });
+
+    it("refuses while an added row is open, then submits without it after Cancel", async () => {
+      await withBlue();
+      await click("Add Target", ui.host);
+      await fill(inputByLabel(ui.host, "Host"), "green.example.com");
+      await save();
+      expect(submit).not.toHaveBeenCalled();
+      await click("Cancel", ui.host); // the inline editor's, first in DOM order
+      await create();
+      expect(hosts()).toEqual(["blue.example.com"]);
+    });
+
+    it("holds the first target's draft instead of reporting no targets", async () => {
+      await mount();
+      await click("Add Target", ui.host);
+      await fill(inputByLabel(ui.host, "Host"), "blue.example.com");
+      await create();
+      expect(submit).not.toHaveBeenCalled();
+      expect(ui.host.textContent).toContain("Finish the target you are adding");
+      expect(ui.host.textContent).not.toContain("At least one target is required");
+    });
+
+    it("holds an edit on an existing upstream too", async () => {
+      await mount(initial);
+      await click("Edit target backend:8080", ui.host);
+      await fill(inputByLabel(ui.host, "Port"), "9090");
+      await click("Update Upstream", ui.host);
+      expect(submit).not.toHaveBeenCalled();
+      await click("Update Target", ui.host);
+      await click("Update Upstream", ui.host);
+      expect(submit.mock.calls[0][0].targets[0].port).toBe(9090);
+    });
+  });
+
   it("names each target row action after its target and hides the icons (#455)", async () => {
     await mount({ ...initial, targets: [
       { host: "backend", port: 8080, weight: 1 }, { host: "backup", port: 9090, weight: 1 },
