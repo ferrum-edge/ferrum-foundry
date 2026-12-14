@@ -76,6 +76,10 @@ export default function DashboardPage() {
   // Proxy-backed values only from a mode that measures them; a control plane
   // or node agent sends them as zero placeholders.
   const proxyMetrics = reporting?.reportsProxyRuntime ? metrics.data : undefined;
+  // `/admin/metrics` counts the configuration the gateway process has loaded,
+  // which is its own served namespace (`/health` → `namespace.active`), not
+  // the namespace this tab has selected (#826).
+  const loadedNamespace = health.data?.namespace?.active ?? undefined;
 
   /* ── Render ─────────────────────────────────────────────────────── */
 
@@ -85,7 +89,7 @@ export default function DashboardPage() {
         title="Dashboard"
         description={
           <>
-            Gateway status and configuration overview for namespace{" "}
+            Gateway process status and the configuration it has loaded. Selected namespace:{" "}
             <span className="font-mono text-text-secondary">{selectedNamespace}</span>.
           </>
         }
@@ -168,6 +172,29 @@ export default function DashboardPage() {
         )}
 
         {/* ── Resource counts ────────────────────────────────────────── */}
+        {proxyMetrics && (
+          <p className="text-xs text-text-muted" data-testid="dashboard-count-scope">
+            {loadedNamespace === undefined ? (
+              <>
+                Counts describe the configuration this gateway process has loaded, which
+                may not be the selected namespace.
+              </>
+            ) : (
+              <>
+                Counts describe the configuration this gateway process has loaded
+                (namespace <span className="font-mono">{loadedNamespace}</span>)
+                {loadedNamespace === selectedNamespace ? (
+                  "."
+                ) : (
+                  <>
+                    , not the selected namespace{" "}
+                    <span className="font-mono">{selectedNamespace}</span>.
+                  </>
+                )}
+              </>
+            )}
+          </p>
+        )}
         {proxyMetrics ? (
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             <StatCard

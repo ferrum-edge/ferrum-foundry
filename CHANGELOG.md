@@ -54,6 +54,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the demo commands in the docs and CI now pass `--profile demo`, which never
   warns.
 
+- **The Dashboard no longer presents the gateway process's resource counts as
+  the selected namespace's (#826).** The Proxies, Consumers, Upstreams and
+  Plugins cards come from `/admin/metrics`, which counts the configuration the
+  gateway process has loaded (its own `FERRUM_NAMESPACE`) whatever namespace is
+  selected, but the page called itself an overview "for namespace" the
+  selection. The description now names the selection separately, and the
+  cards say which namespace they count (`/health` → `namespace.active`) and,
+  when it differs, that it is not the selected one.
+
 - **`docs/deployment.md` states the startup refusals the BFF actually makes
   (#819).** The placeholder-secret refusal covers `FERRUM_JWT_SECRET` and the
   secret the selected `FERRUM_AUTH_MODE` reads, not the other mode's secret,
