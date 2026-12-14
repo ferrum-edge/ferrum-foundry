@@ -1060,10 +1060,12 @@ export function buildHealth(mode, base = health) {
   const readOnly = READ_ONLY_GATEWAY_MODES.has(mode);
   const snapshot = { ...base, mode, admin_writes_enabled: !readOnly };
   if (mode === 'file') delete snapshot.database;
-  // A node agent has neither a database nor a cached configuration.
+  // A node agent has neither a database nor a cached configuration. Edge's
+  // detailed tier still emits `cached_config`, as `{ available: false }`, when
+  // there is no cached configuration (`src/admin/mod.rs`, health handler).
   if (mode === 'node_agent') {
     delete snapshot.database;
-    delete snapshot.cached_config;
+    snapshot.cached_config = { available: false };
   }
   if (!['database', 'cp'].includes(mode)) delete snapshot.database_polling;
   if (!['database', 'file', 'dp'].includes(mode)) delete snapshot.gateway_listeners;

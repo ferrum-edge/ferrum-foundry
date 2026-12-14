@@ -4,6 +4,7 @@ import { once } from "node:events";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { calculateRequestRates } from "../src/lib/requestRate.ts";
+import { auditCollectionState, isDetailedHealth } from "../src/lib/auditStatus.ts";
 import {
   adminMetricsPayload,
   buildAdminMetrics,
@@ -607,9 +608,20 @@ test("node_agent health carries no database or cached configuration", () => {
   assert.equal(health.mode, "node_agent");
   assert.equal(health.admin_writes_enabled, false);
   assert.equal("database" in health, false);
-  assert.equal("cached_config" in health, false);
+  // The detailed tier always emits `cached_config`; with none cached it is
+  // `{ available: false }`, never omitted.
+  assert.deepEqual(health.cached_config, { available: false });
   assert.equal(health.namespace.serving_scope, "no-data-plane");
-  assert.ok(buildHealth("database").cached_config, "other modes keep it");
+  assert.equal(buildHealth("database").cached_config.available, true, "other modes keep theirs");
+});
+
+// The Status and Audit pages read a snapshot without `cached_config.available`
+// as the minimal tier, so a node agent's must still pass as detailed.
+test("node_agent health is the detailed tier the UI recognizes", () => {
+  const health = buildHealth("node_agent");
+  assert.equal(isDetailedHealth(health), true);
+  assert.equal("audit_pipeline" in health, false);
+  assert.equal(auditCollectionState({ data: health, isLoading: false, isError: false }), "disabled");
 });
 
 test("node_agent answers configuration reads, export and restore with Edge's no-database 503s", () => {
@@ -673,6 +685,8 @@ test("MOCK_GATEWAY_MODE=node_agent serves a node agent's answers over HTTP", asy
     const health = (await call("GET", "/health"))[1];
     assert.equal(health.mode, "node_agent");
     assert.equal("database" in health, false);
+    assert.deepEqual(health.cached_config, { available: false });
+    assert.equal(isDetailedHealth(health), true);
     assert.deepEqual(await call("GET", "/backup"),
       [503, { error: "No database configured and no cached config available" }]);
     assert.deepEqual(await call("GET", "/proxies"),

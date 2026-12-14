@@ -151,8 +151,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cached config available"`, API spec reads with `503 "No database
   configured"`, `GET /gateway-trust/status` with `503 "No database"`,
   `POST /restore` with `503 "No database"` (before the read-only refusal), and
-  `POST /admin/tls/rotate/{surface}` with Edge's no-watcher `404`, and drops
-  `database` and `cached_config` from `/health`.
+  `POST /admin/tls/rotate/{surface}` with Edge's no-watcher `404` (a node
+  agent without admin TLS live reload). `/health` has no `database` block and
+  reports `cached_config` as `{"available": false}`, as Edge's detailed tier
+  does, so the Status page still reads it as a detailed snapshot.
 
 - **The starter's production profile no longer loops on Sign out and Continue
   with SSO.** `deploy/starter/nginx/foundry.conf` set
