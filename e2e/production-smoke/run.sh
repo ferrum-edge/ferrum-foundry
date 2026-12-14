@@ -11,16 +11,20 @@
 #      endpoint, and an unauthenticated API call gets a bare 401;
 #   2. a login completed against the provider reaches Foundry through nginx
 #      and oauth2-proxy with the identity the shared policy maps the user's
-#      groups to, and a user in no Ferrum group is refused at login;
+#      groups to, also when the session cookie is split past 4 KB, and a
+#      user in no Ferrum group is refused at login;
 #   3. nginx sets every forwarded header oauth2-proxy reads, on /oauth2/ and on
-#      the /oauth2/auth subrequest, clears X-Auth-Request-Redirect on the
-#      subrequest and the BFF's proof secret and identity headers on both
-#      routes, sets or clears every X-Forwarded-* header and the redirect
-#      header it sends Foundry, sends its own X-Request-Id to both, and a
+#      the /oauth2/auth subrequest, clears X-Auth-Request-Redirect and the
+#      BFF's proof secret and identity headers on both routes, sets or
+#      clears every X-Forwarded-* header and the redirect header it sends
+#      Foundry, sends its own X-Request-Id to both, and a
 #      client's spoofed values reach neither oauth2-proxy nor Foundry;
 #   4. oauth2-proxy believes forged X-Forwarded-* headers sent to it directly
 #      from inside the stack's network (--trusted-proxy-ip) and ignores the
-#      same headers from a network outside that range.
+#      same headers from a network outside that range;
+#   5. a session older than the refresh period (shortened to 20 s in .env) is
+#      refreshed at the provider, nginx returns each new cookie part to the
+#      browser, and the session ends once the provider refuses the refresh.
 #
 # Every login uses PKCE: checks 1 and 2 require an S256 code_challenge on the
 # authorize redirect, and check 2 reads the admin login's token request off
@@ -59,6 +63,9 @@ CLIENT_ID=foundry-starter-smoke
 NAMESPACE=ferrum-foundry-demo
 OAUTH2_PROXY_PORT=4180
 FOUNDRY_PORT=8080
+# The session refresh period configure writes to .env (FOUNDRY_SESSION_REFRESH),
+# short enough for check 5 to wait it out.
+SESSION_REFRESH_SECONDS=20
 # A network outside the trusted range, for check 4 only. run.sh creates and
 # removes it; Docker allocates its subnet, which check 4 proves is disjoint
 # from the stack's.
@@ -168,6 +175,9 @@ configure() {
   # brings no gateway, and nothing here needs one.
   set_env "$STARTER/.env" FERRUM_JWT_SECRET "$(random_secret)"
   set_env "$STARTER/.env" FERRUM_TRUSTED_PROXY_SECRET "$proxy_secret"
+  grep -q '^# FOUNDRY_SESSION_REFRESH=' "$STARTER/.env" ||
+    fail "FOUNDRY_SESSION_REFRESH is not documented in .env.example"
+  printf 'FOUNDRY_SESSION_REFRESH=%ss\n' "$SESSION_REFRESH_SECONDS" >> "$STARTER/.env"
   mkdir -p "$STARTER/secrets" "$STARTER/tls"
   # shellcheck disable=SC2016 # an nginx variable, written literally
   printf 'set $ferrum_proxy_secret "%s";\n' "$proxy_secret" > "$STARTER/secrets/ferrum-proxy-secret.conf"
@@ -395,12 +405,41 @@ verify() {
     "$(session_field "$viewer_jar" '.principal | [.subject, .role, .namespaces]')" \
     "[\"smoke-viewer\",\"viewer\",[\"$NAMESPACE\"]]"
 
+  # A real provider's tokens are larger than the mock's: a user in 40 more
+  # groups (random names, which do not compress) gets a session cookie past
+  # 4 KB, which oauth2-proxy splits, and a callback header past nginx's
+  # default 4 KiB buffer (a 502 without the starter's proxy_buffer_size).
+  large_jar="$WORK/large.jar"
+  groups="$(for _ in $(seq 40); do echo "smoke-group-$(openssl rand -hex 12)"; done |
+    jq -R . | jq -sc '["ferrum-viewers"] + .')"
+  result="$(login "$large_jar" smoke-large smoke-large@example.com "$groups")"
+  expect_equal "login with a session cookie past 4 KB" "$result" "302 $ORIGIN/"
+  grep -q '[[:space:]]_oauth2_proxy_1[[:space:]]' "$large_jar" ||
+    fail "the large login's session fit one cookie; it no longer tests the split session"
+  expect_equal "large-session principal" \
+    "$(session_field "$large_jar" '.principal | [.subject, .role]')" \
+    '["smoke-large","viewer"]'
+
   unmapped_jar="$WORK/unmapped.jar"
   result="$(login "$unmapped_jar" smoke-contractor smoke-contractor@example.com '["contractors"]')"
   read -r status location <<<"$result"
   expect_equal "login by a user in no Ferrum group (--allowed-group)" "$status" 403
   result="$(status_and_location -b "$unmapped_jar" "$ORIGIN/")"
   expect_equal "refused user's next page load" "$result" "302 $ORIGIN/oauth2/start?rd=/"
+
+  # Foundry's Sign out (FERRUM_AUTH_LOGOUT_URL) and Continue with SSO
+  # (FERRUM_AUTH_LOGIN_URL) navigate to /oauth2/ without `rd`; each must end
+  # at `/`, not redirect to itself (a sign-out loop, a login loop).
+  result="$(status_and_location -b "$viewer_jar" "$ORIGIN/oauth2/sign_out")"
+  expect_equal "Sign out without rd" "$result" "302 $ORIGIN/"
+  read -r status authorize_url <<<"$(status_and_location "$ORIGIN/oauth2/start")"
+  expect_equal "Continue with SSO without rd" "$status" 302
+  # The state is "<nonce>:<post-login target>", URL-encoded in the query.
+  state="$(grep -o '[?&]state=[^&]*' <<<"$authorize_url" || true)"
+  case "$state" in
+    *"%3A%252F") echo "ok: Continue with SSO without rd returns to / after login" ;;
+    *) fail "Continue with SSO without rd carries the post-login state '$state', not /" ;;
+  esac
 
   step "3. Forwarded headers, read off the wire between nginx and its upstreams"
   # The capture holds this run's throwaway proof secret and session cookies; it
@@ -566,6 +605,71 @@ trust_boundary() {
   echo "ok: oauth2-proxy's log names the trusted probe's forged host and address"
   log_names_none "oauth2-proxy's log (the untrusted probe)" "$WORK/oauth2-proxy-trust.log" \
     "$OUTSIDE_PROBE.invalid" "$OUTSIDE_PROBE_ADDRESS"
+
+  # Last: restarting the provider ends every session this run signed in.
+  step "5. Sessions are refreshed at the provider, and end when it refuses"
+  local refresh_jar="$WORK/refresh.jar" split_jar="$WORK/refresh-split.jar" cookies groups jar part
+  result="$(login "$refresh_jar" smoke-refresh smoke-refresh@example.com '["ferrum-viewers"]')"
+  expect_equal "refresh login callback" "$result" "302 $ORIGIN/"
+  groups="$(for _ in $(seq 40); do echo "smoke-group-$(openssl rand -hex 12)"; done |
+    jq -R . | jq -sc '["ferrum-viewers"] + .')"
+  result="$(login "$split_jar" smoke-refresh-split smoke-refresh-split@example.com "$groups")"
+  expect_equal "split-session refresh login callback" "$result" "302 $ORIGIN/"
+  sleep $((SESSION_REFRESH_SECONDS + 2))
+  # The refresh runs on nginx's auth subrequest; nginx must hand each new
+  # cookie part to the browser on a line of its own.
+  for jar in "$refresh_jar" "$split_jar"; do
+    status="$(browser -o /dev/null -D "$WORK/refresh.headers" -w '%{http_code}' -b "$jar" -c "$jar" \
+      "$ORIGIN/api/auth/session")"
+    expect_equal "session read that refreshes the session" "$status" 200
+    cookies="$(tr -d '\r' < "$WORK/refresh.headers" | grep -i '^set-cookie: _oauth2_proxy' || true)"
+    ! grep -q ', _oauth2_proxy' <<<"$cookies" || fail "nginx joined the refreshed cookie parts into one Set-Cookie"
+    if [ "$jar" = "$refresh_jar" ]; then
+      grep -qi '^set-cookie: _oauth2_proxy=[^;]' <<<"$cookies" ||
+        fail "the refreshed session's cookie did not reach the browser ($(cut -d= -f1 <<<"$cookies" | tr '\n' ' '))"
+    else
+      for part in 0 1; do
+        grep -qi "^set-cookie: _oauth2_proxy_$part=[^;]" <<<"$cookies" ||
+          fail "the refreshed split session's part $part did not reach the browser ($(cut -d= -f1 <<<"$cookies" | tr '\n' ' '))"
+      done
+    fi
+  done
+  echo "ok: a refreshed session's cookie parts reach the browser, one Set-Cookie each"
+  # The browser adopted the refreshed session: the next request is within the
+  # refresh period again, so oauth2-proxy refreshes nothing and nginx sends
+  # no session cookie. A browser left with the old cookie would refresh again.
+  for jar in "$refresh_jar" "$split_jar"; do
+    status="$(browser -o /dev/null -D "$WORK/refresh.headers" -w '%{http_code}' -b "$jar" -c "$jar" \
+      "$ORIGIN/api/auth/session")"
+    expect_equal "session read after the refresh" "$status" 200
+    cookies="$(tr -d '\r' < "$WORK/refresh.headers" | grep -i '^set-cookie: _oauth2_proxy' || true)"
+    [ -z "$cookies" ] || fail "the session was refreshed again: the browser did not keep the refreshed cookie ($(cut -d= -f1 <<<"$cookies" | tr '\n' ' '))"
+  done
+  echo "ok: the browser keeps the refreshed session"
+  expect_equal "refreshed principal" "$(session_field "$refresh_jar" '.principal | [.subject, .role]')" \
+    '["smoke-refresh","viewer"]'
+  expect_equal "refreshed split-session principal" "$(session_field "$split_jar" '.principal | [.subject, .role]')" \
+    '["smoke-refresh-split","viewer"]'
+
+  # A restarted mock provider no longer knows the session's refresh token,
+  # as a provider that disabled the user refuses it: past the next refresh
+  # period the session ends.
+  compose restart mock-oidc
+  wait_for "the restarted provider's discovery document" \
+    browser --fail -o /dev/null "$ISSUER/.well-known/openid-configuration"
+  sleep $((SESSION_REFRESH_SECONDS + 2))
+  for jar in "$refresh_jar" "$split_jar"; do
+    # An API call keeps the bare 401, with the refused session still sent.
+    cp "$jar" "$jar.revoked"
+    status="$(browser -o /dev/null -w '%{http_code}' -b "$jar.revoked" "$ORIGIN/api/auth/session")"
+    expect_equal "API call once the provider refused the refresh" "$status" 401
+    result="$(status_and_location -b "$jar" -c "$jar" "$ORIGIN/")"
+    expect_equal "page load once the provider refused the refresh" "$result" "302 $ORIGIN/oauth2/start?rd=/"
+    # nginx passed on the cleared session, so no stale cookie part is left.
+    ! grep -q '[[:space:]]_oauth2_proxy\(_[0-9]\)\{0,1\}[[:space:]]' "$jar" ||
+      fail "a session cookie the provider refused is still in the browser"
+  done
+  echo "ok: a session the provider refuses to refresh ends, and its cookies are cleared"
 }
 
 logs() {

@@ -129,15 +129,19 @@ e2e/production-smoke/run.sh down
 - a completed login reaches Foundry with the identity the shared policy maps
   the user's groups to (`/api/auth/session`; the actor is the ID token's
   `sub`, which oauth2-proxy sends as `X-Auth-Request-User`), a user in several
-  groups gets the Ferrum one, and a user in no Ferrum group is refused at
-  login;
+  groups gets the Ferrum one, a user in 40 more groups, whose session cookie
+  oauth2-proxy splits past 4 KB, signs in too, and a user in no Ferrum group
+  is refused at login;
+- Foundry's **Sign out** (`/oauth2/sign_out`) and **Continue with SSO**
+  (`/oauth2/start`), which carry no `rd`, end at `/` rather than redirecting
+  to themselves;
 - with spoofed `X-Forwarded-*`, `X-Real-IP`, `X-Auth-Request-Redirect`,
   `X-Request-Id`, and identity headers on the request, the session is
   unchanged. Reading nginx's upstream traffic off the wire with `tcpdump`
   (`forwarded-headers.mjs`), the requests to oauth2-proxy carry exactly one of
   each forwarded header it reads, with nginx's own value, on `/oauth2/start`
-  and on the `/oauth2/auth` subrequest. `X-Auth-Request-Redirect` is the
-  request URI on `/oauth2/start` and absent on the subrequest, and the BFF's
+  and on the `/oauth2/auth` subrequest. `X-Auth-Request-Redirect` is absent
+  on both, and the BFF's
   `X-Ferrum-Auth-Secret`, `X-Forwarded-User`, `X-Ferrum-Role`, and
   `X-Ferrum-Namespaces` headers are absent on both `/oauth2/start` and
   `/oauth2/auth`. Foundry
@@ -162,6 +166,14 @@ e2e/production-smoke/run.sh down
   where the redirect stays `/` and the log names neither. Docker allocates
   that network's subnet, and the check fails before the probe unless it is
   disjoint from the trusted range.
+- sessions are refreshed at the provider (`configure` shortens
+  `FOUNDRY_SESSION_REFRESH` to 20 s): past that period a page load returns
+  each new session cookie part on its own `Set-Cookie`, a split session
+  included, the role is unchanged, and the next request refreshes nothing (the
+  browser kept the new cookie). After the mock provider restarts, which makes
+  it refuse the session's refresh token as a provider does for a disabled
+  user, the next page load past the period goes to sign-in, clears every
+  session cookie part, and an API call gets `401`. This runs last, because the restart ends every session.
 
 Every forwarded and identity value the probes forge carries a marker string,
 except the role, which is an enum; `X-Ferrum-Role` is checked by absence at

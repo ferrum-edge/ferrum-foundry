@@ -187,6 +187,20 @@ function SectionFields({
   );
 }
 
+/**
+ * The text an enum field takes when the operator opts it in. A value the
+ * control offers is kept; otherwise the documented omission default, else the
+ * first offered value.
+ */
+function enumOptInText(field: GuidedField, text: string): string {
+  const allowed = (field.enumValues ?? []).map((option) => option.value);
+  if (allowed.includes(text)) return text;
+  if (field.omissionMeans !== undefined && allowed.includes(field.omissionMeans)) {
+    return field.omissionMeans;
+  }
+  return allowed[0] ?? text;
+}
+
 function FieldControl({
   field,
   path,
@@ -206,6 +220,7 @@ function FieldControl({
 }) {
   const controlId = `guided-${path.replace(NON_ALPHANUMERIC_PATTERN, "-")}`;
   const errorId = `${controlId}-error`;
+  const labelId = `${controlId}-label`;
   const noteId = `${controlId}-note`;
   const describedBy = [error ? errorId : null, field.prerequisite ? noteId : null]
     .filter(Boolean)
@@ -217,6 +232,11 @@ function FieldControl({
       present,
       explicitNull: false,
       checked: present ? state.checked ?? false : state.checked,
+      // An enum opted in from omission starts at the value omission already
+      // means, so the control shows a choice the gateway accepts. Empty text
+      // would read as an unmodelled spelling and drop the form into raw JSON
+      // with a value Edge refuses (#803).
+      ...(present && field.kind === "enum" ? { text: enumOptInText(field, state.text) } : {}),
     });
 
   let control: ReactNode;
@@ -239,6 +259,8 @@ function FieldControl({
         <input
           id={controlId}
           type="checkbox"
+          aria-invalid={error ? true : undefined}
+          aria-describedby={describedBy || undefined}
           disabled={readOnly}
           checked={state.checked === true}
           onChange={(event) =>
@@ -267,6 +289,7 @@ function FieldControl({
         }))}
         placeholder="Select…"
         disabled={readOnly}
+        aria-labelledby={labelId}
       />
     );
   } else if (field.kind === "stringList") {
@@ -311,6 +334,7 @@ function FieldControl({
     <div className="flex flex-col gap-1.5">
       <div className="flex items-baseline justify-between gap-3">
         <label
+          id={labelId}
           htmlFor={field.kind === "enum" ? undefined : controlId}
           className="text-text-secondary text-sm font-medium"
         >

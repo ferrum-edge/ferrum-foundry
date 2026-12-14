@@ -499,13 +499,9 @@ export function UpstreamForm({
   const [sdServiceName, setSdServiceName] = useState(() => {
     const sd = initialData?.service_discovery;
     if (!sd) return "";
-    return (
-      sd.dns_sd?.service_name ??
-      sd.kubernetes?.service_name ??
-      sd.consul?.service_name ??
-      sd.mesh?.service_name ??
-      ""
-    );
+    // Edge reads only the selected provider's block; another provider's
+    // retained block must never supply the name the save writes back (#798).
+    return sd[sd.provider]?.service_name ?? "";
   });
   const [sdConfig, setSdConfig] = useState<Record<string, unknown>>(() => {
     const sd = initialData?.service_discovery;

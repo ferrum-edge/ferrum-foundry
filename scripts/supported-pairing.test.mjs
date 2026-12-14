@@ -401,6 +401,20 @@ describe("the supported pairing record", () => {
     assert.ok(!notes.includes("blob/main/docs/compatibility"), "the v1.0.0 notes do not link to the rolling record");
   });
 
+  it("keeps the finalized v1.1.0 record at a version-specific path", () => {
+    // Release notes link to it; compatibility.json itself moves on to the next candidate.
+    const path = "docs/release-notes/v1.1.0.compatibility.json";
+    assert.ok(existsSync(join(REPO_ROOT, path)), `${path} must exist`);
+    const finalized = JSON.parse(repoFile(path));
+    assert.equal(finalized.foundry.version, "1.1.0");
+    assert.equal(finalized.status, "released");
+    assert.deepEqual(validatePairing(finalized), [], "the finalized record is a valid record");
+    if (record.foundry.version === "1.1.0") assert.deepEqual(record, finalized, "it is the current record until then");
+    const notes = repoFile("docs/release-notes/v1.1.0.md");
+    assert.ok(notes.includes(`blob/main/${path}`), "the v1.1.0 notes link to the finalized record");
+    assert.ok(!notes.includes("blob/main/docs/compatibility"), "the v1.1.0 notes do not link to the rolling record");
+  });
+
   it("names the locked @playwright/test version as the tested browser", () => {
     const pkg = JSON.parse(repoFile("package.json"));
     const lock = JSON.parse(repoFile("package-lock.json"));

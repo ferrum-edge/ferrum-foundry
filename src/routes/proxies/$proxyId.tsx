@@ -42,7 +42,7 @@ import { StaleWriteDialog } from "@/components/shared/StaleWriteDialog";
 import { useDraftReload } from "@/hooks/useDraftReload";
 import { useCapabilities } from "@/stores/capabilities";
 import { WriteAction } from "@/components/shared/CapabilityGate";
-import type { ProxyCreate, PluginConfig } from "@/api/types";
+import type { Proxy, ProxyCreate, PluginConfig } from "@/api/types";
 import { formatDateTime } from "@/lib/format";
 import { isStreamProxy } from "@/lib/pluginProtocols";
 import { McpToolsPanel } from "@/components/mcp/McpToolsPanel";
@@ -729,12 +729,26 @@ function ProxyEditor({ session }: { session: EditorSession }) {
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
         title="Delete Proxy"
-        description={`Are you sure you want to delete "${proxy.name || proxy.id}"? This action cannot be undone.`}
+        description={proxyDeleteDescription(proxy)}
         confirmLabel="Delete Proxy"
         variant="danger"
         onConfirm={handleDelete}
         loading={deleteProxy.isPending}
       />
     </div>
+  );
+}
+
+/**
+ * The delete keeps the proxy's upstream (`proxies.remove`, #806), so a
+ * hand-managed proxy's confirmation says so. A spec-owned proxy's delete runs
+ * Edge's spec cascade instead, which decides its upstream's fate.
+ */
+function proxyDeleteDescription(proxy: Proxy): string {
+  const base = `Are you sure you want to delete "${proxy.name || proxy.id}"? This action cannot be undone.`;
+  if (!proxy.upstream_id || proxy.api_spec_id) return base;
+  return (
+    `${base} Its upstream "${proxy.upstream_id}" is kept, even if no other route uses it; ` +
+    "delete it from Upstreams if it is no longer needed."
   );
 }
