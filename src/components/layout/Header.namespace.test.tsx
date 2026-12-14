@@ -148,11 +148,44 @@ describe("Header namespace registry reconciliation", () => {
     });
 
     it("selects it for a session granted that namespace", async () => {
-      auth.principal.namespaces = ["serving-tenant", "other"];
+      // The provider first binds the first grant, `other`; the header then
+      // moves it to the served namespace.
+      auth.principal.namespaces = ["other", "serving-tenant"];
       list.mockResolvedValue([]);
       getHealth.mockResolvedValue(serving("serving-tenant"));
       await mount();
       await waitFor(() => expect(current.scope.namespace).toBe("serving-tenant"));
+      expect(list).toHaveBeenCalledWith({ namespace: "other", deferQueryErrors: true });
+    });
+
+    it("keeps a namespace entered by hand after adopting the served one", async () => {
+      list.mockResolvedValue([]);
+      getHealth.mockResolvedValue(serving("serving-tenant"));
+      await mount();
+      await waitFor(() => expect(current.scope.namespace).toBe("serving-tenant"));
+      await act(async () => current.setNamespace("manual"));
+      await act(async () => { await client.refetchQueries(); });
+      await waitFor(() => expect(getHealth).toHaveBeenCalledWith(expect.objectContaining({ namespace: "manual" })));
+      expect(current.scope.namespace).toBe("manual");
+      expect(combobox().textContent).toContain("manual");
+      expect(combobox().disabled).toBe(false);
+    });
+
+    it("does not offer it while the registry read has failed", async () => {
+      list.mockRejectedValue(new Error("registry unavailable"));
+      getHealth.mockResolvedValue(serving("serving-tenant"));
+      await mount();
+      await waitFor(() => expect(client.getQueryState(["namespaces"])?.status).toBe("error"));
+      await waitFor(() => expect(client.getQueryState(["health", "retired"])?.status).toBe("success"));
+      const trigger = combobox();
+      await act(async () => {
+        trigger.focus();
+        trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      });
+      await waitFor(() => expect(trigger.getAttribute("aria-expanded")).toBe("true"));
+      const options = [...document.querySelectorAll('[role="option"]')].map((entry) => entry.textContent);
+      expect(options).toEqual(["retired"]);
+      expect(current.scope.namespace).toBe("retired");
     });
 
     it("does not offer it to a session without a grant for it", async () => {

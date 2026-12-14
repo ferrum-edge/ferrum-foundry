@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useId, useMemo } from "react";
+import { type RefObject, useEffect, useId, useMemo, useRef } from "react";
 import { Select } from "@/components/ui/Select";
 import { useNamespace } from "@/stores/namespace";
 import { useNamespaces } from "@/hooks/useNamespaces";
@@ -40,26 +40,42 @@ export function Header({
   // A database-less gateway can serve a namespace its registry does not list:
   // a mesh sidecar answers `GET /namespaces` with no rows (#827). Its own
   // `/health` names the namespace it serves (the same query the capability
-  // model reads, so no extra request), so an empty registry offers that one
-  // instead of nothing. Grants still apply.
+  // model reads, so no extra request), so a registry that was read and is
+  // empty offers that one instead of nothing. Grants still apply. A pending or
+  // failed registry read is not an empty registry and offers nothing extra.
   const servedNamespace = useHealth().data?.namespace?.active ?? undefined;
+  const grants = principal?.namespaces;
+  const servedFallback =
+    registry.data !== undefined && registry.data.length === 0 && servedNamespace
+      && namespaceGranted(grants, servedNamespace)
+      ? servedNamespace
+      : undefined;
   const namespaceList = useMemo(() => {
     const listed = registry.data ?? [];
-    const names = listed.length === 0 && servedNamespace ? [servedNamespace] : listed;
-    const grants = principal?.namespaces;
-    return names.filter((ns) => namespaceGranted(grants, ns));
-  }, [registry.data, servedNamespace, principal?.namespaces]);
+    return (servedFallback ? [servedFallback] : listed).filter((ns) => namespaceGranted(grants, ns));
+  }, [registry.data, servedFallback, grants]);
   // Only a completed successful list may retire a selection. During loading,
   // failed refreshes, or invalidation after a create, retain the current binding.
   const registryReady = registry.isSuccess && !registry.isFetching;
+  // The served namespace is adopted once per name. It is not a registry: a
+  // namespace the operator then enters by hand (Settings → Namespace) stays
+  // selected instead of being pulled back to the served one.
+  const adoptedFallback = useRef<string | undefined>(undefined);
   useEffect(() => {
-    if (registryReady && namespaceList.length > 0 && !namespaceList.includes(selectedNamespace)) {
+    if (!registryReady) return;
+    if (servedFallback) {
+      if (adoptedFallback.current === servedFallback) return;
+      adoptedFallback.current = servedFallback;
+      if (selectedNamespace !== servedFallback) setNamespace(servedFallback);
+      return;
+    }
+    if (namespaceList.length > 0 && !namespaceList.includes(selectedNamespace)) {
       setNamespace(namespaceList[0]);
     }
-  }, [registryReady, namespaceList, selectedNamespace, setNamespace]);
+  }, [registryReady, servedFallback, namespaceList, selectedNamespace, setNamespace]);
 
   const displayOptions = (
-    registryReady || namespaceList.includes(selectedNamespace)
+    (registryReady && !servedFallback) || namespaceList.includes(selectedNamespace)
       ? namespaceList
       : [selectedNamespace, ...namespaceList]
   ).map((ns) => ({ value: ns, label: ns }));
