@@ -26,9 +26,16 @@ vi.mock("@/hooks/useBffHealth", () => ({
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let current: ReturnType<typeof useNamespace>;
+// A selection that keeps switching would loop synchronously inside `act`;
+// failing here turns that into a test failure instead of a hang.
+let switches = 0;
 function Probe() {
   const value = useNamespace();
   useEffect(() => { current = value; });
+  useEffect(() => {
+    switches += 1;
+    if (switches > 20) throw new Error("the namespace selection keeps switching");
+  }, [value.scope.namespace]);
   return <span data-testid="scope">{value.scope.namespace}</span>;
 }
 let client: QueryClient;
@@ -60,6 +67,7 @@ beforeEach(() => {
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
+  switches = 0;
   list.mockReset();
   getHealth.mockReset();
   getHealth.mockResolvedValue({ status: "ok", mode: "database" });
@@ -169,6 +177,21 @@ describe("Header namespace registry reconciliation", () => {
       expect(current.scope.namespace).toBe("manual");
       expect(combobox().textContent).toContain("manual");
       expect(combobox().disabled).toBe(false);
+    });
+
+    it("does not alternate between served namespaces cached under different selections", async () => {
+      // Health read under each selection names a different served namespace,
+      // as cached snapshots from before and after a gateway restart can.
+      const servedUnder: Record<string, string> = { retired: "tenant-a", "tenant-a": "tenant-b", "tenant-b": "tenant-a" };
+      list.mockResolvedValue([]);
+      getHealth.mockImplementation(async ({ namespace }: { namespace: string }) => serving(servedUnder[namespace]));
+      await mount();
+      await waitFor(() => expect(current.scope.namespace).toBe("tenant-b"));
+      for (let tick = 0; tick < 5; tick += 1) {
+        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+      }
+      expect(current.scope.namespace).toBe("tenant-b");
+      expect(getHealth.mock.calls.filter(([scope]) => scope.namespace === "tenant-b")).toHaveLength(1);
     });
 
     it("does not offer it while the registry read has failed", async () => {

@@ -59,15 +59,18 @@ export function Header({
   // Only a completed successful list may retire a selection. During loading,
   // failed refreshes, or invalidation after a create, retain the current binding.
   const registryReady = registry.isSuccess && !registry.isFetching;
-  // The served namespace is adopted once per name. It is not a registry: a
+  // Each served namespace is adopted at most once. It is not a registry: a
   // namespace the operator then enters by hand (Settings → Namespace) stays
-  // selected instead of being pulled back to the served one.
-  const adoptedFallback = useRef<string | undefined>(undefined);
+  // selected instead of being pulled back to the served one. Remembering every
+  // adopted name, not only the last, also stops health snapshots cached under
+  // different selections (across a gateway restart) from switching back and
+  // forth between their served namespaces.
+  const adoptedFallbacks = useRef(new Set<string>());
   useEffect(() => {
     if (!registryReady) return;
     if (servedFallback) {
-      if (adoptedFallback.current === servedFallback) return;
-      adoptedFallback.current = servedFallback;
+      if (adoptedFallbacks.current.has(servedFallback)) return;
+      adoptedFallbacks.current.add(servedFallback);
       if (selectedNamespace !== servedFallback) setNamespace(servedFallback);
       return;
     }
