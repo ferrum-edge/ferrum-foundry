@@ -14,10 +14,10 @@
 #      groups to, also when the session cookie is split past 4 KB, and a
 #      user in no Ferrum group is refused at login;
 #   3. nginx sets every forwarded header oauth2-proxy reads, on /oauth2/ and on
-#      the /oauth2/auth subrequest, clears X-Auth-Request-Redirect on the
-#      subrequest and the BFF's proof secret and identity headers on both
-#      routes, sets or clears every X-Forwarded-* header and the redirect
-#      header it sends Foundry, sends its own X-Request-Id to both, and a
+#      the /oauth2/auth subrequest, clears X-Auth-Request-Redirect and the
+#      BFF's proof secret and identity headers on both routes, sets or
+#      clears every X-Forwarded-* header and the redirect header it sends
+#      Foundry, sends its own X-Request-Id to both, and a
 #      client's spoofed values reach neither oauth2-proxy nor Foundry;
 #   4. oauth2-proxy believes forged X-Forwarded-* headers sent to it directly
 #      from inside the stack's network (--trusted-proxy-ip) and ignores the
@@ -426,6 +426,20 @@ verify() {
   expect_equal "login by a user in no Ferrum group (--allowed-group)" "$status" 403
   result="$(status_and_location -b "$unmapped_jar" "$ORIGIN/")"
   expect_equal "refused user's next page load" "$result" "302 $ORIGIN/oauth2/start?rd=/"
+
+  # Foundry's Sign out (FERRUM_AUTH_LOGOUT_URL) and Continue with SSO
+  # (FERRUM_AUTH_LOGIN_URL) navigate to /oauth2/ without `rd`; each must end
+  # at `/`, not redirect to itself (a sign-out loop, a login loop).
+  result="$(status_and_location -b "$viewer_jar" "$ORIGIN/oauth2/sign_out")"
+  expect_equal "Sign out without rd" "$result" "302 $ORIGIN/"
+  read -r status authorize_url <<<"$(status_and_location "$ORIGIN/oauth2/start")"
+  expect_equal "Continue with SSO without rd" "$status" 302
+  # The state is "<nonce>:<post-login target>", URL-encoded in the query.
+  state="$(grep -o '[?&]state=[^&]*' <<<"$authorize_url" || true)"
+  case "$state" in
+    *"%3A%252F") echo "ok: Continue with SSO without rd returns to / after login" ;;
+    *) fail "Continue with SSO without rd carries the post-login state '$state', not /" ;;
+  esac
 
   step "3. Forwarded headers, read off the wire between nginx and its upstreams"
   # The capture holds this run's throwaway proof secret and session cookies; it

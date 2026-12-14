@@ -298,9 +298,11 @@ Things that are easy to get wrong:
   `X-Forwarded-For` (`$remote_addr`), `X-Forwarded-Host` (`$host`),
   `X-Forwarded-Proto` (`$scheme`), `X-Forwarded-Uri` (`$request_uri`), and
   `X-Request-Id` (`$request_id`), which oauth2-proxy logs as the request ID.
-  Set `X-Auth-Request-Redirect` to `$request_uri` on `/oauth2/`, and to `""`
-  on `/oauth2/auth`, which does not read it and would otherwise inherit the
-  client's copy. Clear `X-Ferrum-Auth-Secret`, `X-Forwarded-User`,
+  Clear `X-Auth-Request-Redirect` (`""`) on both: oauth2-proxy takes it as
+  the post-action target of a `/oauth2/` request without `rd`, so
+  `$request_uri` there sends Foundry's **Sign out** (`/oauth2/sign_out`) and
+  **Continue with SSO** (`/oauth2/start`) back to themselves, and
+  `/oauth2/auth` would otherwise inherit the client's copy. Clear `X-Ferrum-Auth-Secret`, `X-Forwarded-User`,
   `X-Ferrum-Role`, and `X-Ferrum-Namespaces` (`""`) on both `/oauth2/` and
   `/oauth2/auth` as well, so client-supplied copies — including the starter
   preflight's forged-identity probe carrying the real proof secret — never

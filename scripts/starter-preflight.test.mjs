@@ -680,11 +680,12 @@ test("the production proxy sets every forwarded header oauth2-proxy reads", asyn
     "X-Forwarded-Proto": "$scheme",
     "X-Forwarded-Uri": "$request_uri",
   };
-  // X-Auth-Request-Redirect is read only by the sign-in routes; the auth
-  // subrequest clears it (an empty value sends no header) rather than
-  // inheriting the client's.
+  // X-Auth-Request-Redirect is cleared on both (an empty value sends no
+  // header): the auth subrequest would otherwise inherit the client's, and on
+  // the sign-in routes the request's own URI made Sign out and Continue with
+  // SSO, which carry no `rd`, redirect to themselves (#817).
   const redirect = {
-    "location /oauth2/ {": "$request_uri",
+    "location /oauth2/ {": '""',
     "location = /oauth2/auth {": '""',
   };
   for (const location of ["location /oauth2/ {", "location = /oauth2/auth {"]) {
