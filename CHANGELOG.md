@@ -35,6 +35,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Saving an upstream keeps the selected discovery provider's service name
+  (#798).** The upstream editor seeded **Service Name** from the first provider
+  block that had one (DNS-SD, then Kubernetes, Consul, mesh), so an upstream
+  that also retained another provider's block saved that provider's name into
+  the selected provider and redirected discovery to a different service. It is
+  now read from the selected provider's block only.
+
 - **"Set a value" on an omitted guided enum keeps the dropdown (#803).** Opting
   in `rate_limiting`'s `limit_by`, `sync_mode`, or `redis_failure_policy` set
   it to an empty string, which the guided view took for an unmodelled spelling:
