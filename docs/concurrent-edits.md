@@ -830,4 +830,10 @@ These are bounded limits of the 1.0 write guard:
   metadata changed or if no strong `ETag` is returned (`GuardVerificationError`),
   sends `If-Match` on `PUT`, and surfaces a `412` concurrent conflict as
   `ManagedRecordChangedError` while refreshing the list. A lost answer is still
-  reported as an unknown outcome and is never resent.
+  reported as an unknown outcome and is never resent. The managed record
+  `DELETE` (`removeManagedRecord`) and the ACME certificate Replace and
+  `DELETE` (`updateAcmeCertificate`, `removeAcmeCertificate`) use the same
+  verify-then-`If-Match` sequence against the row the dialog was opened on
+  (its timestamps, name, fingerprint and, for ACME, domains and metadata), so
+  a dialog left open while another administrator rotated, replaced, renamed,
+  deleted or re-created the record is refused without writing (#801).

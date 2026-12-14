@@ -60,9 +60,16 @@ export function useRotateManagedTlsRecord(collection: tls.ManagedTlsCollection) 
 export function useDeleteManagedTlsRecord(collection: tls.ManagedTlsCollection) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => tls.removeManagedRecord(collection, id),
+    mutationFn: ({ id, basis }: { id: string; basis: tls.ManagedRecordBasis }) =>
+      tls.removeManagedRecord(collection, id, basis),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["tls"] });
+    },
+    onError: (error) => {
+      // A refused stale delete: show the record as it is now.
+      if (error instanceof tls.ManagedRecordChangedError) {
+        qc.invalidateQueries({ queryKey: ["tls"] });
+      }
     },
   });
 }
@@ -104,13 +111,21 @@ export function useUpdateAcmeCertificate() {
     mutationFn: ({
       id,
       data,
+      basis,
     }: {
       id: string;
       data: tls.AcmeCertificateRequest;
-    }) => tls.updateAcmeCertificate(id, data),
+      basis: tls.AcmeCertificateBasis;
+    }) => tls.updateAcmeCertificate(id, data, basis),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["tls", "acme", "certificates"] });
       qc.invalidateQueries({ queryKey: ["tls", "acme", "certificate"], exact: false });
+    },
+    onError: (error) => {
+      // A refused stale replacement: show the record as it is now.
+      if (error instanceof tls.AcmeCertificateChangedError) {
+        qc.invalidateQueries({ queryKey: ["tls", "acme"] });
+      }
     },
   });
 }
@@ -188,9 +203,15 @@ export function useRenewAcmeCertificate() {
 export function useDeleteAcmeCertificate() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => tls.removeAcmeCertificate(id),
+    mutationFn: ({ id, basis }: { id: string; basis: tls.AcmeCertificateBasis }) =>
+      tls.removeAcmeCertificate(id, basis),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["tls", "acme"] });
+    },
+    onError: (error) => {
+      if (error instanceof tls.AcmeCertificateChangedError) {
+        qc.invalidateQueries({ queryKey: ["tls", "acme"] });
+      }
     },
   });
 }

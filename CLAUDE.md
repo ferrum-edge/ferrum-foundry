@@ -310,8 +310,11 @@ See `docs/concurrent-edits.md`.
   refused editor write. An untagged re-read after a `412` was already refused.
 - Foundry sends `If-Match` on `PUT`/`DELETE` of the four resource item paths
   (proxies, upstreams, consumers, plugin configs), on managed TLS item `PUT`
-  rotations (`replaceManagedRecord`, Edge v1.0.1+), and on the indexed
-  credential delete, and only with a strong tag from a fresh read. Edge v1.0.1
+  rotations and `DELETE`s and ACME certificate `PUT` replacements and
+  `DELETE`s (`replaceManagedRecord`, `removeManagedRecord`,
+  `updateAcmeCertificate`, `removeAcmeCertificate`, Edge v1.0.1+; each first
+  compares the fresh read with the row the dialog was opened on, #801), and on
+  the indexed credential delete, and only with a strong tag from a fresh read. Edge v1.0.1
   also accepts `If-Match` on managed TLS and ACME certificate `PUT`/`DELETE`
   and `allow_overwrite` `POST` writes, per-type credential mutations, and
   `POST /restore`, and returns `400` on mutating routes without precondition

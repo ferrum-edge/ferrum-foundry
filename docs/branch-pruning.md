@@ -2,7 +2,7 @@
 
 The `Prune Stale PR Branches` workflow (`.github/workflows/prune-stale-prs.yml`,
 running `scripts/prune-pr-branches.mjs`) deletes head branches of closed pull
-requests. It runs weekly and can be started manually.
+requests. It runs monthly (on the 1st) and can be started manually.
 
 Scheduled runs and ordinary manual runs only print a dry-run plan. Live deletion
 needs all three of:

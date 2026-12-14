@@ -52,13 +52,14 @@ workflow (`.github/workflows/ci.yml`) has passed:
 ## Supported Edge image
 
 Passing these gates qualifies Foundry with that one Ferrum Edge image and no
-other build. The Foundry v1.1.0 candidate pins published Edge v1.1.0 and
-`contracts-edge-1.1.0` (qualification pending; see
-[compatibility](compatibility.md)). Published Foundry v1.0.0 pins published
-Edge v1.0.1 and `contracts-edge-1.0.1` (qualified and published in `Release`
-run `47458265401`; its finalized record is
-[`release-notes/v1.0.0.compatibility.json`](release-notes/v1.0.0.compatibility.json)); pre-1.0 published pairings and
-their final immutable records are archived at commit
+other build. Published Foundry v1.1.0 pins published Edge v1.1.0 and
+`contracts-edge-1.1.0` (qualified and published in `Release` run
+`47794173548`; its finalized record is
+[`release-notes/v1.1.0.compatibility.json`](release-notes/v1.1.0.compatibility.json),
+see [compatibility](compatibility.md)); earlier 1.x finalized records (such as
+[`release-notes/v1.0.0.compatibility.json`](release-notes/v1.0.0.compatibility.json))
+stay in `docs/release-notes/`, and pre-1.0 published pairings and their final
+immutable records are archived at commit
 [`211192e6`](https://github.com/ferrum-edge/ferrum-foundry/tree/211192e61476a21204e5ee93e089d4af1ce454ec/docs/release-notes)
 (see [history](compatibility.md#history)).
 
@@ -90,8 +91,9 @@ high-severity findings (`CVE-2026-107494`, `CVE-2026-124709`). This is not a
 distroless image: Node package managers (`npm`, `npx`, `corepack`, `yarn`) are
 removed, but a shell and `apt`/`dpkg` remain until distroless ships the fixed
 OpenSSL. The runtime stage upgrades only `libssl3t64` and
-`openssl-provider-legacy` (pinned to `3.5.10-1~deb13u1`) and `libzstd1`
-(pinned to `1.5.7+dfsg-1+deb13u1`) from the live Debian security feed at build
+`openssl-provider-legacy` (pinned to `3.5.10-1~deb13u1`), `libzstd1`
+(pinned to `1.5.7+dfsg-1+deb13u1`) and `libc6`/`libc-bin` (pinned to
+`2.41-12+deb13u6`, `CVE-2026-136270`) from the live Debian security feed at build
 time, exposes Node at the distroless path `/nodejs/bin/node` as its entrypoint,
 and runs as numeric UID/GID `65532:65532`. While this workaround is in place,
 the base digest alone does not identify those pinned OS packages; the SBOM

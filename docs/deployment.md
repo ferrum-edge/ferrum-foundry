@@ -298,9 +298,11 @@ Things that are easy to get wrong:
   `X-Forwarded-For` (`$remote_addr`), `X-Forwarded-Host` (`$host`),
   `X-Forwarded-Proto` (`$scheme`), `X-Forwarded-Uri` (`$request_uri`), and
   `X-Request-Id` (`$request_id`), which oauth2-proxy logs as the request ID.
-  Set `X-Auth-Request-Redirect` to `$request_uri` on `/oauth2/`, and to `""`
-  on `/oauth2/auth`, which does not read it and would otherwise inherit the
-  client's copy. Clear `X-Ferrum-Auth-Secret`, `X-Forwarded-User`,
+  Clear `X-Auth-Request-Redirect` (`""`) on both: oauth2-proxy takes it as
+  the post-action target of a `/oauth2/` request without `rd`, so
+  `$request_uri` there sends Foundry's **Sign out** (`/oauth2/sign_out`) and
+  **Continue with SSO** (`/oauth2/start`) back to themselves, and
+  `/oauth2/auth` would otherwise inherit the client's copy. Clear `X-Ferrum-Auth-Secret`, `X-Forwarded-User`,
   `X-Ferrum-Role`, and `X-Ferrum-Namespaces` (`""`) on both `/oauth2/` and
   `/oauth2/auth` as well, so client-supplied copies — including the starter
   preflight's forged-identity probe carrying the real proof secret — never
@@ -322,6 +324,42 @@ Things that are easy to get wrong:
   nginx a fixed address and trust only that address. Choose a range that overlaps no other Docker network
   (`up` fails) and no LAN or VPN the host reaches (the containers lose their
   route to it).
+- **Give oauth2-proxy's responses room for its session cookie.** oauth2-proxy
+  keeps the ID, access and refresh tokens in its session cookie, so the login
+  callback's `Set-Cookie` alone passes nginx's default 4 KiB
+  `proxy_buffer_size` for an ordinary Keycloak, Entra ID or Okta user, and the
+  login ends in a `502` (`upstream sent too big header` in nginx's error log).
+  Set `proxy_buffer_size 32k;` and `proxy_buffers 8 32k;` on `/oauth2/` and on
+  the `/oauth2/auth` subrequest, which returns every group in
+  `X-Auth-Request-Groups` and, with session refresh, a new `Set-Cookie`. The
+  browser sends the session back on every request: past about 8 KB (oauth2-proxy
+  logs that the session needs several cookies; a user in many groups gets
+  there) nginx's request-header limit (`large_client_header_buffers`, 8k)
+  answers `400 Request Header Or Cookie Too Large`. Keep the scopes and group
+  claims small, or move the session out of the cookie with oauth2-proxy's
+  Redis session store (`--session-store-type=redis`).
+- **Re-check sessions with the identity provider.** Without
+  `--cookie-refresh` oauth2-proxy never consults the provider after login, so
+  a user it disables or demotes keeps their Foundry role until the cookie
+  expires (seven days by default). The starter refreshes a session older than
+  five minutes and expires one not refreshed for 12 hours
+  (`FOUNDRY_SESSION_REFRESH`, `FOUNDRY_SESSION_EXPIRE` in `.env`). A refresh
+  happens on the `/oauth2/auth` subrequest, so nginx must pass the new
+  `Set-Cookie` back to the browser, one header per cookie part; otherwise
+  every request after the refresh period refreshes again.
+  `deploy/starter/nginx/foundry.conf` does this with `auth_request_set` on
+  `$upstream_cookie__oauth2_proxy`, `_0` to `_3` and `add_header Set-Cookie`.
+  The provider must issue a refresh token for the starter's client (Entra ID
+  and Okta need `offline_access` added to `--scope` in `compose.yaml`; do not
+  add it for Keycloak, where it creates offline sessions that outlive the
+  user's SSO session); without one a session ends at the first refresh
+  check after its access token expires (up to one refresh period late), or
+  when the cookie expires, whichever is first. A role change takes effect on
+  refresh only if the provider returns a new ID token with the groups claim.
+  With the cookie session store, a provider that rotates single-use refresh
+  tokens can refuse the second of two requests that refresh the same session
+  at once, which signs that user out; oauth2-proxy's Redis session store
+  (`--session-store-type=redis`) serialises refreshes if that matters.
 - **Use PKCE.** Set `OAUTH2_PROXY_CODE_CHALLENGE_METHOD=S256` (the starter's
   `oauth2-proxy.env.example` does), so each login sends a `code_challenge`
   and redeems the code with its `code_verifier`; a code intercepted on its
@@ -801,7 +839,9 @@ drain.
 ### Graceful shutdown
 
 On `SIGTERM` or `SIGINT` the BFF stops accepting connections, waits for
-in-flight requests, and closes its gateway connection pool. If requests are
+in-flight requests, and closes its gateway connection pool. A keep-alive
+connection is closed as soon as its in-flight response completes, so a client
+that keeps its connection open does not hold the shutdown. If requests are
 still running after `FERRUM_SHUTDOWN_TIMEOUT`, it exits non-zero instead of
 hanging. Set the orchestrator's grace period above this value.
 
@@ -850,6 +890,10 @@ SBOM attestations. See [Release and supply-chain gates](release-security.md).
       is attached to that network.
 - [ ] oauth2-proxy uses PKCE (`OAUTH2_PROXY_CODE_CHALLENGE_METHOD=S256`),
       unless the identity provider does not support it.
+- [ ] oauth2-proxy refreshes sessions (`--cookie-refresh`) and expires them
+      (`--cookie-expire`) at intervals you accept as the time a disabled or
+      demoted user keeps access, the provider issues a refresh token, and the
+      proxy passes the refreshed cookie back to the browser.
 - [ ] Group-to-role mapping denies by default, so an unmapped user gets no role.
 - [ ] Every non-admin identity receives an exact `X-Ferrum-Namespaces` list.
 - [ ] `FERRUM_JWT_SECRET` is at least 32 UTF-8 bytes and

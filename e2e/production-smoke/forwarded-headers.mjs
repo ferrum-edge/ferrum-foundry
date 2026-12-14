@@ -10,9 +10,9 @@
 //
 //   - at oauth2-proxy, each forwarded header it reads with --reverse-proxy
 //     (X-Forwarded-For/-Host/-Proto/-Uri, X-Real-IP) arrives exactly once,
-//     with nginx's own value; X-Auth-Request-Redirect arrives once, set to
-//     the request URI, on the /oauth2/ sign-in routes, and not at all on the
-//     /oauth2/auth subrequest; and the BFF's trusted-proxy proof secret and
+//     with nginx's own value; X-Auth-Request-Redirect does not arrive on any
+//     route (a sign-in route's own URI would become its post-action target);
+//     and the BFF's trusted-proxy proof secret and
 //     identity headers (X-Ferrum-Auth-Secret, X-Forwarded-User, X-Ferrum-Role,
 //     X-Ferrum-Namespaces) are not sent on either route;
 //   - at Foundry, which trusts X-Forwarded-* from nginx, X-Forwarded-Host,
@@ -36,7 +36,12 @@ import { readFile } from "node:fs/promises";
 import { isIP } from "node:net";
 import { pathToFileURL } from "node:url";
 
-/** Read by oauth2-proxy's redirect logic, which only /oauth2/ routes run. */
+/**
+ * Read by oauth2-proxy's redirect logic when a /oauth2/ request has no `rd`.
+ * nginx never sends it: set to the request's own URI it made Foundry's Sign
+ * out (/oauth2/sign_out) and Continue with SSO (/oauth2/start) redirect to
+ * themselves.
+ */
 export const REDIRECT_HEADER = "x-auth-request-redirect";
 
 /** Logged by oauth2-proxy as the request ID; nginx sends its own $request_id. */
@@ -276,9 +281,7 @@ function rulesFor(probe, upstream, { host, proto }) {
   const isAddress = (value) => isIP(value) !== 0;
   const isRequestId = (value) => NGINX_REQUEST_ID_PATTERN.test(value);
   if (upstream === "oauth2-proxy") {
-    // The sign-in routes read the redirect header, so nginx sets it there;
-    // the auth subrequest does not, and nginx clears it.
-    const signIn = probe.path !== "/oauth2/auth";
+    // nginx clears the redirect header on every route (see REDIRECT_HEADER).
     return {
       exact: {
         "x-forwarded-host": host,
@@ -287,12 +290,8 @@ function rulesFor(probe, upstream, { host, proto }) {
         "x-real-ip": isAddress,
         "x-forwarded-for": "x-real-ip",
         [REQUEST_ID_HEADER]: isRequestId,
-        ...(signIn ? { [REDIRECT_HEADER]: probe.uri } : {}),
       },
-      absent: [
-        ...(signIn ? [] : [REDIRECT_HEADER]),
-        ...CLEARED_TOWARD_OAUTH2_PROXY,
-      ],
+      absent: [REDIRECT_HEADER, ...CLEARED_TOWARD_OAUTH2_PROXY],
       appendedForwardedFor: false,
     };
   }
