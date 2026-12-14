@@ -140,8 +140,9 @@ neither applies the read-only gate and both stay available in every mode.
 and `handle_backup` applies no write gate. `file`, `dp`, and `mesh` keep a
 `cached_config` and serve it when there is no configuration database.
 `node_agent` builds `AdminState` with `db: None` and `cached_config: None`, so
-`handle_backup` returns `503 {"error":"Database unavailable and no cached
-config"}`. The model denies export on that mode only. On every other read-only
+`handle_backup` returns `503 {"error":"No database configured and no cached
+config available"}` (`Database unavailable and no cached config` is the
+different answer for a configured database that fails to load). The model denies export on that mode only. On every other read-only
 mode, export stays available to an admin.
 
 **Fleet-wide surfaces are refused to a namespace-scoped session.** The BFF

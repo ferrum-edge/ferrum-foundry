@@ -18,7 +18,7 @@ asserted actor, role, and namespace grants into the downstream Ferrum JWT.
 export NODE_ENV=production
 export FERRUM_AUTH_MODE=trusted-proxy
 export FERRUM_TRUSTED_PROXY_SECRET="$(openssl rand -hex 32)"
-export FERRUM_ADMIN_URL=https://ferrum-admin.internal:9000
+export FERRUM_ADMIN_URL=https://ferrum-admin.internal:9443
 export FERRUM_JWT_SECRET="$(openssl rand -hex 32)"
 export FERRUM_AUTH_LOGIN_URL=/oauth2/start
 export FERRUM_AUTH_LOGOUT_URL=/oauth2/sign_out

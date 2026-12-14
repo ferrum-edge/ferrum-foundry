@@ -27,7 +27,7 @@ Identity-aware reverse proxy      (TLS termination, OIDC login, header injection
 Ferrum Foundry BFF                (port 8080 in the published image)
   |  HTTPS to the admin API, JWT signed per request
   v
-Ferrum Edge admin API             (default port 9000)
+Ferrum Edge admin API             (HTTPS, default port 9443)
 ```
 
 The proxy owns the OIDC login, MFA, the user session, session revocation, and
@@ -581,7 +581,9 @@ spec:
             - name: NODE_ENV
               value: production
             - name: FERRUM_ADMIN_URL
-              value: https://ferrum-edge-admin.ferrum.svc.cluster.local:9000
+              # Admin Service of `helm install ferrum ./charts/ferrum-gateway -n ferrum`
+              # with tls.admin enabled; adjust to your release name.
+              value: https://ferrum-ferrum-gateway-admin.ferrum.svc.cluster.local:9443
             - name: FERRUM_AUTH_MODE
               value: trusted-proxy
             - name: FERRUM_AUTH_LOGIN_URL
@@ -652,6 +654,12 @@ spec:
 
 Notes:
 
+- `FERRUM_ADMIN_URL` names Ferrum Edge's admin HTTPS listener:
+  `FERRUM_ADMIN_HTTPS_PORT`, default `9443`, which the Edge chart's admin
+  Service publishes as `admin-https` when `tls.admin` is enabled. `9000` is
+  Edge's plaintext admin listener (`FERRUM_ADMIN_HTTP_PORT`); an `https://`
+  URL on it never connects, and production Foundry refuses a plaintext
+  admin URL to anything but loopback.
 - The Service is `ClusterIP` on purpose. Do not expose it through a
   `LoadBalancer`, `NodePort`, or an Ingress rule that skips the identity proxy.
   Whatever sits in front must do the OIDC login and strip and inject the four
