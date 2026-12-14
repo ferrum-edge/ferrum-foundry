@@ -97,9 +97,10 @@ describe("dashboard mode shapes", () => {
 // `/admin/metrics` counts the gateway process's loaded configuration, which
 // is its own served namespace, whatever namespace the tab selected (#826).
 describe("dashboard resource counts name the namespace they describe", () => {
-  const text = (html: string) => html.replace(/<[^>]+>/g, "");
+  const parse = (html: string) => new DOMParser().parseFromString(html, "text/html");
+  const text = (html: string) => parse(html).body.textContent ?? "";
   const scope = (html: string) =>
-    text(html.match(/<p[^>]*data-testid="dashboard-count-scope"[^>]*>(.*?)<\/p>/s)?.[1] ?? "");
+    parse(html).querySelector('[data-testid="dashboard-count-scope"]')?.textContent ?? "";
 
   it("does not present the counts as the selected namespace's", () => {
     // The tab selects `ferrum`; the gateway serves `serving-tenant`.
