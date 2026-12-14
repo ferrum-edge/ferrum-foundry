@@ -412,7 +412,10 @@ release notes.
   the fleet operations (the backend-capability refresh and the mesh egress
   dry-run) are unavailable, with Edge's typed `503` as the reason; the
   ungated actions (TLS rotation and validation, and BFF settings) stay
-  available to an unrestricted operator or administrator, as Edge serves them;
+  available to an unrestricted operator or administrator, as Edge serves them
+  (a node agent registers no TLS reload watchers, so Edge answers a rotation
+  with `404`); configuration reads answer Edge's no-database `503`, which the
+  list pages show as unavailable;
   and the Metrics page and Dashboard show its zeroed runtime values as not
   reported. The mock admin gateway (`MOCK_GATEWAY_MODE=node_agent`) reproduces
   those answers; no real node agent runs in CI.

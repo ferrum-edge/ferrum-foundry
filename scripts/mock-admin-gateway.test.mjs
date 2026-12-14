@@ -24,6 +24,7 @@ import {
   resourceEtag,
   READ_ONLY_GATEWAY_MODES,
   readOnlyModeRefusal,
+  nodeAgentResponse,
   stampProvisionedBy,
   validateNamespaceBody,
   validatePluginConfigWrite,
@@ -598,6 +599,93 @@ test("node_agent is a read-only mode upstream", () => {
   ]);
 });
 
+
+// Edge v1.1.1 node agent with `FERRUM_NODE_AGENT_ADMIN_ENABLED=true`: `db`,
+// `cached_config` and `proxy_state` are all `None` (#833).
+test("node_agent health carries no database or cached configuration", () => {
+  const health = buildHealth("node_agent");
+  assert.equal(health.mode, "node_agent");
+  assert.equal(health.admin_writes_enabled, false);
+  assert.equal("database" in health, false);
+  assert.equal("cached_config" in health, false);
+  assert.equal(health.namespace.serving_scope, "no-data-plane");
+  assert.ok(buildHealth("database").cached_config, "other modes keep it");
+});
+
+test("node_agent answers configuration reads, export and restore with Edge's no-database 503s", () => {
+  const noCachedConfig = [503, { error: "No database and no cached config available" }];
+  for (const path of [
+    "/proxies", "/proxies/proxy-orders-api", "/consumers", "/consumers/c-1",
+    "/upstreams", "/upstreams/u-1", "/plugins/config", "/plugins/config/plg-1",
+  ]) {
+    assert.deepEqual(nodeAgentResponse("GET", path), noCachedConfig, path);
+  }
+  assert.deepEqual(nodeAgentResponse("GET", "/api-specs"), [503, { error: "No database configured" }]);
+  assert.deepEqual(nodeAgentResponse("GET", "/backup"),
+    [503, { error: "No database configured and no cached config available" }]);
+  // `require_db` runs before the read-only gate.
+  assert.deepEqual(nodeAgentResponse("POST", "/restore"), [503, { error: "No database" }]);
+  // Writes keep the generic read-only refusal.
+  assert.equal(nodeAgentResponse("POST", "/proxies"), null);
+  assert.equal(nodeAgentResponse("GET", "/health"), null);
+  assert.equal(nodeAgentResponse("GET", "/namespaces"), null);
+});
+
+test("node_agent TLS rotation finds no reload watcher", () => {
+  assert.deepEqual(nodeAgentResponse("POST", "/admin/tls/rotate/admin"), [404, {
+    error: "No active TLS source reload watcher is registered for surface 'admin'",
+    requested_surface: "admin", normalized_surface: "admin_https", available_surfaces: [],
+  }]);
+  assert.equal(nodeAgentResponse("POST", "/admin/tls/rotate/frontend")[1].normalized_surface, "proxy_https");
+  assert.deepEqual(nodeAgentResponse("POST", "/admin/tls/rotate/all"), [404, {
+    error: "No active TLS source reload watchers are registered and gateway SVID sources are not configured",
+    available_surfaces: [],
+  }]);
+  assert.equal(nodeAgentResponse("POST", "/admin/tls/rotate/svid")[0], 404);
+  assert.equal(nodeAgentResponse("POST", "/admin/tls/rotate/bogus")[0], 400);
+});
+
+test("MOCK_GATEWAY_MODE=node_agent serves a node agent's answers over HTTP", async () => {
+  const env = { ...process.env, MOCK_ADMIN_PORT: "0", MOCK_GATEWAY_MODE: "node_agent" };
+  delete env.MOCK_ADMIN_BIND;
+  const child = spawn(
+    process.execPath,
+    [fileURLToPath(new URL("./mock-admin-gateway.mjs", import.meta.url))],
+    { env, stdio: ["ignore", "pipe", "pipe"] },
+  );
+  try {
+    let output = "";
+    child.stdout.setEncoding("utf8");
+    for await (const chunk of child.stdout) {
+      output += chunk;
+      if (output.includes("\n")) break;
+    }
+    const base = output.match(MOCK_LISTEN_URL_PATTERN)[1];
+    const call = async (method, path) => {
+      const response = await fetch(`${base}${path}`, {
+        method, headers: { "content-type": "application/json" },
+        ...(method === "POST" && { body: "{}" }),
+      });
+      return [response.status, await response.json()];
+    };
+    const health = (await call("GET", "/health"))[1];
+    assert.equal(health.mode, "node_agent");
+    assert.equal("database" in health, false);
+    assert.deepEqual(await call("GET", "/backup"),
+      [503, { error: "No database configured and no cached config available" }]);
+    assert.deepEqual(await call("GET", "/proxies"),
+      [503, { error: "No database and no cached config available" }]);
+    assert.equal((await call("POST", "/admin/tls/rotate/admin"))[0], 404);
+    assert.deepEqual(await call("POST", "/restore"), [503, { error: "No database" }]);
+    assert.deepEqual(await call("POST", "/proxies"), [403, { error: "Admin API is in read-only mode" }]);
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) {
+      const exited = once(child, "exit");
+      child.kill();
+      await exited;
+    }
+  }
+});
 
 test("API spec binding metadata and raw lookup share namespace isolation", () => {
   const specs = [

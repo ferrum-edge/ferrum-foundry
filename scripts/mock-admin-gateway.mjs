@@ -933,9 +933,9 @@ export function crud(list, url, method, id, body, defaults = {}, ns = 'ferrum', 
  * Modes that report `read_only: true` unconditionally, so every admin mutation
  * behind Ferrum Edge's read-only gate is refused with `403`. Their
  * configuration is owned by a file, the control plane, mesh policy sources, or
- * the node agent. `node_agent` serves no admin configuration API at all, so it
- * is not a mode this mock can usefully impersonate; it is listed only so the
- * refusal rule matches upstream for anything that does reach it.
+ * the node agent. A node agent with `FERRUM_NODE_AGENT_ADMIN_ENABLED=true`
+ * serves the full admin router with no database, cached configuration or
+ * proxy state; `nodeAgentResponse()` reproduces the answers that follow.
  */
 export const READ_ONLY_GATEWAY_MODES = new Set(['file', 'dp', 'mesh', 'node_agent']);
 
@@ -973,6 +973,69 @@ export function readOnlyModeRefusal(mode, method, path) {
   return [403, { error: 'Admin API is in read-only mode' }];
 }
 
+/** Edge's TLS rotation surface aliases (`requested_surfaces`, tls_management.rs). */
+const TLS_ROTATE_SURFACES = new Map([
+  ['frontend', 'proxy_https'], ['proxy_https', 'proxy_https'],
+  ['backend', 'backend_tls'], ['backend_tls', 'backend_tls'],
+  ['admin', 'admin_https'], ['admin_https', 'admin_https'],
+  ['dtls', 'dtls'], ['frontend_dtls', 'dtls'],
+  ['db', 'database_tls'], ['database', 'database_tls'], ['database_tls', 'database_tls'],
+  ['cp_grpc', 'cp_grpc'], ['cp_grpc_tls', 'cp_grpc'],
+  ['dp_grpc', 'dp_grpc'], ['dp_grpc_tls', 'dp_grpc'],
+]);
+
+/** Configuration reads served by `handle_list`/`handle_get` (crud.rs). */
+const NODE_AGENT_CONFIG_READ_PATHS = [
+  /^\/proxies(\/[^/]+)?$/, /^\/consumers(\/[^/]+)?$/,
+  /^\/upstreams(\/[^/]+)?$/, /^\/plugins\/config(\/[^/]+)?$/,
+];
+
+/**
+ * The answers of a node agent's admin API (Edge `src/modes/node_agent.rs`
+ * builds `AdminState` with `db`, `cached_config` and `proxy_state` all `None`)
+ * where they differ from the generic read-only gateway, or `null`. Checked
+ * before the read-only gate, because `POST /restore` reports the missing
+ * database first (`require_db` precedes `admit_write`).
+ */
+export function nodeAgentResponse(method, path) {
+  if (path === '/restore' && method === 'POST') return [503, { error: 'No database' }];
+  if (method === 'GET' && path === '/backup') {
+    return [503, { error: 'No database configured and no cached config available' }];
+  }
+  if (method === 'GET' && NODE_AGENT_CONFIG_READ_PATHS.some((pattern) => pattern.test(path))) {
+    return [503, { error: 'No database and no cached config available' }];
+  }
+  if (method === 'GET' && /^\/api-specs(\/|$)/.test(path)) {
+    return [503, { error: 'No database configured' }];
+  }
+  const rotate = method === 'POST' ? path.match(TLS_ROTATE_PATH_PATTERN) : null;
+  if (rotate) {
+    const surface = rotate[1];
+    if (surface === 'all') {
+      return [404, {
+        error: 'No active TLS source reload watchers are registered and gateway SVID sources are not configured',
+        available_surfaces: [],
+      }];
+    }
+    if (surface === 'svid' || surface === 'gateway_svid') {
+      return [404, { error: 'proxy state is unavailable in this mode; gateway SVID cannot be reloaded' }];
+    }
+    const normalized = TLS_ROTATE_SURFACES.get(surface);
+    if (!normalized) {
+      return [400, {
+        error: `unsupported TLS rotation surface '${surface}'; use proxy_https, backend_tls, admin_https, dtls, database_tls, cp_grpc, dp_grpc, svid, or all`,
+      }];
+    }
+    return [404, {
+      error: `No active TLS source reload watcher is registered for surface '${surface}'`,
+      requested_surface: surface,
+      normalized_surface: normalized,
+      available_surfaces: [],
+    }];
+  }
+  return null;
+}
+
 const health = {
   status: 'ok', ready: true, admin_writes_enabled: true, timestamp: now(),
   mode: 'database',
@@ -994,6 +1057,11 @@ export function buildHealth(mode, base = health) {
   const readOnly = READ_ONLY_GATEWAY_MODES.has(mode);
   const snapshot = { ...base, mode, admin_writes_enabled: !readOnly };
   if (mode === 'file') delete snapshot.database;
+  // A node agent has neither a database nor a cached configuration.
+  if (mode === 'node_agent') {
+    delete snapshot.database;
+    delete snapshot.cached_config;
+  }
   if (!['database', 'cp'].includes(mode)) delete snapshot.database_polling;
   if (!['database', 'file', 'dp'].includes(mode)) delete snapshot.gateway_listeners;
   snapshot.namespace = {
@@ -1390,6 +1458,8 @@ export const server = createServer(async (req, res) => {
   // A read-only-mode gateway refuses every gated mutation before routing,
   // exactly as Ferrum Edge does — including the independent managed TLS/ACME
   // stores, which `admit_non_config_db_write` puts behind the same gate.
+  const nodeAgent = GATEWAY_MODE === 'node_agent' ? nodeAgentResponse(method, path) : null;
+  if (nodeAgent) return send(nodeAgent[0], nodeAgent[1]);
   const refusal = readOnlyModeRefusal(GATEWAY_MODE, method, path);
   if (refusal) return send(refusal[0], refusal[1]);
 

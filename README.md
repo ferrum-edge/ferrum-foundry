@@ -325,6 +325,10 @@ Edge contract:
 `node_agent` it returns Ferrum Edge's no-proxy-state skeleton (zeroed runtime
 counters, empty pools and caches, `config_last_updated_at: null`), which the
 Metrics page and Dashboard show as not reported rather than as measured zeros.
+With `node_agent` it also answers as a node agent with no database or cached
+configuration: configuration reads, `GET /backup` and `POST /restore` return
+Edge's no-database `503`s, TLS rotation a `404` naming no reload watcher, and
+`/health` has no `database` or `cached_config` block.
 
 `GET /mesh/service-graph` always returns sample data, and with
 `MOCK_GATEWAY_MODE=mesh` so does `GET /mesh/runtime-overlay`; other `/mesh/*`,
