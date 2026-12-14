@@ -699,6 +699,19 @@ test("the production proxy sets every forwarded header oauth2-proxy reads", asyn
   }
 });
 
+test("the production proxy buffers oauth2-proxy's session cookie headers", async () => {
+  // oauth2-proxy's cookie session (ID, access and refresh tokens) passes
+  // nginx's default 4 KiB response-header buffer on the login callback, which
+  // then ends in a 502 (#815); the auth subrequest returns every group and,
+  // with session refresh, a new Set-Cookie.
+  const production = await readFile(new URL("nginx/foundry.conf", STARTER), "utf8");
+  for (const location of ["location /oauth2/ {", "location = /oauth2/auth {"]) {
+    const block = locationBlock(production, location, "foundry.conf");
+    assert.match(block, /^\s*proxy_buffer_size\s+32k;$/m, `${location} must set proxy_buffer_size 32k`);
+    assert.match(block, /^\s*proxy_buffers\s+8\s+32k;$/m, `${location} must set proxy_buffers 8 32k`);
+  }
+});
+
 test("the production proxy clears the BFF's identity headers toward oauth2-proxy", async () => {
   // nginx must not forward the BFF's proof secret or identity headers to
   // oauth2-proxy on /oauth2/ or the /oauth2/auth subrequest (for example,

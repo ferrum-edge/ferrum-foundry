@@ -11,7 +11,8 @@
 #      endpoint, and an unauthenticated API call gets a bare 401;
 #   2. a login completed against the provider reaches Foundry through nginx
 #      and oauth2-proxy with the identity the shared policy maps the user's
-#      groups to, and a user in no Ferrum group is refused at login;
+#      groups to, also when the session cookie is split past 4 KB, and a
+#      user in no Ferrum group is refused at login;
 #   3. nginx sets every forwarded header oauth2-proxy reads, on /oauth2/ and on
 #      the /oauth2/auth subrequest, clears X-Auth-Request-Redirect on the
 #      subrequest and the BFF's proof secret and identity headers on both
@@ -394,6 +395,21 @@ verify() {
   expect_equal "viewer principal" \
     "$(session_field "$viewer_jar" '.principal | [.subject, .role, .namespaces]')" \
     "[\"smoke-viewer\",\"viewer\",[\"$NAMESPACE\"]]"
+
+  # A real provider's tokens are larger than the mock's: a user in 40 more
+  # groups (random names, which do not compress) gets a session cookie past
+  # 4 KB, which oauth2-proxy splits, and a callback header past nginx's
+  # default 4 KiB buffer (a 502 without the starter's proxy_buffer_size).
+  large_jar="$WORK/large.jar"
+  groups="$(for _ in $(seq 40); do echo "smoke-group-$(openssl rand -hex 12)"; done |
+    jq -R . | jq -sc '["ferrum-viewers"] + .')"
+  result="$(login "$large_jar" smoke-large smoke-large@example.com "$groups")"
+  expect_equal "login with a session cookie past 4 KB" "$result" "302 $ORIGIN/"
+  grep -q '[[:space:]]_oauth2_proxy_1[[:space:]]' "$large_jar" ||
+    fail "the large login's session fit one cookie; it no longer tests the split session"
+  expect_equal "large-session principal" \
+    "$(session_field "$large_jar" '.principal | [.subject, .role]')" \
+    '["smoke-large","viewer"]'
 
   unmapped_jar="$WORK/unmapped.jar"
   result="$(login "$unmapped_jar" smoke-contractor smoke-contractor@example.com '["contractors"]')"

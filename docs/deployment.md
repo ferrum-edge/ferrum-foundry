@@ -322,6 +322,20 @@ Things that are easy to get wrong:
   nginx a fixed address and trust only that address. Choose a range that overlaps no other Docker network
   (`up` fails) and no LAN or VPN the host reaches (the containers lose their
   route to it).
+- **Give oauth2-proxy's responses room for its session cookie.** oauth2-proxy
+  keeps the ID, access and refresh tokens in its session cookie, so the login
+  callback's `Set-Cookie` alone passes nginx's default 4 KiB
+  `proxy_buffer_size` for an ordinary Keycloak, Entra ID or Okta user, and the
+  login ends in a `502` (`upstream sent too big header` in nginx's error log).
+  Set `proxy_buffer_size 32k;` and `proxy_buffers 8 32k;` on `/oauth2/` and on
+  the `/oauth2/auth` subrequest, which returns every group in
+  `X-Auth-Request-Groups` and, with session refresh, a new `Set-Cookie`. The
+  browser sends the session back on every request: past about 8 KB (oauth2-proxy
+  logs that the session needs several cookies; a user in many groups gets
+  there) nginx's request-header limit (`large_client_header_buffers`, 8k)
+  answers `400 Request Header Or Cookie Too Large`. Keep the scopes and group
+  claims small, or move the session out of the cookie with oauth2-proxy's
+  Redis session store (`--session-store-type=redis`).
 - **Use PKCE.** Set `OAUTH2_PROXY_CODE_CHALLENGE_METHOD=S256` (the starter's
   `oauth2-proxy.env.example` does), so each login sends a `code_challenge`
   and redeems the code with its `code_verifier`; a code intercepted on its

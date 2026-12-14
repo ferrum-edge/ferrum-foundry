@@ -55,6 +55,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   secondary (`::1`) server. Requests still in flight remain bounded by the
   deadline (#802).
 
+- **The starter's production login no longer fails with a 502 for ordinary
+  identity-provider users.** oauth2-proxy keeps its tokens in the session
+  cookie, and the login callback's `Set-Cookie` passes nginx's default 4 KiB
+  response-header buffer for a stock Keycloak user (Entra ID and Okta tokens
+  are larger), so `deploy/starter/nginx/foundry.conf` answered `502` ("upstream
+  sent too big header") on `/oauth2/callback`. Both oauth2-proxy locations now
+  set `proxy_buffer_size 32k` and `proxy_buffers 8 32k`. `docs/deployment.md`
+  §3 states the rule and the request-side limit of an 8 KB session, and the
+  production smoke test signs in a user whose session cookie is split in two
+  ([#815](https://github.com/ferrum-edge/ferrum-foundry/issues/815)).
+
 - **Stale TLS certificate dialogs no longer overwrite or delete a newer
   revision (#801).** The managed TLS record **Delete** and the ACME
   certificate **Replace** and **Delete** sent their write without

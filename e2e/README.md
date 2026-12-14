@@ -129,8 +129,9 @@ e2e/production-smoke/run.sh down
 - a completed login reaches Foundry with the identity the shared policy maps
   the user's groups to (`/api/auth/session`; the actor is the ID token's
   `sub`, which oauth2-proxy sends as `X-Auth-Request-User`), a user in several
-  groups gets the Ferrum one, and a user in no Ferrum group is refused at
-  login;
+  groups gets the Ferrum one, a user in 40 more groups, whose session cookie
+  oauth2-proxy splits past 4 KB, signs in too, and a user in no Ferrum group
+  is refused at login;
 - with spoofed `X-Forwarded-*`, `X-Real-IP`, `X-Auth-Request-Redirect`,
   `X-Request-Id`, and identity headers on the request, the session is
   unchanged. Reading nginx's upstream traffic off the wire with `tcpdump`
