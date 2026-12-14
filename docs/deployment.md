@@ -801,7 +801,9 @@ drain.
 ### Graceful shutdown
 
 On `SIGTERM` or `SIGINT` the BFF stops accepting connections, waits for
-in-flight requests, and closes its gateway connection pool. If requests are
+in-flight requests, and closes its gateway connection pool. A keep-alive
+connection is closed as soon as its in-flight response completes, so a client
+that keeps its connection open does not hold the shutdown. If requests are
 still running after `FERRUM_SHUTDOWN_TIMEOUT`, it exits non-zero instead of
 hanging. Set the orchestrator's grace period above this value.
 

@@ -94,17 +94,17 @@ test.describe("resource lifecycle", () => {
     const gone = await gateway.get(`/proxies/${PROXY_ID}`);
     expect(gone.status, "the proxy must actually be gone").toBe(404);
 
-    // `DELETE /proxies/{id}` orphan-cleans a last-referenced hand-owned
-    // upstream by default, and this upstream was referenced by this proxy
-    // alone. The cascade must have happened on the gateway…
+    // Edge's `DELETE /proxies/{id}` would orphan-clean this hand-owned
+    // upstream, which only this proxy referenced. The operator confirmed
+    // deleting the proxy alone, so Foundry keeps the upstream (#806)…
     const upstream = await gateway.get(`/upstreams/${UPSTREAM_ID}`);
-    expect(upstream.status, "the orphaned upstream should have been cleaned up").toBe(404);
+    expect(upstream.status, "the separately managed upstream must survive").toBe(200);
 
-    // …and the UI must agree rather than serve the upstream from its cache.
+    // …and the UI agrees with the gateway on both collections.
     await page.goto("/proxies");
     await expect(page.getByText(PROXY_ID)).toHaveCount(0);
     await page.goto("/upstreams");
-    await expect(page.getByText(UPSTREAM_ID)).toHaveCount(0);
+    await expect(page.getByText(UPSTREAM_ID).first()).toBeVisible();
   });
 
   test("a deleted resource's detail page does not resurrect it", async ({ adminPage: page }) => {

@@ -54,6 +54,8 @@ import { classifyUnobservedOutcome, MutationOutcomeUnknownError } from '@/api/mu
 import { GuardVerificationError } from "@/api/conditionalWrite";
 import {
   acmeOrderInProgress,
+  AcmeCertificateChangedError,
+  AcmeCertificateUnverifiableError,
   AcmeFinalizationUnknownError,
   ManagedRecordChangedError,
   ManagedRecordUnverifiableError,
@@ -267,6 +269,11 @@ function getStaleManagedRotations(query: Query): Map<string, number> {
   }
   return map;
 }
+
+/** A delete refused because its confirmation showed an older version (#801). */
+const STALE_TLS_DELETE_MESSAGE =
+  "This record changed after you opened Delete, so nothing was deleted. The list has been " +
+  "refreshed: review the record and delete it again if you still intend to.";
 
 function ManagedRecordsTab({ config }: { config: ManagedTabConfig }) {
   const formId = useId();
@@ -649,10 +656,19 @@ function ManagedRecordsTab({ config }: { config: ManagedTabConfig }) {
         onConfirm={async () => {
           if (!deleteTarget || !canWrite.allowed) return;
           try {
-            await deleteRecord.mutateAsync(deleteTarget.id);
+            // Judged against the row this confirmation shows (#801).
+            await deleteRecord.mutateAsync({ id: deleteTarget.id, basis: deleteTarget });
             toast("success", "Record deleted");
           } catch (err) {
-            toast("error", await getApiErrorMessage(err, "Failed to delete record"));
+            if (err instanceof ManagedRecordChangedError) {
+              toast("error", STALE_TLS_DELETE_MESSAGE);
+            } else if (err instanceof GuardVerificationError) {
+              toast("error", err.message);
+            } else if (err instanceof ManagedRecordUnverifiableError) {
+              toast("error", "Could not re-read the record before deleting; nothing was deleted. Try again.");
+            } else {
+              toast("error", await getApiErrorMessage(err, "Failed to delete record"));
+            }
           } finally {
             setDeleteTarget(null);
           }
@@ -1059,9 +1075,20 @@ function AcmeTab() {
   const pendingKeysRef = useRef(new Set<string>());
   const [pendingKeys, setPendingKeys] = useState<ReadonlySet<string>>(new Set());
 
+  const certificateSaving = importCert.isPending || updateCert.isPending;
   const closeCertificateEditor = () => {
     setCertificateEditor(null);
     setCertificateForm(EMPTY_ACME_CERTIFICATE_FORM);
+    // Submitted key material must not outlive the editor in the mutation
+    // cache (a mounted observer keeps `gcTime: 0` from clearing it).
+    importCert.reset();
+    updateCert.reset();
+  };
+  // The editor belongs to its save until the save settles: a Replace still
+  // verifying or writing cannot be cancelled into a different editor (#801).
+  const cancelCertificateEditor = () => {
+    if (certificateSaving) return;
+    closeCertificateEditor();
   };
 
   const runRowAction = async (key: string, action: () => Promise<void>) => {
@@ -1101,9 +1128,11 @@ function AcmeTab() {
       if (certificateEditor.mode === "import") {
         await importCert.mutateAsync(data);
       } else if (certificateEditor.target) {
+        // Judged against the row Replace was opened on (#801).
         await updateCert.mutateAsync({
           id: certificateEditor.target.id,
           data,
+          basis: certificateEditor.target,
         });
       }
       toast(
@@ -1116,6 +1145,26 @@ function AcmeTab() {
     } catch (error) {
       if (error instanceof AcmeCertificateFormError) {
         toast("error", error.message);
+        return;
+      }
+      if (error instanceof AcmeCertificateChangedError) {
+        // The decision was made against a version that no longer exists:
+        // close the editor so Replace is reopened on the refreshed row, and
+        // drop the refused submission's key material from the mutation cache.
+        toast(
+          "error",
+          "This certificate changed after you opened Replace, so nothing was written: replacing " +
+            "it would have overwritten a newer update. Open Replace again from the refreshed list.",
+        );
+        closeCertificateEditor();
+        return;
+      }
+      if (error instanceof GuardVerificationError) {
+        toast("error", error.message);
+        return;
+      }
+      if (error instanceof AcmeCertificateUnverifiableError) {
+        toast("error", "Could not re-read the certificate before replacing it; nothing was sent. Try again.");
         return;
       }
       toast("error", await getApiErrorMessage(error, "Certificate save failed"));
@@ -1529,7 +1578,7 @@ function AcmeTab() {
           only in this component state and cleared whenever the dialog closes. */}
       <Dialog
         open={!!certificateEditor}
-        onOpenChange={(open) => !open && closeCertificateEditor()}
+        onOpenChange={(open) => !open && cancelCertificateEditor()}
       >
         <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
           <DialogTitle>
@@ -1657,7 +1706,9 @@ function AcmeTab() {
               </p>
             )}
             <div className="flex justify-end gap-2">
-              <Button variant="secondary" onClick={closeCertificateEditor}>Cancel</Button>
+              <Button variant="secondary" disabled={certificateSaving} onClick={cancelCertificateEditor}>
+                Cancel
+              </Button>
               <Button
                 onClick={() => void saveCertificate()}
                 loading={importCert.isPending || updateCert.isPending}
@@ -1709,10 +1760,24 @@ function AcmeTab() {
           const target = deleteCertificateTarget;
           void runRowAction(`delete-cert:${target.id}`, async () => {
             try {
-              await deleteCert.mutateAsync(target.id);
+              // Judged against the row this confirmation shows (#801).
+              await deleteCert.mutateAsync({ id: target.id, basis: target });
               toast("success", `Certificate ${target.id} deleted`);
               setDeleteCertificateTarget(null);
             } catch (error) {
+              if (error instanceof AcmeCertificateChangedError) {
+                toast("error", STALE_TLS_DELETE_MESSAGE);
+                setDeleteCertificateTarget(null);
+                return;
+              }
+              if (error instanceof GuardVerificationError) {
+                toast("error", error.message);
+                return;
+              }
+              if (error instanceof AcmeCertificateUnverifiableError) {
+                toast("error", "Could not re-read the certificate before deleting; nothing was deleted. Try again.");
+                return;
+              }
               toast(
                 "error",
                 await getApiErrorMessage(
