@@ -7,6 +7,150 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **Upgraded glibc in the runtime image for `CVE-2026-136270`.** The runtime
+  stage now also upgrades `libc6` and `libc-bin` to the Debian 13 point release
+  `2.41-12+deb13u6`, pinned by exact version like the other upgraded packages,
+  clearing the high-severity glibc privilege escalation that the Container Gate
+  Trivy scan reports against `2.41-12+deb13u5` in the pinned
+  `node:24-trixie-slim` digest.
+
+### Changed
+
+- **Recorded the Foundry v1.1.0 publication and updated the starter default.**
+  `deploy/starter/compose.yaml` now defaults `FOUNDRY_IMAGE` (both `foundry`
+  and `demo-backend`) to the published v1.1.0 multi-arch index
+  (`ferrumedge/ferrum-foundry@sha256:8a3fba340b5cb0b3df29e3e584c0b0de34fb6242e9e9922c98c18f65e9c8cff4`).
+  `docs/compatibility.json` records the publication: `status: released`, the
+  tag source (`922bb6eeac644baa74fbd5b39444b4d548746e9c`), image index, platform
+  manifests, registries, and GitHub release `472098917`, with the qualifying
+  `Release` run `47794173548` (attempt 2, `Pre-publication Gates`) in
+  `qualification`. A finalized copy that stays put when the rolling record
+  moves to the next candidate is kept at
+  `docs/release-notes/v1.1.0.compatibility.json`, which `docs/release-notes/v1.1.0.md`
+  now links to instead of the rolling record on `main`. The compatibility guide,
+  README, getting started, starter README, and release-security docs no longer
+  describe v1.1.0 as a pending candidate or ask for a locally built image.
+
+### Fixed
+
+- **Saving an upstream keeps the selected discovery provider's service name
+  (#798).** The upstream editor seeded **Service Name** from the first provider
+  block that had one (DNS-SD, then Kubernetes, Consul, mesh), so an upstream
+  that also retained another provider's block saved that provider's name into
+  the selected provider and redirected discovery to a different service. It is
+  now read from the selected provider's block only.
+
+- **"Set a value" on an omitted guided enum keeps the dropdown (#803).** Opting
+  in `rate_limiting`'s `limit_by`, `sync_mode`, or `redis_failure_policy` set
+  it to an empty string, which the guided view took for an unmodelled spelling:
+  the editor fell back to raw JSON and allowed a save Edge refuses with `400`.
+  It now selects the value omission already means (`ip`, `local`,
+  `local_fallback`) and stays guided. The enum dropdowns are named by their
+  visible labels, and a guided checkbox with an error (the CORS
+  wildcard-origin credentials rule) carries `aria-invalid` and
+  `aria-describedby`.
+
+- **Deleting a proxy keeps its upstream (#806).** Edge's `DELETE /proxies/{id}`
+  also deletes a hand-owned upstream that no other proxy or mesh route
+  references, unless told not to. Confirming **Delete Proxy** therefore also
+  removed a separately managed upstream the dialog never named, including
+  changes another administrator had just saved to it, which no `If-Match` on
+  the proxy can protect. Foundry now sends `cleanup_orphaned_upstream=false`
+  on every proxy delete, and the confirmation for a hand-managed proxy says
+  that its upstream is kept. A spec-owned proxy's spec cascade is unchanged.
+
+- **The mobile sidebar focus test no longer races Radix's deferred focus
+  restoration.** Radix returns focus from a zero-delay timer after the dialog
+  unmounts, so the test could see the dialog gone while focus was still on
+  `body`, failing the coverage gate intermittently. It now waits for focus to
+  reach the toggle (bounded by `vi.waitFor`'s timeout), and a second case runs
+  that timer 30 ms late so a non-waiting assertion fails every time (#800).
+
+- **The starter's production profile re-checks sessions with the identity
+  provider.** oauth2-proxy ran without `--cookie-refresh`, so it never
+  consulted the provider after login, and a user the provider disabled or
+  removed from a Ferrum group kept their Foundry role for the 7-day cookie
+  lifetime. `deploy/starter/compose.yaml` now refreshes a session older than
+  5 minutes (`--cookie-refresh`, `FOUNDRY_SESSION_REFRESH`) and expires one not
+  refreshed for 12 hours (`--cookie-expire`, `FOUNDRY_SESSION_EXPIRE`); a
+  disabled user is signed out on the next request after the refresh period,
+  and a demotion takes effect then. `nginx/foundry.conf` returns the refreshed
+  session cookie from the `/oauth2/auth` subrequest, one `Set-Cookie` per
+  cookie part. `docs/authentication.md` and `docs/deployment.md` (§3 and the
+  production checklist) document the intervals
+  ([#818](https://github.com/ferrum-edge/ferrum-foundry/issues/818)).
+
+- **Graceful shutdown no longer times out on an idle keep-alive connection.**
+  `server.close()` only reaps connections that are idle when it runs, so a
+  request in flight at `SIGTERM` finished on a keep-alive connection that the
+  client kept open, and the BFF waited out Node's 72 s keep-alive timeout,
+  hit `FERRUM_SHUTDOWN_TIMEOUT` and exited 1 after a complete response. While
+  closing, the BFF now closes each connection once its last response
+  (pipelined ones included) has been handed to the OS, without Node's
+  server-wide `closeIdleConnections()`, which would also cut off a response
+  still queued behind a slow reader. Close also waits for responses on every
+  address a `localhost` bind listens on, since Fastify does not wait for its
+  secondary (`::1`) server. Requests still in flight remain bounded by the
+  deadline (#802).
+
+- **The starter's production login no longer fails with a 502 for ordinary
+  identity-provider users.** oauth2-proxy keeps its tokens in the session
+  cookie, and the login callback's `Set-Cookie` passes nginx's default 4 KiB
+  response-header buffer for a stock Keycloak user (Entra ID and Okta tokens
+  are larger), so `deploy/starter/nginx/foundry.conf` answered `502` ("upstream
+  sent too big header") on `/oauth2/callback`. Both oauth2-proxy locations now
+  set `proxy_buffer_size 32k` and `proxy_buffers 8 32k`. `docs/deployment.md`
+  §3 states the rule and the request-side limit of an 8 KB session, and the
+  production smoke test signs in a user whose session cookie is split in two
+  ([#815](https://github.com/ferrum-edge/ferrum-foundry/issues/815)).
+
+- **The starter's production profile no longer loops on Sign out and Continue
+  with SSO.** `deploy/starter/nginx/foundry.conf` set
+  `X-Auth-Request-Redirect: $request_uri` on `location /oauth2/`, which
+  oauth2-proxy takes as the post-action target of a request without `rd`.
+  Foundry's **Sign out** (`/oauth2/sign_out`) therefore redirected to itself
+  until the browser gave up, and **Continue with SSO** (`/oauth2/start`)
+  returned to `/oauth2/start` after every login, starting a new one. nginx now
+  clears the header on `/oauth2/` as it already did on `/oauth2/auth`, so both
+  end at `/`; an explicit `rd` still wins. The production smoke test checks
+  both targets ([#817](https://github.com/ferrum-edge/ferrum-foundry/issues/817)).
+
+- **Stale TLS certificate dialogs no longer overwrite or delete a newer
+  revision (#801).** The managed TLS record **Delete** and the ACME
+  certificate **Replace** and **Delete** sent their write without
+  `If-Match`, so a dialog left open while another administrator rotated,
+  replaced or renamed the same fleet-global record silently overwrote or
+  deleted that newer revision. Each now re-reads the record, refuses before
+  writing if it no longer matches the row the dialog was opened on
+  (timestamps, name, fingerprint, and for ACME its domains and metadata) or
+  if the read has no strong `ETag`, and sends `If-Match` from that read, so a
+  change landing in between is refused with `412`. A refused write deletes or
+  replaces nothing, refreshes the list, and asks for a fresh decision; a
+  record deleted in the meantime is reported the same way, including for
+  Rotate.
+- **Mesh Trust no longer shows "published" before the gateway publishes
+  (#805).** The publication badge was green whenever the authority was
+  resolved, so a just-created bundle showed "published" beside "Configured:
+  no", and a rotation showed "published" while Edge still served the prior
+  revision. `GET /gateway-trust/status` reports the live generation, which
+  catches up on the control plane's next poll. The badge is now green only
+  when the status is configured for this namespace and its live bundle has
+  the stored bundle's trust domain and revision; otherwise it reads
+  "publication unconfirmed". The card shows the stored and live revisions
+  side by side and has a **Refresh status** button that re-reads both, and
+  the save confirmation no longer implies the bundle is already live.
+
+- **The proxy picker's "Search all" no longer stops on a same-millisecond
+  tie.** When the cached full proxy list and the picker's first page disagree
+  and carry the same millisecond `dataUpdatedAt`, the expanded picker now
+  re-traverses the collection instead of re-reading only the first page and
+  reporting an inconsistent catalog that needed a manual Retry. Only a
+  strictly newer full list blames the first page. The catalog test that
+  seeded an "older" list at the current millisecond now seeds it explicitly
+  older, and a forced-tie test covers the new behavior (#804).
+
 ## [1.1.0] - 2026-12-07
 
 ### Security

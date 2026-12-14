@@ -193,7 +193,10 @@ A full-replacement `PUT` treats an absent key, `null`, and an empty string
 differently, and the guided view keeps them apart. An unset field shows
 *Not set* with what the gateway does in its absence, and has an explicit control
 to set or omit it. A default is never written just because a control needed
-something to display.
+something to display. Choosing *Set a value* on an omitted enum (such as
+`rate_limiting`'s `limit_by`, `sync_mode`, or `redis_failure_policy`) selects
+the value its omission already means, so the control offers its choices and
+the configuration still means the same thing until another is chosen.
 
 ### Unsupported shapes fall back to JSON
 

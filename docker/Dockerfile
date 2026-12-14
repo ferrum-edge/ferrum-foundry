@@ -43,6 +43,8 @@ RUN apt-get update \
     libssl3t64=3.5.10-1~deb13u1 \
     openssl-provider-legacy=3.5.10-1~deb13u1 \
     libzstd1=1.5.7+dfsg-1+deb13u1 \
+    libc6=2.41-12+deb13u6 \
+    libc-bin=2.41-12+deb13u6 \
   && rm -rf /var/lib/apt/lists/* \
   && rm -rf /usr/local/lib/node_modules /usr/local/include/node /usr/local/share/doc/node \
     /opt/yarn-v* \
