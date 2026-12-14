@@ -13,6 +13,8 @@ vi.mock('@/stores/auth', () => ({ useAuth: () => ({ principal: state.principal, 
 vi.mock('@/stores/namespace', () => ({ DEFAULT_NAMESPACE: 'ferrum', useNamespace: () => ({ selectedNamespace: 'tenant-a', setNamespace: vi.fn(), replaceNamespaceIfCurrent: vi.fn() }) }));
 vi.mock('@/stores/theme', () => ({ useTheme: () => ({ theme: 'dark', toggleTheme: vi.fn() }) }));
 vi.mock('@/hooks/useBffHealth', () => ({ useBffReadiness: () => ({ data: { status: 'ready' } }) }));
+// The header's served-namespace fallback (#827) is not under test here.
+vi.mock('@/hooks/useMetrics', () => ({ useHealth: () => ({ data: undefined }) }));
 vi.mock('@/components/ui/Toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock('@/components/ui/Select', () => ({ Select: ({ options }: { options: { value: string }[] }) =>
   <div data-testid="header-names">{options.map((option) => <span key={option.value}>{option.value}</span>)}</div> }));

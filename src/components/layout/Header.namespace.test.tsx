@@ -5,11 +5,16 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { NamespaceProvider, NAMESPACE_STORAGE_KEY, useNamespace } from "@/stores/namespace";
 import { Header } from "./Header";
 
-const { list, auth } = vi.hoisted(() => ({
+const { list, getHealth, auth } = vi.hoisted(() => ({
   list: vi.fn(),
+  getHealth: vi.fn(),
   auth: { principal: { namespaces: undefined as string[] | undefined } },
 }));
 vi.mock("@/api/namespaces", () => ({ list }));
+vi.mock("@/api/metrics", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/api/metrics")>(),
+  getHealth,
+}));
 vi.mock("@/stores/auth", () => ({ useAuth: () => ({ ...auth, logout: vi.fn() }) }));
 vi.mock("@/stores/theme", () => ({
   useTheme: () => ({ theme: "dark", toggleTheme: vi.fn() }),
@@ -21,9 +26,16 @@ vi.mock("@/hooks/useBffHealth", () => ({
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 let current: ReturnType<typeof useNamespace>;
+// A selection that keeps switching would loop synchronously inside `act`;
+// failing here turns that into a test failure instead of a hang.
+let switches = 0;
 function Probe() {
   const value = useNamespace();
   useEffect(() => { current = value; });
+  useEffect(() => {
+    switches += 1;
+    if (switches > 20) throw new Error("the namespace selection keeps switching");
+  }, [value.scope.namespace]);
   return <span data-testid="scope">{value.scope.namespace}</span>;
 }
 let client: QueryClient;
@@ -55,7 +67,10 @@ beforeEach(() => {
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
+  switches = 0;
   list.mockReset();
+  getHealth.mockReset();
+  getHealth.mockResolvedValue({ status: "ok", mode: "database" });
   auth.principal.namespaces = undefined;
   localStorage.setItem(NAMESPACE_STORAGE_KEY, "retired");
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -121,6 +136,118 @@ describe("Header namespace registry reconciliation", () => {
     expect(combobox().getAttribute("title")).toBe("No namespaces available");
     expect(combobox().textContent).not.toContain("retired");
     expect(localStorage.getItem(NAMESPACE_STORAGE_KEY)).toBe("retired");
+  });
+
+  describe("an empty registry on a gateway that names the namespace it serves (#827)", () => {
+    const serving = (active: string | null) => ({
+      status: "ok", mode: "mesh",
+      namespace: { active, serving_scope: "single-namespace-data-plane", data_plane_single_namespace: true },
+    });
+
+    it("selects the served namespace for an unrestricted session", async () => {
+      list.mockResolvedValue([]);
+      getHealth.mockResolvedValue(serving("serving-tenant"));
+      await mount();
+      await waitFor(() => expect(current.scope.namespace).toBe("serving-tenant"));
+      expect(combobox().disabled).toBe(false);
+      expect(combobox().textContent).toContain("serving-tenant");
+      expect(combobox().textContent).not.toContain("No namespaces available");
+      expect(localStorage.getItem(NAMESPACE_STORAGE_KEY)).toBe("serving-tenant");
+    });
+
+    it("selects it for a session granted that namespace", async () => {
+      // The provider first binds the first grant, `other`; the header then
+      // moves it to the served namespace.
+      auth.principal.namespaces = ["other", "serving-tenant"];
+      list.mockResolvedValue([]);
+      getHealth.mockResolvedValue(serving("serving-tenant"));
+      await mount();
+      await waitFor(() => expect(current.scope.namespace).toBe("serving-tenant"));
+      expect(list).toHaveBeenCalledWith({ namespace: "other", deferQueryErrors: true });
+    });
+
+    it("keeps a namespace entered by hand after adopting the served one", async () => {
+      list.mockResolvedValue([]);
+      getHealth.mockResolvedValue(serving("serving-tenant"));
+      await mount();
+      await waitFor(() => expect(current.scope.namespace).toBe("serving-tenant"));
+      await act(async () => current.setNamespace("manual"));
+      await act(async () => { await client.refetchQueries(); });
+      await waitFor(() => expect(getHealth).toHaveBeenCalledWith(expect.objectContaining({ namespace: "manual" })));
+      expect(current.scope.namespace).toBe("manual");
+      expect(combobox().textContent).toContain("manual");
+      expect(combobox().disabled).toBe(false);
+    });
+
+    it("does not alternate between served namespaces cached under different selections", async () => {
+      // Health read under each selection names a different served namespace,
+      // as cached snapshots from before and after a gateway restart can.
+      const servedUnder: Record<string, string> = { retired: "tenant-a", "tenant-a": "tenant-b", "tenant-b": "tenant-a" };
+      list.mockResolvedValue([]);
+      getHealth.mockImplementation(async ({ namespace }: { namespace: string }) => serving(servedUnder[namespace]));
+      await mount();
+      await waitFor(() => expect(current.scope.namespace).toBe("tenant-b"));
+      for (let tick = 0; tick < 5; tick += 1) {
+        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+      }
+      expect(current.scope.namespace).toBe("tenant-b");
+      expect(getHealth.mock.calls.filter(([scope]) => scope.namespace === "tenant-b")).toHaveLength(1);
+    });
+
+    it("does not offer it while the registry read has failed", async () => {
+      list.mockRejectedValue(new Error("registry unavailable"));
+      getHealth.mockResolvedValue(serving("serving-tenant"));
+      await mount();
+      await waitFor(() => expect(client.getQueryState(["namespaces"])?.status).toBe("error"));
+      await waitFor(() => expect(client.getQueryState(["health", "retired"])?.status).toBe("success"));
+      const trigger = combobox();
+      await act(async () => {
+        trigger.focus();
+        trigger.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+      });
+      await waitFor(() => expect(trigger.getAttribute("aria-expanded")).toBe("true"));
+      const options = [...document.querySelectorAll('[role="option"]')].map((entry) => entry.textContent);
+      expect(options).toEqual(["retired"]);
+      expect(current.scope.namespace).toBe("retired");
+    });
+
+    it("does not offer it to a session without a grant for it", async () => {
+      auth.principal.namespaces = ["retired"];
+      list.mockResolvedValue([]);
+      getHealth.mockResolvedValue(serving("serving-tenant"));
+      await mount();
+      await waitFor(() => expect(getHealth).toHaveBeenCalled());
+      await waitFor(() => expect(combobox().disabled).toBe(true));
+      expect(combobox().textContent).toContain("No namespaces available");
+      expect(current.scope.namespace).toBe("retired");
+    });
+
+    it("keeps the empty state when the gateway serves no namespace", async () => {
+      list.mockResolvedValue([]);
+      getHealth.mockResolvedValue(serving(null));
+      await mount();
+      await waitFor(() => expect(getHealth).toHaveBeenCalled());
+      await waitFor(() => expect(combobox().disabled).toBe(true));
+      expect(current.scope.namespace).toBe("retired");
+    });
+
+    it("keeps the empty state when health cannot be read", async () => {
+      list.mockResolvedValue([]);
+      getHealth.mockRejectedValue(new Error("health unavailable"));
+      await mount();
+      await waitFor(() => expect(client.getQueryState(["health", "retired"])?.status).toBe("error"));
+      expect(combobox().disabled).toBe(true);
+      expect(current.scope.namespace).toBe("retired");
+    });
+
+    it("prefers a listed registry over the served namespace", async () => {
+      list.mockResolvedValue(["listed"]);
+      getHealth.mockResolvedValue(serving("serving-tenant"));
+      await mount();
+      await waitFor(() => expect(current.scope.namespace).toBe("listed"));
+      await waitFor(() => expect(getHealth).toHaveBeenCalled());
+      expect(combobox().textContent).not.toContain("serving-tenant");
+    });
   });
 
   // jsdom has no layout engine. These assertions protect the responsive
