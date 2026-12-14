@@ -62,6 +62,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with "Finish the target you are adding/editing" until the editor's
   **Add Target**, **Update Target** or **Cancel** is used.
 
+- **A stored consistent-hashing upstream with no hash key can be edited
+  without re-entering one (#822).** Edge defaults the upstream `hash_on` to
+  `ip` and treats `null`, an omitted key and `""` alike, but the form seeded
+  such an upstream's required **Hash On** field blank, so a name-only edit was
+  refused until the operator typed `ip`. The field now shows the effective
+  `ip`, and while it still reads `ip` the save writes the key back as it was
+  read (omitted, or the stored string). A new upstream, or one switched to
+  consistent hashing, still asks for a key.
+
 - **`docs/deployment.md` states the startup refusals the BFF actually makes
   (#819).** The placeholder-secret refusal covers `FERRUM_JWT_SECRET` and the
   secret the selected `FERRUM_AUTH_MODE` reads, not the other mode's secret,
@@ -75,6 +84,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that also retained another provider's block saved that provider's name into
   the selected provider and redirected discovery to a different service. It is
   now read from the selected provider's block only.
+
+- **The Dashboard no longer presents the gateway process's resource counts as
+  the selected namespace's (#826).** The Proxies, Consumers, Upstreams and
+  Plugins cards come from `/admin/metrics`, which counts the configuration the
+  gateway process has loaded (its own `FERRUM_NAMESPACE`) whatever namespace is
+  selected, but the page called itself an overview "for namespace" the
+  selection. The description now names the selection separately, and the
+  cards say which namespace they count (`/health` → `namespace.active`, now
+  refreshed on the Dashboard's metrics interval) and, when it differs, that it
+  is not the selected one.
 
 - **"Set a value" on an omitted guided enum keeps the dropdown (#803).** Opting
   in `rate_limiting`'s `limit_by`, `sync_mode`, or `redis_failure_policy` set
@@ -94,6 +113,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the proxy can protect. Foundry now sends `cleanup_orphaned_upstream=false`
   on every proxy delete, and the confirmation for a hand-managed proxy says
   that its upstream is kept. A spec-owned proxy's spec cascade is unchanged.
+
+- **On a gateway whose namespace registry is empty, the header selects the
+  namespace the gateway serves (#827).** A `mesh` gateway answers
+  `GET /namespaces` with no rows while `/health` reports the namespace it
+  serves (`namespace.active`), so the selector was disabled on "No namespaces
+  available" and every configuration page read the empty default `ferrum`.
+  When the registry read succeeds with no rows, the header now offers and
+  selects the served namespace, subject to the session's namespace grants. It
+  reads the `/health` snapshot the capability model already loads; with no
+  served namespace, or a failed health read, the empty state is unchanged.
 
 - **The mobile sidebar focus test no longer races Radix's deferred focus
   restoration.** Radix returns focus from a zero-delay timer after the dialog
@@ -115,6 +144,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cookie part. `docs/authentication.md` and `docs/deployment.md` (§3 and the
   production checklist) document the intervals
   ([#818](https://github.com/ferrum-edge/ferrum-foundry/issues/818)).
+
+- **Production `FERRUM_ADMIN_URL` examples name Ferrum Edge's admin HTTPS
+  port, `9443` (#831).** The Kubernetes example in `docs/deployment.md`, its
+  topology diagram, `docs/authentication.md`, the README production snippet,
+  `deploy/starter/.env.example` and the starter preflight's hint used
+  `https://…:9000`. Port `9000` is Edge's plaintext admin listener
+  (`FERRUM_ADMIN_HTTP_PORT`), so a deployment copied from them never became
+  Ready. The Kubernetes example now also uses the admin Service name of
+  Edge's documented chart install (`ferrum-ferrum-gateway-admin`), with a
+  comment and a note on the two admin ports.
+
+- **`docs/capabilities.md` quotes the `503` body a node agent returns for
+  configuration export (#832):** `No database configured and no cached config
+  available`, not the configured-database-failure answer.
 
 - **Graceful shutdown no longer times out on an idle keep-alive connection.**
   `server.close()` only reaps connections that are idle when it runs, so a

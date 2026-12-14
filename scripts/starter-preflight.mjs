@@ -152,7 +152,7 @@ export function checkAdminUrl(env) {
       "FERRUM_ADMIN_URL",
       FAIL,
       "not set",
-      "Set it to the gateway admin API origin, e.g. https://ferrum-admin.internal:9000",
+      "Set it to the gateway admin API origin, e.g. https://ferrum-admin.internal:9443",
     );
   }
   let url;
