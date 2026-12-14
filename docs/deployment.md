@@ -336,6 +336,20 @@ Things that are easy to get wrong:
   answers `400 Request Header Or Cookie Too Large`. Keep the scopes and group
   claims small, or move the session out of the cookie with oauth2-proxy's
   Redis session store (`--session-store-type=redis`).
+- **Re-check sessions with the identity provider.** Without
+  `--cookie-refresh` oauth2-proxy never consults the provider after login, so
+  a user it disables or demotes keeps their Foundry role until the cookie
+  expires (seven days by default). The starter refreshes a session older than
+  five minutes and expires one not refreshed for 12 hours
+  (`FOUNDRY_SESSION_REFRESH`, `FOUNDRY_SESSION_EXPIRE` in `.env`). A refresh
+  happens on the `/oauth2/auth` subrequest, so nginx must pass the new
+  `Set-Cookie` back to the browser, one header per cookie part; otherwise
+  every request after the refresh period refreshes again.
+  `deploy/starter/nginx/foundry.conf` does this with `auth_request_set` on
+  `$upstream_cookie__oauth2_proxy`, `_0` to `_3` and `add_header Set-Cookie`.
+  The provider must issue a refresh token for the starter's client (Entra ID
+  and Okta need the `offline_access` scope); without one the session simply
+  lasts until it expires.
 - **Use PKCE.** Set `OAUTH2_PROXY_CODE_CHALLENGE_METHOD=S256` (the starter's
   `oauth2-proxy.env.example` does), so each login sends a `code_challenge`
   and redeems the code with its `code_verifier`; a code intercepted on its
@@ -866,6 +880,10 @@ SBOM attestations. See [Release and supply-chain gates](release-security.md).
       is attached to that network.
 - [ ] oauth2-proxy uses PKCE (`OAUTH2_PROXY_CODE_CHALLENGE_METHOD=S256`),
       unless the identity provider does not support it.
+- [ ] oauth2-proxy refreshes sessions (`--cookie-refresh`) and expires them
+      (`--cookie-expire`) at intervals you accept as the time a disabled or
+      demoted user keeps access, the provider issues a refresh token, and the
+      proxy passes the refreshed cookie back to the browser.
 - [ ] Group-to-role mapping denies by default, so an unmapped user gets no role.
 - [ ] Every non-admin identity receives an exact `X-Ferrum-Namespaces` list.
 - [ ] `FERRUM_JWT_SECRET` is at least 32 UTF-8 bytes and

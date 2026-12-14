@@ -68,6 +68,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reach the toggle (bounded by `vi.waitFor`'s timeout), and a second case runs
   that timer 30 ms late so a non-waiting assertion fails every time (#800).
 
+- **The starter's production profile re-checks sessions with the identity
+  provider.** oauth2-proxy ran without `--cookie-refresh`, so it never
+  consulted the provider after login, and a user the provider disabled or
+  removed from a Ferrum group kept their Foundry role for the 7-day cookie
+  lifetime. `deploy/starter/compose.yaml` now refreshes a session older than
+  5 minutes (`--cookie-refresh`, `FOUNDRY_SESSION_REFRESH`) and expires one not
+  refreshed for 12 hours (`--cookie-expire`, `FOUNDRY_SESSION_EXPIRE`); a
+  disabled user is signed out on the next request after the refresh period,
+  and a demotion takes effect then. `nginx/foundry.conf` returns the refreshed
+  session cookie from the `/oauth2/auth` subrequest, one `Set-Cookie` per
+  cookie part. `docs/authentication.md` and `docs/deployment.md` (§3 and the
+  production checklist) document the intervals
+  ([#818](https://github.com/ferrum-edge/ferrum-foundry/issues/818)).
+
 - **Graceful shutdown no longer times out on an idle keep-alive connection.**
   `server.close()` only reaps connections that are idle when it runs, so a
   request in flight at `SIGTERM` finished on a keep-alive connection that the

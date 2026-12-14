@@ -76,7 +76,14 @@ loopback or private address such as `127.0.0.1` or `::1`. The container image's 
 `127.0.0.1`, so a bind to any other address needs that healthcheck overridden;
 see [Docker Compose example](deployment.md#4-docker-compose-example).
 Configure the proxy to revoke a user's session as soon as the identity provider
-disables the user.
+disables the user. The starter's oauth2-proxy re-checks each session with the
+provider once it is five minutes old (`--cookie-refresh=5m`): a disabled user
+is signed out on the next request after that, and a user removed from a
+Ferrum group gets the new role. A session that cannot be refreshed, because
+the provider issued no refresh token or cannot be reached, ends 12 hours after
+its last refresh (`--cookie-expire=12h`). Set `FOUNDRY_SESSION_REFRESH` and
+`FOUNDRY_SESSION_EXPIRE` in the starter's `.env` to change them; see
+[deployment.md](deployment.md#3-reverse-proxy-example-nginx-and-oauth2-proxy).
 
 ### Failed-authentication lockout
 

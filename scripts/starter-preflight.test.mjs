@@ -1161,6 +1161,31 @@ test("oauth2-proxy uses PKCE with S256, set where an operator can turn it off", 
   assert.doesNotMatch(flags, CODE_CHALLENGE_FLAG_PATTERN);
 });
 
+test("oauth2-proxy re-checks sessions with the provider and nginx returns the refreshed cookie", async () => {
+  // Without --cookie-refresh oauth2-proxy never consults the provider after
+  // login, so a user it disables keeps their role for the 7-day default
+  // cookie lifetime (#818).
+  const compose = await readFile(new URL("compose.yaml", STARTER), "utf8");
+  const service = compose.slice(compose.indexOf("  oauth2-proxy:"), compose.indexOf("  proxy:"));
+  assert.match(service, /^ {6}- --cookie-refresh=\$\{FOUNDRY_SESSION_REFRESH:-5m\}$/m);
+  assert.match(service, /^ {6}- --cookie-expire=\$\{FOUNDRY_SESSION_EXPIRE:-12h\}$/m);
+  const env = await readFile(new URL(".env.example", STARTER), "utf8");
+  assert.match(env, /^# FOUNDRY_SESSION_REFRESH=5m$/m);
+  assert.match(env, /^# FOUNDRY_SESSION_EXPIRE=12h$/m);
+
+  // The refresh happens on the auth subrequest: each cookie part comes back
+  // as its own Set-Cookie, or every later request refreshes again.
+  const production = await readFile(new URL("nginx/foundry.conf", STARTER), "utf8");
+  const block = locationBlock(production, "location / {", "foundry.conf");
+  for (const part of ["", "_0", "_1", "_2", "_3"]) {
+    assert.match(block, new RegExp(`auth_request_set \\$o2p_cookie${part}\\s+\\$upstream_cookie__oauth2_proxy${part};`));
+    const set = part ? `$o2p_set_cookie${part}` : "$o2p_set_cookie_whole";
+    assert.ok(block.includes(`add_header Set-Cookie ${set};`), `location / re-issues ${set}`);
+    const name = `_oauth2_proxy${part}`;
+    assert.ok(production.includes(`"${name}=$o2p_cookie${part}$o2p_cookie_attributes"`), `${name} keeps oauth2-proxy's attributes`);
+  }
+});
+
 test("oauth2-proxy trusts forwarded headers only from the stack's fixed subnet", async () => {
   const compose = await readFile(new URL("compose.yaml", STARTER), "utf8");
   const service = compose.slice(compose.indexOf("  oauth2-proxy:"), compose.indexOf("  proxy:"));
