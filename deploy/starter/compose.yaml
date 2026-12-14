@@ -129,8 +129,8 @@ services:
       - --set-xauthrequest=true
       # Session lifetime. Once a session is older than the refresh period,
       # the next request redeems its refresh token at the identity provider,
-      # which re-reads the user's groups and refuses a disabled user: the
-      # session then ends, and a demotion takes effect. A provider that is
+      # which refuses a disabled user (the session then ends) and, when the
+      # provider returns a new ID token, re-reads the user's groups. A provider that is
       # unreachable leaves the session as it is, and a session that cannot
       # be refreshed (no refresh token was issued) ends at the cookie expiry,
       # counted from the last refresh. nginx/foundry.conf passes the

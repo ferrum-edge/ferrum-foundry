@@ -1179,10 +1179,17 @@ test("oauth2-proxy re-checks sessions with the provider and nginx returns the re
   const block = locationBlock(production, "location / {", "foundry.conf");
   for (const part of ["", "_0", "_1", "_2", "_3"]) {
     assert.match(block, new RegExp(`auth_request_set \\$o2p_cookie${part}\\s+\\$upstream_cookie__oauth2_proxy${part};`));
+    // `always`: an error answer from Foundry must not drop a refresh.
     const set = part ? `$o2p_set_cookie${part}` : "$o2p_set_cookie_whole";
-    assert.ok(block.includes(`add_header Set-Cookie ${set};`), `location / re-issues ${set}`);
+    assert.ok(block.includes(`add_header Set-Cookie ${set} always;`), `location / re-issues ${set} always`);
     const name = `_oauth2_proxy${part}`;
-    assert.ok(production.includes(`"${name}=$o2p_cookie${part}$o2p_cookie_attributes"`), `${name} keeps oauth2-proxy's attributes`);
+    const map = production.slice(production.indexOf(`map "$o2p_refreshed:$o2p_cookie${part}" ${set} {`));
+    const body = map.slice(0, map.indexOf("}"));
+    assert.ok(body.includes(`"~^:"`), `${name}: no header without a refresh`);
+    // A refresh expires the parts the session no longer has, so a session
+    // that crossed 4 KB leaves no stale part (a whole cookie is read first).
+    assert.ok(body.includes(`"refreshed:" "${name}=; Path=/; Max-Age=0; HttpOnly; Secure";`), `${name} is expired when unused`);
+    assert.ok(body.includes(`default     "${name}=$o2p_cookie${part}$o2p_cookie_attributes";`), `${name} keeps oauth2-proxy's attributes`);
   }
 });
 

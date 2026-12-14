@@ -348,8 +348,11 @@ Things that are easy to get wrong:
   `deploy/starter/nginx/foundry.conf` does this with `auth_request_set` on
   `$upstream_cookie__oauth2_proxy`, `_0` to `_3` and `add_header Set-Cookie`.
   The provider must issue a refresh token for the starter's client (Entra ID
-  and Okta need the `offline_access` scope); without one the session simply
-  lasts until it expires.
+  and Okta need `offline_access` added to `--scope` in `compose.yaml`; do not
+  add it for Keycloak, where it creates offline sessions that outlive the
+  user's SSO session); without one the session simply lasts until it expires.
+  A role change takes effect on refresh only if the provider returns a new ID
+  token with the groups claim.
 - **Use PKCE.** Set `OAUTH2_PROXY_CODE_CHALLENGE_METHOD=S256` (the starter's
   `oauth2-proxy.env.example` does), so each login sends a `code_challenge`
   and redeems the code with its `code_verifier`; a code intercepted on its
