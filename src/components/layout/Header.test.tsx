@@ -16,6 +16,8 @@ vi.mock("@/stores/namespace", () => ({
 vi.mock("@/hooks/useNamespaces", () => ({
   useNamespaces: () => ({ data: ["default"] }),
 }));
+// The served-namespace fallback (#827) is covered in Header.namespace.test.tsx.
+vi.mock("@/hooks/useMetrics", () => ({ useHealth: () => ({ data: undefined }) }));
 vi.mock("@/stores/theme", () => ({
   useTheme: () => ({ theme: "dark", toggleTheme: vi.fn() }),
 }));
