@@ -35,6 +35,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **"Set a value" on an omitted guided enum keeps the dropdown (#803).** Opting
+  in `rate_limiting`'s `limit_by`, `sync_mode`, or `redis_failure_policy` set
+  it to an empty string, which the guided view took for an unmodelled spelling:
+  the editor fell back to raw JSON and allowed a save Edge refuses with `400`.
+  It now selects the value omission already means (`ip`, `local`,
+  `local_fallback`) and stays guided. The enum dropdowns are named by their
+  visible labels, and a guided checkbox with an error (the CORS
+  wildcard-origin credentials rule) carries `aria-invalid` and
+  `aria-describedby`.
+
 - **Deleting a proxy keeps its upstream (#806).** Edge's `DELETE /proxies/{id}`
   also deletes a hand-owned upstream that no other proxy or mesh route
   references, unless told not to. Confirming **Delete Proxy** therefore also
