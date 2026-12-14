@@ -403,7 +403,7 @@ npm run build
 export NODE_ENV=production
 export FERRUM_AUTH_MODE=trusted-proxy
 export FERRUM_TRUSTED_PROXY_SECRET="$(openssl rand -hex 32)" # the proxy sends it
-export FERRUM_ADMIN_URL=https://ferrum-admin.internal:9000   # https unless loopback
+export FERRUM_ADMIN_URL=https://ferrum-admin.internal:9443   # https unless loopback
 export FERRUM_JWT_SECRET="$(openssl rand -hex 32)"           # also configure this on Ferrum Edge
 export FERRUM_AUTH_LOGIN_URL=/oauth2/start
 export FERRUM_AUTH_LOGOUT_URL=/oauth2/sign_out
