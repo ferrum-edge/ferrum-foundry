@@ -54,15 +54,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the demo commands in the docs and CI now pass `--profile demo`, which never
   warns.
 
-- **The Dashboard no longer presents the gateway process's resource counts as
-  the selected namespace's (#826).** The Proxies, Consumers, Upstreams and
-  Plugins cards come from `/admin/metrics`, which counts the configuration the
-  gateway process has loaded (its own `FERRUM_NAMESPACE`) whatever namespace is
-  selected, but the page called itself an overview "for namespace" the
-  selection. The description now names the selection separately, and the
-  cards say which namespace they count (`/health` → `namespace.active`, now
-  refreshed on the Dashboard's metrics interval) and, when it differs, that it
-  is not the selected one.
+- **Saving an upstream with an unfinished target edit no longer drops it
+  (#821).** The upstream's target list is built from committed rows only, so
+  **Create Upstream** or **Update Upstream** clicked (or Enter pressed in
+  another field) while an inline **Add Target** or **Edit target** editor was
+  open saved the old list and, on create, left the page. The save is now held
+  with "Finish the target you are adding/editing" until the editor's
+  **Add Target**, **Update Target** or **Cancel** is used.
 
 - **`docs/deployment.md` states the startup refusals the BFF actually makes
   (#819).** The placeholder-secret refusal covers `FERRUM_JWT_SECRET` and the
@@ -77,6 +75,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that also retained another provider's block saved that provider's name into
   the selected provider and redirected discovery to a different service. It is
   now read from the selected provider's block only.
+
+- **The Dashboard no longer presents the gateway process's resource counts as
+  the selected namespace's (#826).** The Proxies, Consumers, Upstreams and
+  Plugins cards come from `/admin/metrics`, which counts the configuration the
+  gateway process has loaded (its own `FERRUM_NAMESPACE`) whatever namespace is
+  selected, but the page called itself an overview "for namespace" the
+  selection. The description now names the selection separately, and the
+  cards say which namespace they count (`/health` → `namespace.active`, now
+  refreshed on the Dashboard's metrics interval) and, when it differs, that it
+  is not the selected one.
 
 - **"Set a value" on an omitted guided enum keeps the dropdown (#803).** Opting
   in `rate_limiting`'s `limit_by`, `sync_mode`, or `redis_failure_policy` set
