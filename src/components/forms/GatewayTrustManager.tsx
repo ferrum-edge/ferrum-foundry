@@ -19,6 +19,7 @@ import {
   getGatewayTrustRevisionConflict,
   type GatewayTrustBundle,
   type GatewayTrustRevisionConflict,
+  type GatewayTrustStatus,
 } from "@/api/trust";
 import { useHealth } from "@/hooks/useMetrics";
 import { useCapabilities } from "@/stores/capabilities";
@@ -119,6 +120,47 @@ function countAuthorities(bundle: GatewayTrustBundle): {
   };
 }
 
+/**
+ * Whether the gateway reports the stored trust bundle as live (#805).
+ *
+ * `GET /gateway-trust/status` describes the generation that reached the
+ * live-configuration swap, not the newest stored row: a freshly committed
+ * create, rotation or revocation stays at the prior state until the control
+ * plane's next poll publishes it. So "published" is claimed only when the
+ * status is configured for this namespace and its live bundle is the stored
+ * one (same trust domain and revision). An unresolved authority stays a
+ * failure; anything else is unconfirmed, never green.
+ */
+type TrustPublication = "published" | "unresolved" | "unconfirmed";
+
+function trustPublication(
+  status: GatewayTrustStatus,
+  stored: GatewayTrustBundle | undefined,
+  namespace: string,
+): TrustPublication {
+  if (status.authority_unresolved) return "unresolved";
+  const live = status.bundle;
+  if (
+    stored &&
+    live &&
+    status.configured &&
+    status.namespace === namespace &&
+    (live.namespace ?? status.namespace) === namespace &&
+    stored.namespace === namespace &&
+    live.trust_domain === stored.trust_domain &&
+    live.revision === stored.revision
+  ) {
+    return "published";
+  }
+  return "unconfirmed";
+}
+
+const PUBLICATION_BADGE: Record<TrustPublication, { variant: "green" | "red" | "yellow"; label: string }> = {
+  published: { variant: "green", label: "published" },
+  unresolved: { variant: "red", label: "unresolved" },
+  unconfirmed: { variant: "yellow", label: "publication unconfirmed" },
+};
+
 export function GatewayTrustManager() {
   const { toast } = useToast();
   const { selectedNamespace } = useNamespace();
@@ -203,7 +245,8 @@ export function GatewayTrustManager() {
       }
       toast(
         "success",
-        `Trust bundle ${editor.mode === "create" ? "created" : "rotated"}; publication status is refreshing.`,
+        `Trust bundle ${editor.mode === "create" ? "created" : "rotated"} and stored. ` +
+          "The gateway publishes it on its next control-plane poll; refresh the publication status to confirm.",
       );
       clearEditor();
     } catch (error) {
@@ -221,6 +264,18 @@ export function GatewayTrustManager() {
   };
 
   const counts = bundle ? countAuthorities(bundle) : null;
+  // Only a current read of both sides can confirm publication: a failed or
+  // still-running refresh keeps the previous data, which may predate a newer
+  // rotation (a save invalidates the list rather than writing it).
+  const readsSettled = bundlesAvailable && resolveReadState(statusQuery) === "loaded" &&
+    !bundlesQuery.isFetching && !statusQuery.isFetching;
+  const publication: TrustPublication = status
+    ? trustPublication(
+        status,
+        readsSettled ? bundle : undefined,
+        selectedNamespace,
+      )
+    : "unconfirmed";
   // Publication numbers describe a bundle that exists. With no bundle and a
   // status that says so, the tiles and the publication card contradicted the
   // "no gateway trust bundle" state they were rendered above, so nothing is
@@ -268,13 +323,39 @@ export function GatewayTrustManager() {
           <Card className={status.process.last_failure_reason === "none" ? "" : "border-warning/40"}>
             <div className="flex items-center gap-2 flex-wrap">
               <span className="text-sm font-semibold text-text-primary">Publication status</span>
-              <Badge variant={status.authority_unresolved ? "red" : "green"}>
-                {status.authority_unresolved ? "unresolved" : "published"}
+              <Badge variant={PUBLICATION_BADGE[publication].variant}>
+                {PUBLICATION_BADGE[publication].label}
               </Badge>
               <span className="text-xs text-text-muted font-mono break-all">
                 generation {status.generation || "not published"}
               </span>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                className="ml-auto"
+                loading={statusQuery.isFetching || bundlesQuery.isFetching}
+                onClick={() => {
+                  void Promise.all([bundlesQuery.refetch(), statusQuery.refetch()]);
+                }}
+              >
+                Refresh status
+              </Button>
             </div>
+            <p className="text-xs text-text-muted mt-2">
+              Stored revision{" "}
+              <span className="font-mono">
+                {!bundlesAvailable ? "unknown" : bundle ? bundle.revision : "none"}
+              </span>
+              {" "}· live revision{" "}
+              <span className="font-mono">{status.configured && status.bundle ? status.bundle.revision : "none"}</span>
+            </p>
+            {publication === "unconfirmed" && (
+              <p className="text-xs text-warning mt-2" role="status">
+                The gateway does not yet report the stored trust bundle as live. The control plane
+                publishes stored changes on its next poll; refresh to check again.
+              </p>
+            )}
             {status.process.last_failure_reason !== "none" && (
               <p className="text-xs text-warning mt-2">
                 Last rejection: {status.process.last_failure_reason.replace(UNDERSCORES_PATTERN, " ")}
