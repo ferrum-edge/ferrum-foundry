@@ -619,6 +619,41 @@ describe('config', () => {
     }
   });
 
+  // #819: docs/deployment.md says exactly which secrets the placeholder check
+  // reads and that an empty optional variable takes its default.
+  it('checks only the active auth mode secret for placeholders, as documented', async () => {
+    const placeholder = 'replace-me-with-at-least-32-random-characters';
+
+    clearTestEnv();
+    setValidEnv({
+      FERRUM_AUTH_MODE: 'trusted-proxy',
+      FERRUM_TRUSTED_PROXY_SECRET: 'p'.repeat(40),
+      FERRUM_BFF_AUTH_TOKEN: placeholder,
+    });
+    let { loadConfig } = await loadModule();
+    expect(() => loadConfig()).not.toThrow();
+
+    clearTestEnv();
+    setValidEnv({ FERRUM_TRUSTED_PROXY_SECRET: placeholder });
+    ({ loadConfig } = await loadModule());
+    expect(() => loadConfig()).not.toThrow();
+
+    // The secret the active mode reads is always checked.
+    clearTestEnv();
+    setValidEnv({ FERRUM_BFF_AUTH_TOKEN: placeholder });
+    ({ loadConfig } = await loadModule());
+    expect(() => loadConfig()).toThrow(STILL_THE_PLACEHOLDER_PATTERN);
+  });
+
+  it('treats an empty optional variable as unset, as documented', async () => {
+    clearTestEnv();
+    setValidEnv({ FERRUM_JWT_ISSUER: '', FERRUM_JWT_ROLE: '   ' });
+    const { loadConfig } = await loadModule();
+    const config = loadConfig();
+    expect(config.jwtIssuer).toBe('ferrum-edge');
+    expect(config.jwtRole).toBe('admin');
+  });
+
   it('refuses the published development example secrets in production only', async () => {
     const examples = {
       FERRUM_JWT_SECRET: 'dev-secret-at-least-32-characters-long',
