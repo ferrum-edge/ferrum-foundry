@@ -62,6 +62,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with "Finish the target you are adding/editing" until the editor's
   **Add Target**, **Update Target** or **Cancel** is used.
 
+- **A stored consistent-hashing upstream with no hash key can be edited
+  without re-entering one (#822).** Edge defaults the upstream `hash_on` to
+  `ip` and treats `null`, an omitted key and `""` alike, but the form seeded
+  such an upstream's required **Hash On** field blank, so a name-only edit was
+  refused until the operator typed `ip`. The field now shows the effective
+  `ip`, and while it still reads `ip` the save writes the key back as it was
+  read (omitted, or the stored string). A new upstream, or one switched to
+  consistent hashing, still asks for a key.
+
 - **`docs/deployment.md` states the startup refusals the BFF actually makes
   (#819).** The placeholder-secret refusal covers `FERRUM_JWT_SECRET` and the
   secret the selected `FERRUM_AUTH_MODE` reads, not the other mode's secret,
@@ -75,6 +84,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that also retained another provider's block saved that provider's name into
   the selected provider and redirected discovery to a different service. It is
   now read from the selected provider's block only.
+
+- **The Dashboard no longer presents the gateway process's resource counts as
+  the selected namespace's (#826).** The Proxies, Consumers, Upstreams and
+  Plugins cards come from `/admin/metrics`, which counts the configuration the
+  gateway process has loaded (its own `FERRUM_NAMESPACE`) whatever namespace is
+  selected, but the page called itself an overview "for namespace" the
+  selection. The description now names the selection separately, and the
+  cards say which namespace they count (`/health` → `namespace.active`, now
+  refreshed on the Dashboard's metrics interval) and, when it differs, that it
+  is not the selected one.
 
 - **"Set a value" on an omitted guided enum keeps the dropdown (#803).** Opting
   in `rate_limiting`'s `limit_by`, `sync_mode`, or `redis_failure_policy` set
