@@ -41,6 +41,7 @@ import { isPlaceholderSecret, isPublishedDevelopmentSecret } from "../shared/pub
 const TLS_ERROR_CODE_PATTERN = /CERT|SELF_SIGNED|UNABLE_TO_VERIFY|altnames/i;
 const ABSOLUTE_HTTP_URL_PATTERN = /^https?:\/\/[^/]/i;
 const INLINE_COMMENT_PATTERN = /\s+#.*$/;
+const PROXY_LOGOUT_LINE_PATTERN = /^\s*(?:export\s+)?OAUTH2_PROXY_BACKEND_LOGOUT_URL\s*=(.*)$/;
 
 export const PASS = "pass";
 export const FAIL = "fail";
@@ -650,6 +651,24 @@ export function composeEnvValue(value) {
 }
 
 /**
+ * `OAUTH2_PROXY_BACKEND_LOGOUT_URL` as oauth2-proxy receives it from
+ * `oauth2-proxy.env`: the last assignment wins, an `export ` prefix is
+ * allowed, and comments and empty quotes read as unset. A value Compose would
+ * interpolate (`$` outside single quotes) cannot be resolved from here, so it
+ * reads as unset too: the warning then stays, which is the safe direction.
+ */
+export function oauth2ProxyLogoutUrl(text) {
+  let raw;
+  for (const line of text.split("\n")) {
+    const match = PROXY_LOGOUT_LINE_PATTERN.exec(line);
+    if (match) raw = match[1].trim();
+  }
+  if (!raw) return "";
+  const value = composeEnvValue(raw);
+  return !raw.startsWith("'") && value.includes("$") ? "" : value;
+}
+
+/**
  * Production profile only (#820). `/oauth2/sign_out` clears only
  * oauth2-proxy's cookie; unless oauth2-proxy calls the identity provider's
  * logout itself (`OAUTH2_PROXY_BACKEND_LOGOUT_URL`) or the sign-out redirects
@@ -784,13 +803,13 @@ if (
   // file that cannot be read leaves the setting unknown, so the warning stands.
   let proxyEnvUnreadable;
   if (profile === "production") {
-    let proxyEnv = {};
+    let proxyEnvText = "";
     try {
-      proxyEnv = parseEnvFile(await readFile(join(dirname(envPath), "oauth2-proxy.env"), "utf8"));
+      proxyEnvText = await readFile(join(dirname(envPath), "oauth2-proxy.env"), "utf8");
     } catch (error) {
       if (error.code !== "ENOENT") proxyEnvUnreadable = error.code ?? "unreadable";
     }
-    env.OAUTH2_PROXY_BACKEND_LOGOUT_URL = composeEnvValue(proxyEnv.OAUTH2_PROXY_BACKEND_LOGOUT_URL);
+    env.OAUTH2_PROXY_BACKEND_LOGOUT_URL = oauth2ProxyLogoutUrl(proxyEnvText);
   }
 
   const report = await runPreflight(env, {}, { profile, proxyEnvUnreadable });

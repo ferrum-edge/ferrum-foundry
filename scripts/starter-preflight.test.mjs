@@ -23,6 +23,7 @@ import {
   checkTrustBoundary,
   composeEnvValue,
   createGatewayFetch,
+  oauth2ProxyLogoutUrl,
   parseEnvFile,
   runPreflight,
   verdictForForgedProbe,
@@ -1277,6 +1278,17 @@ test("the oauth2-proxy logout setting is read as Compose reads its env file", ()
   assert.equal(composeEnvValue("https://idp.example.com/logout # keycloak"), "https://idp.example.com/logout");
   assert.equal(composeEnvValue("'https://idp.example.com/a#b' # x"), "https://idp.example.com/a#b");
   assert.equal(composeEnvValue("https://idp.example.com/a#b"), "https://idp.example.com/a#b");
+  const url = "https://idp.example.com/logout?id_token_hint={id_token}";
+  assert.equal(oauth2ProxyLogoutUrl(""), "");
+  assert.equal(oauth2ProxyLogoutUrl(`OAUTH2_PROXY_BACKEND_LOGOUT_URL=${url}\n`), url);
+  assert.equal(oauth2ProxyLogoutUrl(`export OAUTH2_PROXY_BACKEND_LOGOUT_URL=${url}\n`), url);
+  assert.equal(oauth2ProxyLogoutUrl(`# OAUTH2_PROXY_BACKEND_LOGOUT_URL=${url}\n`), "");
+  assert.equal(
+    oauth2ProxyLogoutUrl(`OAUTH2_PROXY_BACKEND_LOGOUT_URL=${url}\nOAUTH2_PROXY_BACKEND_LOGOUT_URL=\n`),
+    "",
+  );
+  // Interpolated by Compose, so unknown here: read as unset and keep warning.
+  assert.equal(oauth2ProxyLogoutUrl("OAUTH2_PROXY_BACKEND_LOGOUT_URL=${IDP_LOGOUT_URL:-}\n"), "");
 });
 
 test("only the production profile runs the IdP sign-out check, and it fails nothing", async () => {
