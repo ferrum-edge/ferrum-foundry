@@ -89,6 +89,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   side by side and has a **Refresh status** button that re-reads both, and
   the save confirmation no longer implies the bundle is already live.
 
+- **The proxy picker's "Search all" no longer stops on a same-millisecond
+  tie.** When the cached full proxy list and the picker's first page disagree
+  and carry the same millisecond `dataUpdatedAt`, the expanded picker now
+  re-traverses the collection instead of re-reading only the first page and
+  reporting an inconsistent catalog that needed a manual Retry. Only a
+  strictly newer full list blames the first page. The catalog test that
+  seeded an "older" list at the current millisecond now seeds it explicitly
+  older, and a forced-tie test covers the new behavior (#804).
+
 ## [1.1.0] - 2026-12-07
 
 ### Security

@@ -223,9 +223,13 @@ export function useProxyCatalog(expanded: boolean): ProxyCatalog {
     void refetchPage({ cancelRefetch: false });
     void refetchAll({ cancelRefetch: false });
   }, [refetchAll, refetchPage]);
+  // Timestamps have millisecond resolution, so a tie does not say which read
+  // is older (#804). Only a strictly newer list blames the page; on a tie the
+  // operator asked for the whole collection, so the traversal is read again.
+  const fullListStrictlyNewer = everything.dataUpdatedAt > firstPage.dataUpdatedAt;
   const repair: "all" | "page" | null = !traversing || fullListValid || repairSpent
     ? null
-    : everything.data !== undefined && !fullListInvalidated && fullListNewer
+    : everything.data !== undefined && !fullListInvalidated && fullListStrictlyNewer
       ? "page"
       : "all";
   const repairDataPresent = everything.data !== undefined;
