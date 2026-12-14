@@ -245,6 +245,51 @@ describe("TargetForm inside the upstream payload editor", () => {
     expect(ui.host.textContent).toContain("backup:9090");
   });
 
+  describe("a stored keyless consistent-hashing upstream hashes on ip (#822)", () => {
+    // Edge defaults the upstream key to `ip` and treats null, omitted and ""
+    // alike, so a name-only edit must not demand a key, and the save keeps
+    // the stored representation. A click on the submit button exercises the
+    // field's native `required` validation.
+    it.each<[string, Partial<Upstream>, Partial<UpstreamCreate>]>([
+      ["null", { hash_on: null }, {}],
+      ["omitted", {}, {}],
+      ["empty", { hash_on: "" }, { hash_on: "" }],
+      ["explicit ip", { hash_on: "ip" }, { hash_on: "ip" }],
+    ])("renames one whose key is %s", async (_case, stored, kept) => {
+      await mount({ ...initial, algorithm: "consistent_hashing", ...stored });
+      expect(inputByLabel(ui.host, "Hash On").value).toBe("ip");
+      await fill(inputByLabel(ui.host, "Name"), "Renamed");
+      await click("Update Upstream", ui.host);
+      expect(submit).toHaveBeenCalledOnce();
+      const payload = submit.mock.calls[0][0];
+      expect(payload.name).toBe("Renamed");
+      expect(payload.algorithm).toBe("consistent_hashing");
+      if ("hash_on" in kept) expect(payload.hash_on).toBe(kept.hash_on);
+      else expect(payload).not.toHaveProperty("hash_on");
+    });
+
+    it("writes a key the operator types instead of the stored default", async () => {
+      await mount({ ...initial, algorithm: "consistent_hashing", hash_on: null });
+      await fill(inputByLabel(ui.host, "Hash On"), " header:x-user ");
+      await click("Update Upstream", ui.host);
+      expect(submit.mock.calls[0][0].hash_on).toBe("header:x-user");
+    });
+
+    it("still asks for a key after switching an upstream to consistent hashing", async () => {
+      await mount(initial);
+      await selectOption("Algorithm", "Consistent Hashing");
+      expect(inputByLabel(ui.host, "Hash On").value).toBe("");
+      await click("Update Upstream", ui.host);
+      expect(submit).not.toHaveBeenCalled();
+    });
+
+    it("still asks for a key on a new consistent-hashing upstream", async () => {
+      await mount();
+      await selectOption("Algorithm", "Consistent Hashing");
+      expect(inputByLabel(ui.host, "Hash On").value).toBe("");
+    });
+  });
+
   describe("hash settings follow the algorithm that reads them", () => {
     it("drops the hash key and cookie config after switching away from consistent hashing", async () => {
       await mount({

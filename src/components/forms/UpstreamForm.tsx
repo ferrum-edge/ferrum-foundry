@@ -286,6 +286,23 @@ function upstreamHashSettings(
 }
 
 /**
+ * The upstream `hash_on` a save writes. A key seeded as the effective `ip` of
+ * a stored keyless consistent-hashing upstream, and still `ip`, is written
+ * back as it was read: omitted for `null` or an absent key, otherwise the
+ * stored string. Any other key is trimmed, and a blank one is omitted.
+ */
+function hashOnForSubmit(
+  hashOn: string,
+  storedDefault: { value: string | null | undefined } | undefined,
+): { hash_on?: string } {
+  const key = hashOn.trim();
+  if (storedDefault && key === "ip") {
+    return typeof storedDefault.value === "string" ? { hash_on: storedDefault.value } : {};
+  }
+  return key ? { hash_on: key } : {};
+}
+
+/**
  * A status-code list resolved for submit. A hidden field (non-HTTP probe)
  * that does not parse keeps its seeded list; validate() has already rejected
  * an invalid visible field.
@@ -400,7 +417,20 @@ export function UpstreamForm({
   const [algorithm, setAlgorithm] = useState<Upstream["algorithm"]>(
     initialData?.algorithm ?? "round_robin",
   );
-  const [hashOn, setHashOn] = useState(initialData?.hash_on ?? "");
+  // A stored consistent-hashing upstream with no key (`null`, omitted or
+  // `""`) hashes on the client IP: Edge's schema defaults the key to `ip` and
+  // its runtime treats all three alike. Show that effective `ip`, so the
+  // required field does not block an unrelated edit (#822), and write the
+  // stored representation back while the field still reads `ip`. A new
+  // upstream, or one switched to consistent hashing, still asks for a key.
+  const [storedDefaultHashOn] = useState<{ value: string | null | undefined } | undefined>(() =>
+    initialData?.algorithm === "consistent_hashing" && !(initialData.hash_on ?? "").trim()
+      ? { value: initialData.hash_on }
+      : undefined,
+  );
+  const [hashOn, setHashOn] = useState(
+    storedDefaultHashOn ? "ip" : initialData?.hash_on ?? "",
+  );
 
   /* ---------- Targets ---------- */
   // Each local target carries a stable id for its row and its open editor, so
@@ -741,7 +771,7 @@ export function UpstreamForm({
       targets,
       algorithm,
       ...(name.trim() && { name: name.trim() }),
-      ...(hashSettings.hashKey && hashOn.trim() && { hash_on: hashOn.trim() }),
+      ...(hashSettings.hashKey && hashOnForSubmit(hashOn, storedDefaultHashOn)),
       ...(hashOnCookie && { hash_on_cookie_config: hashOnCookie }),
       ...(healthChecks && { health_checks: healthChecks }),
       ...(serviceDiscovery && { service_discovery: serviceDiscovery }),

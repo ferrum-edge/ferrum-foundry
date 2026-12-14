@@ -54,6 +54,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the demo commands in the docs and CI now pass `--profile demo`, which never
   warns.
 
+- **A stored consistent-hashing upstream with no hash key can be edited
+  without re-entering one (#822).** Edge defaults the upstream `hash_on` to
+  `ip` and treats `null`, an omitted key and `""` alike, but the form seeded
+  such an upstream's required **Hash On** field blank, so a name-only edit was
+  refused until the operator typed `ip`. The field now shows the effective
+  `ip`, and while it still reads `ip` the save writes the key back as it was
+  read (omitted, or the stored string). A new upstream, or one switched to
+  consistent hashing, still asks for a key.
+
 - **`docs/deployment.md` states the startup refusals the BFF actually makes
   (#819).** The placeholder-secret refusal covers `FERRUM_JWT_SECRET` and the
   secret the selected `FERRUM_AUTH_MODE` reads, not the other mode's secret,
