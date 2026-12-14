@@ -117,6 +117,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   end at `/`; an explicit `rd` still wins. The production smoke test checks
   both targets ([#817](https://github.com/ferrum-edge/ferrum-foundry/issues/817)).
 
+- **A gateway's `501` refusal of an ACME order is reported as a refusal.** The
+  published Edge images are built without Edge's optional `acme` feature and
+  answer every ACME order creation, finalization and renewal with
+  `501 Not Implemented`. Foundry classified any status of 500 or above as an
+  unknown outcome, so it hid the gateway's message, warned that the order might
+  exist and kept **Create Order** disabled. A `501` is now a definite refusal
+  that shows the gateway's message and latches nothing. The README and
+  `docs/compatibility.md` say that ACME orders need an Edge build with the
+  `acme` feature ([#816](https://github.com/ferrum-edge/ferrum-foundry/issues/816)).
+
 - **Stale TLS certificate dialogs no longer overwrite or delete a newer
   revision (#801).** The managed TLS record **Delete** and the ACME
   certificate **Replace** and **Delete** sent their write without
