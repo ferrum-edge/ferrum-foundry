@@ -35,6 +35,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **The starter says that Sign out leaves the identity provider signed in,
+  and how to end that session (#820).** `/oauth2/sign_out` clears only
+  oauth2-proxy's cookie, so with Keycloak, Entra, Okta or another provider
+  that keeps a session, the next **Continue with SSO** signed the same user
+  back in without a password. `oauth2-proxy.env.example` now documents
+  `OAUTH2_PROXY_BACKEND_LOGOUT_URL` (commented, with Keycloak's endpoint as the
+  example), and the starter README, `docs/deployment.md` §3 and the production
+  checklist explain it, the browser-redirect alternative
+  (`FERRUM_AUTH_LOGOUT_URL=/oauth2/sign_out?rd=...` with `{id_token}`) for
+  providers such as Okta, and that oauth2-proxy and nginx must be recreated,
+  not restarted, to pick it up. No default changes: the logout endpoint is
+  provider-specific and not required. Instead the starter preflight, for the
+  production profile, prints a non-fatal `WARN` (exit code unchanged) when
+  neither `OAUTH2_PROXY_BACKEND_LOGOUT_URL` (read from `oauth2-proxy.env` next
+  to the `--env` file) nor an absolute `rd=` URL on `FERRUM_AUTH_LOGOUT_URL` is
+  set. The preflight takes `--profile production|demo` (default `production`);
+  the demo commands in the docs and CI now pass `--profile demo`, which never
+  warns.
+
 - **`docs/deployment.md` states the startup refusals the BFF actually makes
   (#819).** The placeholder-secret refusal covers `FERRUM_JWT_SECRET` and the
   secret the selected `FERRUM_AUTH_MODE` reads, not the other mode's secret,

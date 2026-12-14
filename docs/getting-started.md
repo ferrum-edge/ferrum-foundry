@@ -57,7 +57,7 @@ instead and use `--profile production`; see the
 (cd ../.. && npm ci)   # once per checkout: the dependencies the preflight imports
 FERRUM_ADMIN_URL=http://127.0.0.1:9000 \
 FOUNDRY_PREFLIGHT_URL=http://127.0.0.1:8088 \
-node ../../scripts/starter-preflight.mjs --env .env
+node ../../scripts/starter-preflight.mjs --env .env --profile demo
 ```
 
 These are the demo stack's URLs. For your own gateway, run the preflight as
@@ -74,6 +74,11 @@ The preflight checks:
   header. The forged request is one the BFF would serve if it arrived intact:
   the real proof secret, an admin role, and `FERRUM_NAMESPACE` both granted and
   selected.
+
+With `--profile production` (the default) it also warns, without failing,
+when **Sign out** would end only the proxy session and leave the identity
+provider signed in (see the
+[deployment guide](deployment.md#3-reverse-proxy-example-nginx-and-oauth2-proxy)).
 
 It writes nothing and prints no secret.
 

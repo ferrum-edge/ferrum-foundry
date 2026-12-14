@@ -550,7 +550,7 @@ jobs:
           # the published loopback port rather than the compose network alias.
           FERRUM_ADMIN_URL: http://127.0.0.1:9000
           FOUNDRY_PREFLIGHT_URL: http://127.0.0.1:8088
-        run: node ../../scripts/starter-preflight.mjs --env .env
+        run: node ../../scripts/starter-preflight.mjs --env .env --profile demo
 
       - name: First-success walkthrough
         working-directory: deploy/starter

@@ -71,7 +71,7 @@ docker compose --profile demo up -d
 (cd ../.. && npm ci)   # once per checkout: the dependencies the preflight imports
 FERRUM_ADMIN_URL=http://127.0.0.1:9000 \
 FOUNDRY_PREFLIGHT_URL=http://127.0.0.1:8088 \
-node ../../scripts/starter-preflight.mjs --env .env
+node ../../scripts/starter-preflight.mjs --env .env --profile demo
 ```
 
 Run these from `deploy/starter`. `bootstrap-demo.sh` needs `openssl`; the
@@ -186,7 +186,7 @@ keep the identities apart.
    docker compose --profile production up -d
    (cd ../.. && npm ci)   # once per checkout: the dependencies the preflight imports
    FOUNDRY_PREFLIGHT_URL=https://foundry.example.com \
-   node ../../scripts/starter-preflight.mjs --env .env
+   node ../../scripts/starter-preflight.mjs --env .env --profile production
    ```
 
    Set `FOUNDRY_PREFLIGHT_URL` to the public URL browsers use. The preflight
@@ -284,6 +284,37 @@ keep the identities apart.
   `oauth2-proxy.env` (an empty value also turns it off) and restart
   oauth2-proxy. Logins then rely on the client secret alone to redeem a code.
   Do not switch to `plain`, which sends the verifier itself as the challenge.
+- **Signing out of the identity provider.** Foundry's **Sign out**
+  (`/oauth2/sign_out`) clears only oauth2-proxy's session cookie. The
+  identity provider's own session survives, so on a provider that keeps one
+  (Keycloak, Entra, Okta, ...) the next **Continue with SSO** signs the same
+  user back in without a password, with their role. On a shared or kiosk
+  browser that hands the next person the previous user's session. End the
+  provider session as your provider's logout documentation requires, and test
+  it:
+  - **Server-side**, for a provider whose logout endpoint accepts a call from
+    oauth2-proxy with the ID token (Keycloak does): set
+    `OAUTH2_PROXY_BACKEND_LOGOUT_URL` in `oauth2-proxy.env` (the example file
+    shows Keycloak's, with `{id_token}` as the `id_token_hint`).
+  - **In the browser**, for a provider whose session lives only in a browser
+    cookie (Okta, for example): send the browser to the provider's
+    `end_session_endpoint` after oauth2-proxy signs it out. Set
+    `FERRUM_AUTH_LOGOUT_URL` in `.env` to `/oauth2/sign_out?rd=` followed by
+    the URL-encoded logout URL, with `id_token_hint=%7Bid_token%7D` in it;
+    oauth2-proxy replaces `{id_token}` with the session's ID token. Allow
+    the provider's host as a redirect target with
+    `OAUTH2_PROXY_WHITELIST_DOMAINS` in `oauth2-proxy.env`.
+
+  The production preflight warns, without failing, while neither is set
+  (`OAUTH2_PROXY_BACKEND_LOGOUT_URL` in `oauth2-proxy.env`, or an absolute
+  URL in `rd` on `FERRUM_AUTH_LOGOUT_URL`). Leaving both unset is a choice
+  you can make where every browser that reaches Foundry is single-user.
+
+  Environment files are read when a container is created, so after editing
+  `oauth2-proxy.env` or `.env` recreate the services that read them, and nginx
+  with them, since it resolves `oauth2-proxy` once at startup:
+  `docker compose --profile production up -d --force-recreate oauth2-proxy foundry proxy`.
+  `docker compose restart` keeps the old values.
 - **The network range.** If `10.73.88.0/24` overlaps another Docker network,
   `up` fails with an overlapping-pool error; if it overlaps a LAN or VPN the
   host reaches, the containers lose their route to it. Set
