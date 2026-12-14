@@ -41,8 +41,10 @@ export function Header({
   // a mesh sidecar answers `GET /namespaces` with no rows (#827). Its own
   // `/health` names the namespace it serves (the same query the capability
   // model reads, so no extra request), so a registry that was read and is
-  // empty offers that one instead of nothing. Grants still apply. A pending or
-  // failed registry read is not an empty registry and offers nothing extra.
+  // empty offers that one instead of nothing. Grants still apply. A registry
+  // never read successfully (loading, or a failed first read) is not an empty
+  // registry and offers nothing extra; during a later refetch the last
+  // successful list stands, as it does for a non-empty registry.
   const servedNamespace = useHealth().data?.namespace?.active ?? undefined;
   const grants = principal?.namespaces;
   const servedFallback =

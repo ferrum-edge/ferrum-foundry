@@ -494,9 +494,10 @@ carries.
   registry does not list (a `mesh` gateway answers with no rows) is offered
   the namespace its `/health` reports as `namespace.active` instead, subject
   to the same grants, and selects it once; a namespace then entered by hand
-  in Settings stays selected. A pending or failed registry read offers
-  nothing extra. With no rows and no served namespace (or no health read),
-  the selector reads "No namespaces available" and the binding stays.
+  in Settings stays selected. A registry that has not been read successfully
+  yet offers nothing extra; during a refetch the last successful list
+  stands. With no rows and no served namespace (or no health read), the
+  selector reads "No namespaces available" and the binding stays.
 - `localStorage` (`ferrum:namespace`) holds a *preference*, not the active
   namespace. It is read once when a tab loads and written when the user
   switches. Cross-tab `storage` events are ignored, so another tab's switch
