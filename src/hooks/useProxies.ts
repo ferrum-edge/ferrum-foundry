@@ -31,9 +31,12 @@ import {
 
 /**
  * `DELETE /proxies/{id}` cascades: the proxy's plugin configs (spec-owned and
- * hand-added), an owning API spec row, and a last-referenced hand-owned
- * upstream that is orphan-cleaned. The proxy's own detail entry is retired by
- * exact id; the cascaded kinds have no client-known ids, so they go by prefix.
+ * hand-added), an owning API spec row, and that spec's generated upstreams.
+ * `proxies.remove` keeps a hand-owned upstream (`cleanup_orphaned_upstream=
+ * false`, #806), but upstreams stay listed: the spec cascade can still remove
+ * one, and every remaining upstream's reference count changed. The proxy's
+ * own detail entry is retired by exact id; the cascaded kinds have no
+ * client-known ids, so they go by prefix.
  */
 const PROXY_DELETE_CASCADE: readonly CascadeKind[] = [
   "pluginConfig",
@@ -220,9 +223,13 @@ export function useProxyCatalog(expanded: boolean): ProxyCatalog {
     void refetchPage({ cancelRefetch: false });
     void refetchAll({ cancelRefetch: false });
   }, [refetchAll, refetchPage]);
+  // Timestamps have millisecond resolution, so a tie does not say which read
+  // is older (#804). Only a strictly newer list blames the page; on a tie the
+  // operator asked for the whole collection, so the traversal is read again.
+  const fullListStrictlyNewer = everything.dataUpdatedAt > firstPage.dataUpdatedAt;
   const repair: "all" | "page" | null = !traversing || fullListValid || repairSpent
     ? null
-    : everything.data !== undefined && !fullListInvalidated && fullListNewer
+    : everything.data !== undefined && !fullListInvalidated && fullListStrictlyNewer
       ? "page"
       : "all";
   const repairDataPresent = everything.data !== undefined;

@@ -518,4 +518,59 @@ describe("guided configuration", () => {
       "Never displayed after saving. Enter a value, or omit this field to leave it unset.",
     );
   });
+
+  // #803: opting an omitted enum in must keep the guided control and offer a
+  // value Edge accepts, never an empty string that drops into raw JSON.
+  it.each([
+    ["Limit by", "limit_by", "ip"],
+    ["Sync mode", "sync_mode", "local"],
+    ["When Redis is unreachable", "redis_failure_policy", "local_fallback"],
+  ])(
+    "sets an omitted %s enum to its documented default, staying guided (#803)",
+    async (label, key, expected) => {
+      const config = { limits: [{ scope: "default", requests_per_second: 8 }] };
+      await renderForm("rate_limiting", config);
+      const fieldLabel = [...host.querySelectorAll("label")].find(
+        (element) => element.textContent?.trim() === label,
+      );
+      const setValueButton = fieldLabel?.parentElement?.querySelector("button");
+      expect(setValueButton?.textContent?.trim()).toBe("Set a value");
+      await act(async () => setValueButton?.click());
+
+      expect(host.textContent).not.toContain("Guided fields are unavailable");
+      expect(configJsonField()).toBeNull();
+      // The enum trigger is named by its visible label, not its selected value.
+      const trigger = host.querySelector<HTMLElement>(
+        `[role="combobox"][aria-labelledby="${fieldLabel!.id}"]`,
+      );
+      expect(fieldLabel!.id).not.toBe("");
+      expect(trigger).not.toBeNull();
+
+      await submit();
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({ config: { ...config, [key]: expected } }),
+        undefined,
+      );
+
+      // Omitting it again removes the key.
+      onSubmit.mockClear();
+      await act(async () => setValueButton?.click());
+      await submit();
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({ config }),
+        undefined,
+      );
+    },
+  );
+
+  it("links the CORS credentials checkbox to its wildcard-origin error (#803)", async () => {
+    await renderForm("cors", { allowed_origins: ["*"], allow_credentials: true });
+    const checkbox = labelledControl("Allow credentials") as HTMLInputElement;
+    const alert = [...host.querySelectorAll<HTMLElement>('[role="alert"]')].find((element) =>
+      element.textContent?.includes("wildcard origin"),
+    );
+    expect(alert).toBeTruthy();
+    expect(checkbox.getAttribute("aria-invalid")).toBe("true");
+    expect(checkbox.getAttribute("aria-describedby")?.split(" ")).toContain(alert!.id);
+  });
 });

@@ -48,7 +48,14 @@ async function mount() {
 }
 
 describe("mobile sidebar keyboard behavior", () => {
-  it("contains focus while open and returns it to the toggle after Escape", async () => {
+  // Radix restores focus from a zero-delay timer after the dialog unmounts,
+  // so the dialog can be gone before focus is back on the toggle (#800). The
+  // "late" case runs that timer 30 ms late, as on a busy CI worker, so an
+  // assertion that does not wait for the focus fails every time.
+  it.each([
+    ["promptly", 0],
+    ["late", 30],
+  ])("contains focus while open and returns it to the toggle after Escape (restored %s)", async (_when, lateMs) => {
     await mount();
     const toggle = button("Toggle sidebar");
     await act(async () => {
@@ -69,12 +76,22 @@ describe("mobile sidebar keyboard behavior", () => {
     });
     expect(dialog?.contains(document.activeElement)).toBe(true);
 
-    await act(async () => {
-      dialog?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-    });
+    const realSetTimeout = globalThis.setTimeout;
+    const delayed = lateMs > 0
+      ? vi.spyOn(globalThis, "setTimeout").mockImplementation(((
+        handler: () => void, ms?: number, ...args: unknown[]
+      ) => realSetTimeout(handler, ms || lateMs, ...args)) as typeof setTimeout)
+      : undefined;
+    try {
+      await act(async () => {
+        dialog?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      });
+    } finally {
+      delayed?.mockRestore();
+    }
     expect(document.querySelector('[role="dialog"]')).toBeNull();
-    expect(document.activeElement).toBe(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    await vi.waitFor(() => expect(document.activeElement).toBe(toggle));
   });
 
   it("hides fleet-wide navigation from namespace-scoped principals", async () => {
