@@ -163,6 +163,14 @@ e2e/production-smoke/run.sh down
   where the redirect stays `/` and the log names neither. Docker allocates
   that network's subnet, and the check fails before the probe unless it is
   disjoint from the trusted range.
+- sessions are refreshed at the provider (`configure` shortens
+  `FOUNDRY_SESSION_REFRESH` to 20 s): past that period a page load returns
+  each new session cookie part on its own `Set-Cookie`, a split session
+  included, the role is unchanged, and the next request refreshes nothing (the
+  browser kept the new cookie). After the mock provider restarts, which makes
+  it refuse the session's refresh token as a provider does for a disabled
+  user, the next page load past the period goes to sign-in, clears every
+  session cookie part, and an API call gets `401`. This runs last, because the restart ends every session.
 
 Every forwarded and identity value the probes forge carries a marker string,
 except the role, which is an enum; `X-Ferrum-Role` is checked by absence at

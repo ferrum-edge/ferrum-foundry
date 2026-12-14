@@ -1161,6 +1161,43 @@ test("oauth2-proxy uses PKCE with S256, set where an operator can turn it off", 
   assert.doesNotMatch(flags, CODE_CHALLENGE_FLAG_PATTERN);
 });
 
+test("oauth2-proxy re-checks sessions with the provider and nginx returns the refreshed cookie", async () => {
+  // Without --cookie-refresh oauth2-proxy never consults the provider after
+  // login, so a user it disables keeps their role for the 7-day default
+  // cookie lifetime (#818).
+  const compose = await readFile(new URL("compose.yaml", STARTER), "utf8");
+  const service = compose.slice(compose.indexOf("  oauth2-proxy:"), compose.indexOf("  proxy:"));
+  assert.match(service, /^ {6}- --cookie-refresh=\$\{FOUNDRY_SESSION_REFRESH:-5m\}$/m);
+  assert.match(service, /^ {6}- --cookie-expire=\$\{FOUNDRY_SESSION_EXPIRE:-12h\}$/m);
+  const env = await readFile(new URL(".env.example", STARTER), "utf8");
+  assert.match(env, /^# FOUNDRY_SESSION_REFRESH=5m$/m);
+  assert.match(env, /^# FOUNDRY_SESSION_EXPIRE=12h$/m);
+
+  // The refresh happens on the auth subrequest: each cookie part comes back
+  // as its own Set-Cookie, or every later request refreshes again.
+  const production = await readFile(new URL("nginx/foundry.conf", STARTER), "utf8");
+  const block = locationBlock(production, "location / {", "foundry.conf");
+  for (const part of ["", "_0", "_1", "_2", "_3"]) {
+    assert.match(block, new RegExp(`auth_request_set \\$o2p_cookie${part}\\s+\\$upstream_cookie__oauth2_proxy${part};`));
+    // `always`: an error answer from Foundry must not drop a refresh.
+    const set = part ? `$o2p_set_cookie${part}` : "$o2p_set_cookie_whole";
+    assert.ok(block.includes(`add_header Set-Cookie ${set} always;`), `location / re-issues ${set} always`);
+    // A refused refresh ends in @signin, which must pass the cleared session on.
+    const signin = locationBlock(production, "location @signin {", "foundry.conf");
+    assert.ok(signin.includes(`add_header Set-Cookie ${set} always;`), `@signin re-issues ${set} always`);
+    const name = `_oauth2_proxy${part}`;
+    const map = production.slice(production.indexOf(`map "$o2p_refreshed:$o2p_cookie${part}" ${set} {`));
+    const body = map.slice(0, map.indexOf("}"));
+    assert.ok(body.includes(`"~^:"`), `${name}: no header without a refresh`);
+    // A refresh expires the parts the session no longer has, so a session
+    // that crossed 4 KB leaves no stale part (a whole cookie is read first).
+    assert.ok(body.includes(`"refreshed:" "${name}=; Path=/; Max-Age=0; HttpOnly; Secure";`), `${name} is expired when unused`);
+    // A session oauth2-proxy refreshed and then cleared is never handed back.
+    assert.ok(body.includes(`"~^cleared:" "${name}=; Path=/; Max-Age=0; HttpOnly; Secure";`), `${name} is expired when cleared`);
+    assert.ok(body.includes(`default     "${name}=$o2p_cookie${part}$o2p_cookie_attributes";`), `${name} keeps oauth2-proxy's attributes`);
+  }
+});
+
 test("oauth2-proxy trusts forwarded headers only from the stack's fixed subnet", async () => {
   const compose = await readFile(new URL("compose.yaml", STARTER), "utf8");
   const service = compose.slice(compose.indexOf("  oauth2-proxy:"), compose.indexOf("  proxy:"));

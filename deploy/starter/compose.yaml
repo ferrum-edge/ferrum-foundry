@@ -127,6 +127,17 @@ services:
       - --allowed-group=ferrum-operators
       - --allowed-group=ferrum-viewers
       - --set-xauthrequest=true
+      # Session lifetime. Once a session is older than the refresh period,
+      # the next request redeems its refresh token at the identity provider,
+      # which refuses a disabled user (the session then ends) and, when the
+      # provider returns a new ID token, re-reads the user's groups. A
+      # provider that cannot be reached leaves the session as it is. No
+      # session outlives the cookie expiry, counted from its last successful
+      # refresh; one without a refresh token can end sooner, at the first
+      # refresh check after its access token expires. nginx/foundry.conf passes the refreshed cookie back to the
+      # browser. Both values come from .env.
+      - --cookie-refresh=${FOUNDRY_SESSION_REFRESH:-5m}
+      - --cookie-expire=${FOUNDRY_SESSION_EXPIRE:-12h}
       # Trusts the X-Forwarded-* headers nginx sets (nginx/foundry.conf
       # overwrites every one of them), but only from a peer on this stack's
       # own network (`networks.default` below): a request from any other
