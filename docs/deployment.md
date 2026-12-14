@@ -582,7 +582,7 @@ spec:
               value: production
             - name: FERRUM_ADMIN_URL
               # Admin Service of `helm install ferrum ./charts/ferrum-gateway -n ferrum`
-              # with tls.admin enabled; adjust to your release name.
+              # with the chart values in the Notes below; adjust to your release name.
               value: https://ferrum-ferrum-gateway-admin.ferrum.svc.cluster.local:9443
             - name: FERRUM_AUTH_MODE
               value: trusted-proxy
@@ -655,11 +655,17 @@ spec:
 Notes:
 
 - `FERRUM_ADMIN_URL` names Ferrum Edge's admin HTTPS listener:
-  `FERRUM_ADMIN_HTTPS_PORT`, default `9443`, which the Edge chart's admin
-  Service publishes as `admin-https` when `tls.admin` is enabled. `9000` is
-  Edge's plaintext admin listener (`FERRUM_ADMIN_HTTP_PORT`); an `https://`
-  URL on it never connects, and production Foundry refuses a plaintext
-  admin URL to anything but loopback.
+  `FERRUM_ADMIN_HTTPS_PORT`, default `9443`. `9000` is Edge's plaintext
+  admin listener (`FERRUM_ADMIN_HTTP_PORT`); an `https://` URL on it never
+  connects, and production Foundry refuses a plaintext admin URL to anything
+  but loopback. The Edge chart creates no admin Service and binds admin to
+  loopback by default. For the URL above, install it with
+  `admin.service.enabled=true`, a non-loopback `admin.bindAddress` (such as
+  `0.0.0.0`), `tls.admin.enabled=true` with the admin certificate Secret
+  (`tls.admin.secretName`), and `ports.adminHttp: 0` for TLS-only admin. The
+  Service then publishes only `admin-https` on `9443`. Admit Foundry's pods
+  in Edge's `networkPolicy` (`enabled`, `allowedNamespaceSelectors` /
+  `allowedPodSelectors`).
 - The Service is `ClusterIP` on purpose. Do not expose it through a
   `LoadBalancer`, `NodePort`, or an Ingress rule that skips the identity proxy.
   Whatever sits in front must do the OIDC login and strip and inject the four
