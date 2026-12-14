@@ -95,7 +95,9 @@ peer, so run exactly one proxy hop in front of it.
 startup instead of being coerced. Booleans accept only `true` and `false`.
 Durations are integers. An optional variable that is empty or only whitespace
 is treated as unset and takes its default (for example `FERRUM_JWT_ISSUER=`
-starts with `ferrum-edge`); a required one fails startup.
+starts with `ferrum-edge`); a required one fails startup. The exception is
+`FERRUM_JWT_NAMESPACES`: set but empty, it fails startup in every auth mode
+(see the `FERRUM_JWT_NAMESPACES` rules under [Downstream JWT claims](#downstream-jwt-claims)).
 
 ### Core
 

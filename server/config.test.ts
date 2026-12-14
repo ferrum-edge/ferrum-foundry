@@ -652,6 +652,13 @@ describe('config', () => {
     const config = loadConfig();
     expect(config.jwtIssuer).toBe('ferrum-edge');
     expect(config.jwtRole).toBe('admin');
+
+    // The documented exception: a set-but-empty namespace grant list is
+    // malformed in every mode, never the same as unset.
+    clearTestEnv();
+    setProductionEnv({ FERRUM_JWT_NAMESPACES: '' });
+    const { loadConfig: loadTrustedProxy } = await loadModule();
+    expect(() => loadTrustedProxy()).toThrow(FERRUM_JWT_NAMESPACES_MUST_LIST_PATTERN);
   });
 
   it('refuses the published development example secrets in production only', async () => {
