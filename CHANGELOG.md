@@ -35,6 +35,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Deleting a proxy keeps its upstream (#806).** Edge's `DELETE /proxies/{id}`
+  also deletes a hand-owned upstream that no other proxy or mesh route
+  references, unless told not to. Confirming **Delete Proxy** therefore also
+  removed a separately managed upstream the dialog never named, including
+  changes another administrator had just saved to it, which no `If-Match` on
+  the proxy can protect. Foundry now sends `cleanup_orphaned_upstream=false`
+  on every proxy delete, and the confirmation for a hand-managed proxy says
+  that its upstream is kept. A spec-owned proxy's spec cascade is unchanged.
+
+- **The mobile sidebar focus test no longer races Radix's deferred focus
+  restoration.** Radix returns focus from a zero-delay timer after the dialog
+  unmounts, so the test could see the dialog gone while focus was still on
+  `body`, failing the coverage gate intermittently. It now waits for focus to
+  reach the toggle (bounded by `vi.waitFor`'s timeout), and a second case runs
+  that timer 30 ms late so a non-waiting assertion fails every time (#800).
+
 - **Graceful shutdown no longer times out on an idle keep-alive connection.**
   `server.close()` only reaps connections that are idle when it runs, so a
   request in flight at `SIGTERM` finished on a keep-alive connection that the

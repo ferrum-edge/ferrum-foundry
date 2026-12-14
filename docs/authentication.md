@@ -538,7 +538,9 @@ submit them to the new tenant. Foundry therefore binds the **editor** too
   resource it deleted or re-created, not just invalidate it. Mutations that
   cascade across resource types (spec import, replace, and delete, and
   `DELETE /proxies/{id}`, which also removes the proxy's plugin configs, its
-  API spec row, and an orphaned hand-owned upstream) use `retireCascade()`
+  API spec row, and a spec-owned upstream; Foundry passes
+  `cleanup_orphaned_upstream=false`, so a hand-owned upstream is kept) use
+  `retireCascade()`
   (`src/hooks/retireCascade.ts`). It retires by namespace prefix, because not
   every destroyed id is known client-side, and it uses the namespace the
   mutation was issued under. A namespace **restore** retires all five detail

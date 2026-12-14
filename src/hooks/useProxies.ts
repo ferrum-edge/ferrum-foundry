@@ -31,9 +31,12 @@ import {
 
 /**
  * `DELETE /proxies/{id}` cascades: the proxy's plugin configs (spec-owned and
- * hand-added), an owning API spec row, and a last-referenced hand-owned
- * upstream that is orphan-cleaned. The proxy's own detail entry is retired by
- * exact id; the cascaded kinds have no client-known ids, so they go by prefix.
+ * hand-added), an owning API spec row, and that spec's generated upstreams.
+ * `proxies.remove` keeps a hand-owned upstream (`cleanup_orphaned_upstream=
+ * false`, #806), but upstreams stay listed: the spec cascade can still remove
+ * one, and every remaining upstream's reference count changed. The proxy's
+ * own detail entry is retired by exact id; the cascaded kinds have no
+ * client-known ids, so they go by prefix.
  */
 const PROXY_DELETE_CASCADE: readonly CascadeKind[] = [
   "pluginConfig",
