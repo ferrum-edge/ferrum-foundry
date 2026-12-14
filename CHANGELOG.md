@@ -54,19 +54,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the demo commands in the docs and CI now pass `--profile demo`, which never
   warns.
 
-- **`MOCK_GATEWAY_MODE=node_agent` answers as a node agent does (#833).** The
-  mock reported `mode: node_agent` but otherwise served a writable database
-  gateway: a full `GET /backup`, populated configuration lists, an accepted TLS
-  rotation, and a database in `/health`. Following Edge v1.1.1, where a node
-  agent's admin API has no database, cached configuration or proxy state, it
-  now answers `GET /backup` with `503 "No database configured and no cached
-  config available"`, proxy, consumer, upstream, plugin configuration and
-  gateway trust bundle list and detail reads with `503 "No database and no
-  cached config available"`, API spec reads with `503 "No database
-  configured"`, `GET /gateway-trust/status` with `503 "No database"`,
-  `POST /restore` with `503 "No database"` (before the read-only refusal), and
-  `POST /admin/tls/rotate/{surface}` with Edge's no-watcher `404`, and drops
-  `database` and `cached_config` from `/health`.
+- **Saving an upstream with an unfinished target edit no longer drops it
+  (#821).** The upstream's target list is built from committed rows only, so
+  **Create Upstream** or **Update Upstream** clicked (or Enter pressed in
+  another field) while an inline **Add Target** or **Edit target** editor was
+  open saved the old list and, on create, left the page. The save is now held
+  with "Finish the target you are adding/editing" until the editor's
+  **Add Target**, **Update Target** or **Cancel** is used.
 
 - **`docs/deployment.md` states the startup refusals the BFF actually makes
   (#819).** The placeholder-secret refusal covers `FERRUM_JWT_SECRET` and the
@@ -145,6 +139,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   §3 states the rule and the request-side limit of an 8 KB session, and the
   production smoke test signs in a user whose session cookie is split in two
   ([#815](https://github.com/ferrum-edge/ferrum-foundry/issues/815)).
+
+- **`MOCK_GATEWAY_MODE=node_agent` answers as a node agent does (#833).** The
+  mock reported `mode: node_agent` but otherwise served a writable database
+  gateway: a full `GET /backup`, populated configuration lists, an accepted TLS
+  rotation, and a database in `/health`. Following Edge v1.1.1, where a node
+  agent's admin API has no database, cached configuration or proxy state, it
+  now answers `GET /backup` with `503 "No database configured and no cached
+  config available"`, proxy, consumer, upstream, plugin configuration and
+  gateway trust bundle list and detail reads with `503 "No database and no
+  cached config available"`, API spec reads with `503 "No database
+  configured"`, `GET /gateway-trust/status` with `503 "No database"`,
+  `POST /restore` with `503 "No database"` (before the read-only refusal), and
+  `POST /admin/tls/rotate/{surface}` with Edge's no-watcher `404`, and drops
+  `database` and `cached_config` from `/health`.
 
 - **The starter's production profile no longer loops on Sign out and Continue
   with SSO.** `deploy/starter/nginx/foundry.conf` set
