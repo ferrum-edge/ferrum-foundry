@@ -106,6 +106,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   production smoke test signs in a user whose session cookie is split in two
   ([#815](https://github.com/ferrum-edge/ferrum-foundry/issues/815)).
 
+- **The starter's production profile no longer loops on Sign out and Continue
+  with SSO.** `deploy/starter/nginx/foundry.conf` set
+  `X-Auth-Request-Redirect: $request_uri` on `location /oauth2/`, which
+  oauth2-proxy takes as the post-action target of a request without `rd`.
+  Foundry's **Sign out** (`/oauth2/sign_out`) therefore redirected to itself
+  until the browser gave up, and **Continue with SSO** (`/oauth2/start`)
+  returned to `/oauth2/start` after every login, starting a new one. nginx now
+  clears the header on `/oauth2/` as it already did on `/oauth2/auth`, so both
+  end at `/`; an explicit `rd` still wins. The production smoke test checks
+  both targets ([#817](https://github.com/ferrum-edge/ferrum-foundry/issues/817)).
+
 - **Stale TLS certificate dialogs no longer overwrite or delete a newer
   revision (#801).** The managed TLS record **Delete** and the ACME
   certificate **Replace** and **Delete** sent their write without

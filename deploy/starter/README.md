@@ -213,8 +213,9 @@ keep the identities apart.
 - **nginx, not the client, sets what oauth2-proxy trusts.** oauth2-proxy runs
   with `--reverse-proxy`, so on `/oauth2/` and the `/oauth2/auth` subrequest
   nginx sets `X-Forwarded-For`, `-Host`, `-Proto`, `-Uri` and `X-Real-IP`
-  from its own view of the request. `X-Auth-Request-Redirect` is set to the
-  request URI on the sign-in routes and cleared on the subrequest, and every
+  from its own view of the request. `X-Auth-Request-Redirect` is cleared on
+  both, so a sign-in route without `rd` (Foundry's **Sign out** and
+  **Continue with SSO**) returns to `/` instead of to itself, and every
   upstream gets nginx's own `X-Request-Id` (`$request_id`), so a client cannot
   choose the request ID oauth2-proxy logs. Both `/oauth2/` and `/oauth2/auth`
   also clear `X-Ferrum-Auth-Secret`, `X-Forwarded-User`, `X-Ferrum-Role`, and

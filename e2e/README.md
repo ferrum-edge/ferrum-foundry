@@ -132,13 +132,16 @@ e2e/production-smoke/run.sh down
   groups gets the Ferrum one, a user in 40 more groups, whose session cookie
   oauth2-proxy splits past 4 KB, signs in too, and a user in no Ferrum group
   is refused at login;
+- Foundry's **Sign out** (`/oauth2/sign_out`) and **Continue with SSO**
+  (`/oauth2/start`), which carry no `rd`, end at `/` rather than redirecting
+  to themselves;
 - with spoofed `X-Forwarded-*`, `X-Real-IP`, `X-Auth-Request-Redirect`,
   `X-Request-Id`, and identity headers on the request, the session is
   unchanged. Reading nginx's upstream traffic off the wire with `tcpdump`
   (`forwarded-headers.mjs`), the requests to oauth2-proxy carry exactly one of
   each forwarded header it reads, with nginx's own value, on `/oauth2/start`
-  and on the `/oauth2/auth` subrequest. `X-Auth-Request-Redirect` is the
-  request URI on `/oauth2/start` and absent on the subrequest, and the BFF's
+  and on the `/oauth2/auth` subrequest. `X-Auth-Request-Redirect` is absent
+  on both, and the BFF's
   `X-Ferrum-Auth-Secret`, `X-Forwarded-User`, `X-Ferrum-Role`, and
   `X-Ferrum-Namespaces` headers are absent on both `/oauth2/start` and
   `/oauth2/auth`. Foundry
