@@ -35,6 +35,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Saving an upstream keeps the selected discovery provider's service name
+  (#798).** The upstream editor seeded **Service Name** from the first provider
+  block that had one (DNS-SD, then Kubernetes, Consul, mesh), so an upstream
+  that also retained another provider's block saved that provider's name into
+  the selected provider and redirected discovery to a different service. It is
+  now read from the selected provider's block only.
+
+- **"Set a value" on an omitted guided enum keeps the dropdown (#803).** Opting
+  in `rate_limiting`'s `limit_by`, `sync_mode`, or `redis_failure_policy` set
+  it to an empty string, which the guided view took for an unmodelled spelling:
+  the editor fell back to raw JSON and allowed a save Edge refuses with `400`.
+  It now selects the value omission already means (`ip`, `local`,
+  `local_fallback`) and stays guided. The enum dropdowns are named by their
+  visible labels, and a guided checkbox with an error (the CORS
+  wildcard-origin credentials rule) carries `aria-invalid` and
+  `aria-describedby`.
+
+- **Deleting a proxy keeps its upstream (#806).** Edge's `DELETE /proxies/{id}`
+  also deletes a hand-owned upstream that no other proxy or mesh route
+  references, unless told not to. Confirming **Delete Proxy** therefore also
+  removed a separately managed upstream the dialog never named, including
+  changes another administrator had just saved to it, which no `If-Match` on
+  the proxy can protect. Foundry now sends `cleanup_orphaned_upstream=false`
+  on every proxy delete, and the confirmation for a hand-managed proxy says
+  that its upstream is kept. A spec-owned proxy's spec cascade is unchanged.
+
 - **The mobile sidebar focus test no longer races Radix's deferred focus
   restoration.** Radix returns focus from a zero-delay timer after the dialog
   unmounts, so the test could see the dialog gone while focus was still on
@@ -90,6 +116,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   "publication unconfirmed". The card shows the stored and live revisions
   side by side and has a **Refresh status** button that re-reads both, and
   the save confirmation no longer implies the bundle is already live.
+
+- **The proxy picker's "Search all" no longer stops on a same-millisecond
+  tie.** When the cached full proxy list and the picker's first page disagree
+  and carry the same millisecond `dataUpdatedAt`, the expanded picker now
+  re-traverses the collection instead of re-reading only the first page and
+  reporting an inconsistent catalog that needed a manual Retry. Only a
+  strictly newer full list blames the first page. The catalog test that
+  seeded an "older" list at the current millisecond now seeds it explicitly
+  older, and a forced-tie test covers the new behavior (#804).
 
 ## [1.1.0] - 2026-12-07
 
