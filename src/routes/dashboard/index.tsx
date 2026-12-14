@@ -66,7 +66,9 @@ function formatRate(rate?: number): string {
 export default function DashboardPage() {
   const [refreshInterval, setRefreshInterval] = useState(getStoredMetricsRefreshInterval);
   const { selectedNamespace } = useNamespace();
-  const health = useHealth();
+  // Health polls with the metrics, so the namespace that labels the counts
+  // (`namespace.active`) is read on the same cadence as the counts.
+  const health = useHealth(refreshInterval);
   const metrics = useAdminMetrics(refreshInterval);
   const requestStats = useGatewayRequestStats(
     metrics.data?.gateway,

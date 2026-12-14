@@ -4,7 +4,14 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { adminMetricsSnapshot } from "@/test/__tests__/adminMetricsFixtures";
 import { detailedHealth } from "@/test/__tests__/healthFixtures";
+import { useHealth } from "@/hooks/useMetrics";
+import { DEFAULT_METRICS_REFRESH_INTERVAL } from "@/utils/metricsRefresh";
 import DashboardPage from "./index";
+
+vi.mock("@/hooks/useMetrics", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/hooks/useMetrics")>();
+  return { ...actual, useHealth: vi.fn(actual.useHealth) };
+});
 
 vi.mock("@/stores/namespace", () => ({
   useNamespace: () => ({ scope: { namespace: "ferrum" }, selectedNamespace: "ferrum" }),
@@ -122,6 +129,12 @@ describe("dashboard resource counts name the namespace they describe", () => {
       "Counts describe the configuration this gateway process has loaded, which may not be "
       + "the selected namespace.",
     );
+  });
+
+  it("refreshes the labelling health read with the counts", () => {
+    vi.mocked(useHealth).mockClear();
+    renderDashboard("database");
+    expect(useHealth).toHaveBeenCalledWith(DEFAULT_METRICS_REFRESH_INTERVAL);
   });
 
   it("adds no count label where no counts are shown", () => {

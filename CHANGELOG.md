@@ -60,8 +60,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   gateway process has loaded (its own `FERRUM_NAMESPACE`) whatever namespace is
   selected, but the page called itself an overview "for namespace" the
   selection. The description now names the selection separately, and the
-  cards say which namespace they count (`/health` → `namespace.active`) and,
-  when it differs, that it is not the selected one.
+  cards say which namespace they count (`/health` → `namespace.active`, now
+  refreshed on the Dashboard's metrics interval) and, when it differs, that it
+  is not the selected one.
 
 - **`docs/deployment.md` states the startup refusals the BFF actually makes
   (#819).** The placeholder-secret refusal covers `FERRUM_JWT_SECRET` and the
