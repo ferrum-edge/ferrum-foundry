@@ -42,8 +42,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   back in without a password. `oauth2-proxy.env.example` now documents
   `OAUTH2_PROXY_BACKEND_LOGOUT_URL` (commented, with Keycloak's endpoint as the
   example), and the starter README, `docs/deployment.md` §3 and the production
-  checklist explain it and the front-channel alternative. No default changes:
-  the logout endpoint is provider-specific.
+  checklist explain it, its limits for providers that need a browser
+  redirect, and that oauth2-proxy must be recreated, not restarted, to read
+  it. No default changes: the logout endpoint is provider-specific.
 
 - **`docs/deployment.md` states the startup refusals the BFF actually makes
   (#819).** The placeholder-secret refusal covers `FERRUM_JWT_SECRET` and the

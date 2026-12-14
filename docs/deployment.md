@@ -295,12 +295,14 @@ FERRUM_AUTH_LOGOUT_URL=/oauth2/sign_out
 
 `/oauth2/sign_out` signs the user out of the proxy only. The identity
 provider's session survives, so with a provider that keeps one the next
-sign-in completes without a password. To end it as well, give oauth2-proxy
-the provider's logout endpoint (`OAUTH2_PROXY_BACKEND_LOGOUT_URL`, shown in
-`oauth2-proxy.env.example`), or send the browser there yourself
-(`FERRUM_AUTH_LOGOUT_URL=/oauth2/sign_out?rd=<URL-encoded end_session_endpoint>`,
-with the provider's host in `--whitelist-domain`). Configure one of them
-wherever browsers are shared.
+sign-in completes without a password. Where the provider's logout endpoint
+accepts a server-side call with the ID token (Keycloak does), set
+`OAUTH2_PROXY_BACKEND_LOGOUT_URL` (shown in `oauth2-proxy.env.example`) and
+oauth2-proxy ends that session on sign-out. A provider whose session lives
+only in a browser cookie (Okta, for example) needs the browser sent to its
+logout endpoint, usually with an `id_token_hint`; check its documentation.
+Wherever browsers are shared, configure and test one of these, or shorten the
+provider's session lifetime.
 
 Things that are easy to get wrong:
 
@@ -933,9 +935,9 @@ SBOM attestations. See [Release and supply-chain gates](release-security.md).
       or both are unset.
 - [ ] `FERRUM_AUTH_LOGIN_URL` and `FERRUM_AUTH_LOGOUT_URL` point at the proxy's
       real sign-in and sign-out endpoints.
-- [ ] Sign-out also ends the identity provider's session
-      (`OAUTH2_PROXY_BACKEND_LOGOUT_URL` or a front-channel `rd`), or every
-      browser that reaches Foundry is single-user.
+- [ ] Sign-out also ends the identity provider's session (tested, for
+      example with `OAUTH2_PROXY_BACKEND_LOGOUT_URL`), or every browser that
+      reaches Foundry is single-user.
 - [ ] Readiness is probed at `/api/health/ready` and liveness at
       `/api/health/live`.
 - [ ] The orchestrator grace period exceeds `FERRUM_SHUTDOWN_TIMEOUT`.
