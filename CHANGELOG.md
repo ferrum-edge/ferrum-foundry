@@ -35,6 +35,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Stale TLS certificate dialogs no longer overwrite or delete a newer
+  revision (#801).** The managed TLS record **Delete** and the ACME
+  certificate **Replace** and **Delete** sent their write without
+  `If-Match`, so a dialog left open while another administrator rotated,
+  replaced or renamed the same fleet-global record silently overwrote or
+  deleted that newer revision. Each now re-reads the record, refuses before
+  writing if it no longer matches the row the dialog was opened on
+  (timestamps, name, fingerprint, and for ACME its domains and metadata) or
+  if the read has no strong `ETag`, and sends `If-Match` from that read, so a
+  change landing in between is refused with `412`. A refused write deletes or
+  replaces nothing, refreshes the list, and asks for a fresh decision; a
+  record deleted in the meantime is reported the same way, including for
+  Rotate.
 - **Mesh Trust no longer shows "published" before the gateway publishes
   (#805).** The publication badge was green whenever the authority was
   resolved, so a just-created bundle showed "published" beside "Configured:
