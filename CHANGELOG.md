@@ -45,7 +45,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   checklist explain it, the browser-redirect alternative
   (`FERRUM_AUTH_LOGOUT_URL=/oauth2/sign_out?rd=...` with `{id_token}`) for
   providers such as Okta, and that oauth2-proxy and nginx must be recreated,
-  not restarted, to pick it up. No default changes: the logout endpoint is provider-specific.
+  not restarted, to pick it up. No default changes: the logout endpoint is
+  provider-specific and not required. Instead the starter preflight, for the
+  production profile, prints a non-fatal `WARN` (exit code unchanged) when
+  neither `OAUTH2_PROXY_BACKEND_LOGOUT_URL` (read from `oauth2-proxy.env` next
+  to the `--env` file) nor an absolute `rd=` URL on `FERRUM_AUTH_LOGOUT_URL` is
+  set. The preflight takes `--profile production|demo` (default `production`);
+  the demo commands in the docs and CI now pass `--profile demo`, which never
+  warns.
 
 - **`docs/deployment.md` states the startup refusals the BFF actually makes
   (#819).** The placeholder-secret refusal covers `FERRUM_JWT_SECRET` and the

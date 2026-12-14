@@ -1,15 +1,23 @@
 import assert from "node:assert/strict";
-import { readFile, readdir } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { mayCarrySecret as e2eMayCarrySecret } from "../e2e/support/may-carry-secret.mjs";
 import { isLoopbackAdminOrigin, mayCarrySecret } from "../shared/admin-origin.js";
 import {
   FAIL,
   PASS,
   UNKNOWN,
+  WARN,
   checkAdminCredentials,
   checkAdminUrl,
   checkGatewayReachable,
+  checkIdentityProviderLogout,
   checkSecrets,
   checkTlsTrust,
   checkTrustBoundary,
@@ -99,6 +107,9 @@ const PATH_OAUTH2_PROXY_ENV_PATTERN = /path: oauth2-proxy\.env/;
 const IDP_LOGOUT_SETTING_PATTERN = /^# OAUTH2_PROXY_BACKEND_LOGOUT_URL=$/m;
 const IDP_LOGOUT_PLACEHOLDER_PATTERN = /id_token_hint=\{id_token\}/;
 const IDP_LOGOUT_SETTING_NAME_PATTERN = /OAUTH2_PROXY_BACKEND_LOGOUT_URL/;
+const PROXY_SESSION_ONLY_PATTERN = /Sign out will end only the proxy session/;
+const DEPLOYMENT_GUIDE_SECTION_PATTERN = /docs\/deployment\.md section 3/;
+const PROFILE_USAGE_PATTERN = /--profile must be one of/;
 const STARTER_SECRET_NAMES_PATTERN = /FERRUM_JWT_SECRET|FERRUM_TRUSTED_PROXY_SECRET/;
 const FERRUM_AUTH_MAX_FAILURES_DEFAULT_PATTERN =
   /FERRUM_AUTH_MAX_FAILURES: \$\{FERRUM_AUTH_MAX_FAILURES:-10\}/;
@@ -595,9 +606,13 @@ test("the report counts failures and unknowns separately", async () => {
   );
   assert.ok(report.failed > 0);
   assert.ok(report.unknown > 0);
+  assert.equal(report.warned, 1);
   assert.equal(
     report.results.length,
-    report.failed + report.unknown + report.results.filter((r) => r.status === PASS).length,
+    report.failed +
+      report.unknown +
+      report.warned +
+      report.results.filter((r) => r.status === PASS).length,
   );
 });
 
@@ -1214,6 +1229,116 @@ test("oauth2-proxy.env.example documents identity-provider logout", async () => 
   assert.match(readme, IDP_LOGOUT_SETTING_NAME_PATTERN);
   const guide = await readFile(new URL("../../docs/deployment.md", STARTER), "utf8");
   assert.match(guide, IDP_LOGOUT_SETTING_NAME_PATTERN);
+});
+
+// #820 (owner decision): the production preflight warns, without failing,
+// when Sign out cannot end the identity provider's session.
+const ENCODED_END_SESSION =
+  "https%3A%2F%2Fidp.example.com%2Flogout%3Fid_token_hint%3D%257Bid_token%257D";
+
+test("the IdP sign-out check warns when neither logout setting is configured", () => {
+  for (const env of [
+    {},
+    { FERRUM_AUTH_LOGOUT_URL: "/oauth2/sign_out" },
+    { FERRUM_AUTH_LOGOUT_URL: "/oauth2/sign_out?rd=%2F" },
+    { FERRUM_AUTH_LOGOUT_URL: "/oauth2/sign_out?rd=" },
+    { OAUTH2_PROXY_BACKEND_LOGOUT_URL: "" },
+  ]) {
+    const results = checkIdentityProviderLogout(env);
+    assert.equal(results.length, 1, JSON.stringify(env));
+    assert.equal(results[0].status, WARN);
+    assert.match(results[0].detail, PROXY_SESSION_ONLY_PATTERN);
+    assert.match(results[0].remedy, DEPLOYMENT_GUIDE_SECTION_PATTERN);
+  }
+});
+
+test("the IdP sign-out check is silent with either logout setting", () => {
+  assert.deepEqual(
+    checkIdentityProviderLogout({
+      OAUTH2_PROXY_BACKEND_LOGOUT_URL:
+        "https://idp.example.com/realms/r/protocol/openid-connect/logout?id_token_hint={id_token}",
+    }),
+    [],
+  );
+  assert.deepEqual(
+    checkIdentityProviderLogout({
+      FERRUM_AUTH_LOGOUT_URL: `/oauth2/sign_out?rd=${ENCODED_END_SESSION}`,
+    }),
+    [],
+  );
+});
+
+test("only the production profile runs the IdP sign-out check, and it fails nothing", async () => {
+  const deps = { fetch: async () => Response.json({ data: [] }), fs: statFor() };
+  const production = await runPreflight(workingEnv, deps, { profile: "production" });
+  const defaulted = await runPreflight(workingEnv, deps);
+  const demo = await runPreflight(workingEnv, deps, { profile: "demo" });
+  for (const report of [production, defaulted]) {
+    assert.equal(report.warned, 1);
+    assert.equal(report.results.filter((r) => r.status === WARN).length, 1);
+  }
+  assert.equal(demo.warned, 0);
+  assert.equal(demo.results.filter((r) => r.status === WARN).length, 0);
+  assert.equal(production.failed, demo.failed);
+});
+
+test("the preflight exits 0 with only a warning, honours --profile, and reads oauth2-proxy.env", async () => {
+  const server = createServer((_request, response) => {
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end('{"data":[]}');
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const dir = await mkdtemp(join(tmpdir(), "foundry-preflight-"));
+  try {
+    const envPath = join(dir, ".env");
+    await writeFile(
+      envPath,
+      [
+        `FERRUM_JWT_SECRET=${"a".repeat(48)}`,
+        `FERRUM_TRUSTED_PROXY_SECRET=${"b".repeat(48)}`,
+        `FERRUM_ADMIN_URL=http://127.0.0.1:${server.address().port}`,
+        "FERRUM_NAMESPACE=production",
+        "",
+      ].join("\n"),
+    );
+    const script = fileURLToPath(new URL("starter-preflight.mjs", import.meta.url));
+    const run = async (...args) => {
+      try {
+        const { stdout } = await promisify(execFile)(
+          process.execPath,
+          [script, "--env", envPath, "--json", ...args],
+          { env: { PATH: process.env.PATH } },
+        );
+        return { code: 0, report: JSON.parse(stdout) };
+      } catch (error) {
+        return { code: error.code, stderr: error.stderr };
+      }
+    };
+
+    const production = await run();
+    assert.equal(production.code, 0);
+    assert.equal(production.report.failed, 0);
+    assert.equal(production.report.warned, 1);
+
+    const demo = await run("--profile", "demo");
+    assert.equal(demo.code, 0);
+    assert.equal(demo.report.warned, 0);
+
+    await writeFile(
+      join(dir, "oauth2-proxy.env"),
+      "OAUTH2_PROXY_BACKEND_LOGOUT_URL=https://idp.example.com/logout?id_token_hint={id_token}\n",
+    );
+    const configured = await run("--profile", "production");
+    assert.equal(configured.code, 0);
+    assert.equal(configured.report.warned, 0);
+
+    const bogus = await run("--profile", "staging");
+    assert.equal(bogus.code, 2);
+    assert.match(bogus.stderr, PROFILE_USAGE_PATTERN);
+  } finally {
+    server.close();
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test("oauth2-proxy trusts forwarded headers only from the stack's fixed subnet", async () => {

@@ -71,7 +71,7 @@ docker compose --profile demo up -d
 (cd ../.. && npm ci)   # once per checkout: the dependencies the preflight imports
 FERRUM_ADMIN_URL=http://127.0.0.1:9000 \
 FOUNDRY_PREFLIGHT_URL=http://127.0.0.1:8088 \
-node ../../scripts/starter-preflight.mjs --env .env
+node ../../scripts/starter-preflight.mjs --env .env --profile demo
 ```
 
 Run these from `deploy/starter`. `bootstrap-demo.sh` needs `openssl`; the
@@ -186,7 +186,7 @@ keep the identities apart.
    docker compose --profile production up -d
    (cd ../.. && npm ci)   # once per checkout: the dependencies the preflight imports
    FOUNDRY_PREFLIGHT_URL=https://foundry.example.com \
-   node ../../scripts/starter-preflight.mjs --env .env
+   node ../../scripts/starter-preflight.mjs --env .env --profile production
    ```
 
    Set `FOUNDRY_PREFLIGHT_URL` to the public URL browsers use. The preflight
@@ -304,6 +304,11 @@ keep the identities apart.
     oauth2-proxy replaces `{id_token}` with the session's ID token. Allow
     the provider's host as a redirect target with
     `OAUTH2_PROXY_WHITELIST_DOMAINS` in `oauth2-proxy.env`.
+
+  The production preflight warns, without failing, while neither is set
+  (`OAUTH2_PROXY_BACKEND_LOGOUT_URL` in `oauth2-proxy.env`, or an absolute
+  URL in `rd` on `FERRUM_AUTH_LOGOUT_URL`). Leaving both unset is a choice
+  you can make where every browser that reaches Foundry is single-user.
 
   Environment files are read when a container is created, so after editing
   `oauth2-proxy.env` or `.env` recreate the services that read them, and nginx

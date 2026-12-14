@@ -308,6 +308,11 @@ session too, as the provider's logout documentation requires, and test it:
   substitutes the ID token) and the provider's host allowed by
   `--whitelist-domain`.
 
+The starter's preflight (`scripts/starter-preflight.mjs`, production profile)
+warns, without failing, while neither is configured. The provider is not
+required to end its session: where every browser that reaches Foundry is
+single-user, the proxy session alone may be enough.
+
 Things that are easy to get wrong:
 
 - **Keep all four `proxy_set_header` lines**, even when a value is empty.
