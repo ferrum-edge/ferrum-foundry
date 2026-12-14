@@ -130,11 +130,12 @@ services:
       # Session lifetime. Once a session is older than the refresh period,
       # the next request redeems its refresh token at the identity provider,
       # which refuses a disabled user (the session then ends) and, when the
-      # provider returns a new ID token, re-reads the user's groups. A provider that is
-      # unreachable leaves the session as it is, and a session that cannot
-      # be refreshed (no refresh token was issued) ends at the cookie expiry,
-      # counted from the last refresh. nginx/foundry.conf passes the
-      # refreshed cookie back to the browser. Both come from .env.
+      # provider returns a new ID token, re-reads the user's groups. A
+      # provider that cannot be reached leaves the session as it is. No
+      # session outlives the cookie expiry, counted from its last successful
+      # refresh; one without a refresh token can end sooner, with its access
+      # token. nginx/foundry.conf passes the refreshed cookie back to the
+      # browser. Both values come from .env.
       - --cookie-refresh=${FOUNDRY_SESSION_REFRESH:-5m}
       - --cookie-expire=${FOUNDRY_SESSION_EXPIRE:-12h}
       # Trusts the X-Forwarded-* headers nginx sets (nginx/foundry.conf

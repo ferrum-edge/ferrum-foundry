@@ -166,10 +166,11 @@ e2e/production-smoke/run.sh down
 - sessions are refreshed at the provider (`configure` shortens
   `FOUNDRY_SESSION_REFRESH` to 20 s): past that period a page load returns
   each new session cookie part on its own `Set-Cookie`, a split session
-  included, and the role is unchanged. After the mock provider restarts, which
-  makes it refuse the session's refresh token as a provider does for a
-  disabled user, the next page load past the period goes to sign-in and an API
-  call gets `401`. This runs last, because the restart ends every session.
+  included, the role is unchanged, and the next request refreshes nothing (the
+  browser kept the new cookie). After the mock provider restarts, which makes
+  it refuse the session's refresh token as a provider does for a disabled
+  user, the next page load past the period goes to sign-in, clears every
+  session cookie part, and an API call gets `401`. This runs last, because the restart ends every session.
 
 Every forwarded and identity value the probes forge carries a marker string,
 except the role, which is an enum; `X-Ferrum-Role` is checked by absence at

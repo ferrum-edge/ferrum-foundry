@@ -619,6 +619,15 @@ trust_boundary() {
     fi
   done
   echo "ok: a refreshed session's cookie parts reach the browser, one Set-Cookie each"
+  # The browser adopted the refreshed session: the next request is within the
+  # refresh period again, so oauth2-proxy refreshes nothing and nginx sends
+  # no session cookie. A browser left with the old cookie would refresh again.
+  for jar in "$refresh_jar" "$split_jar"; do
+    cookies="$(browser -o /dev/null -D - -b "$jar" -c "$jar" "$ORIGIN/api/auth/session" | tr -d '\r' |
+      grep -i '^set-cookie: _oauth2_proxy' || true)"
+    [ -z "$cookies" ] || fail "the session was refreshed again: the browser did not keep the refreshed cookie ($(cut -d= -f1 <<<"$cookies" | tr '\n' ' '))"
+  done
+  echo "ok: the browser keeps the refreshed session"
   expect_equal "refreshed principal" "$(session_field "$refresh_jar" '.principal | [.subject, .role]')" \
     '["smoke-refresh","viewer"]'
   expect_equal "refreshed split-session principal" "$(session_field "$split_jar" '.principal | [.subject, .role]')" \
@@ -633,6 +642,9 @@ trust_boundary() {
   sleep $((SESSION_REFRESH_SECONDS + 2))
   result="$(status_and_location -b "$refresh_jar" -c "$refresh_jar" "$ORIGIN/")"
   expect_equal "page load once the provider refused the refresh" "$result" "302 $ORIGIN/oauth2/start?rd=/"
+  # nginx passed on the cleared session, so no stale cookie part is left.
+  ! grep -q '[[:space:]]_oauth2_proxy\(_[0-9]\)\{0,1\}[[:space:]]' "$refresh_jar" ||
+    fail "a session cookie the provider refused is still in the browser"
   status="$(browser -o /dev/null -w '%{http_code}' -b "$refresh_jar" "$ORIGIN/api/auth/session")"
   expect_equal "API call once the provider refused the refresh" "$status" 401
 }

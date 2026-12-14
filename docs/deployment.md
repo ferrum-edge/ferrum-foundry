@@ -350,9 +350,13 @@ Things that are easy to get wrong:
   The provider must issue a refresh token for the starter's client (Entra ID
   and Okta need `offline_access` added to `--scope` in `compose.yaml`; do not
   add it for Keycloak, where it creates offline sessions that outlive the
-  user's SSO session); without one the session simply lasts until it expires.
-  A role change takes effect on refresh only if the provider returns a new ID
-  token with the groups claim.
+  user's SSO session); without one a session ends when its access token or
+  the cookie expires, whichever is first. A role change takes effect on
+  refresh only if the provider returns a new ID token with the groups claim.
+  With the cookie session store, a provider that rotates single-use refresh
+  tokens can refuse the second of two requests that refresh the same session
+  at once, which signs that user out; oauth2-proxy's Redis session store
+  (`--session-store-type=redis`) serialises refreshes if that matters.
 - **Use PKCE.** Set `OAUTH2_PROXY_CODE_CHALLENGE_METHOD=S256` (the starter's
   `oauth2-proxy.env.example` does), so each login sends a `code_challenge`
   and redeems the code with its `code_verifier`; a code intercepted on its

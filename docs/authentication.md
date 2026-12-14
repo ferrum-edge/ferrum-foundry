@@ -81,9 +81,11 @@ provider once it is five minutes old (`--cookie-refresh=5m`): a disabled user
 is signed out on the next request after that, and a user removed from a
 Ferrum group gets the new role, provided the provider returns a new ID token
 on refresh (Keycloak and Entra ID do; oauth2-proxy keeps the old groups
-otherwise). A session that cannot be refreshed, because
-the provider issued no refresh token or cannot be reached, ends 12 hours after
-its last refresh (`--cookie-expire=12h`). Set `FOUNDRY_SESSION_REFRESH` and
+otherwise). No session outlives 12 hours
+without a successful refresh (`--cookie-expire=12h`); one the provider gave no
+refresh token can end sooner, when its access token expires, and while the
+provider cannot be reached oauth2-proxy keeps the session and retries the
+refresh on each request. Set `FOUNDRY_SESSION_REFRESH` and
 `FOUNDRY_SESSION_EXPIRE` in the starter's `.env` to change them; see
 [deployment.md](deployment.md#3-reverse-proxy-example-nginx-and-oauth2-proxy).
 

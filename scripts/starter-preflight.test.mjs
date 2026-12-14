@@ -1182,6 +1182,9 @@ test("oauth2-proxy re-checks sessions with the provider and nginx returns the re
     // `always`: an error answer from Foundry must not drop a refresh.
     const set = part ? `$o2p_set_cookie${part}` : "$o2p_set_cookie_whole";
     assert.ok(block.includes(`add_header Set-Cookie ${set} always;`), `location / re-issues ${set} always`);
+    // A refused refresh ends in @signin, which must pass the cleared session on.
+    const signin = locationBlock(production, "location @signin {", "foundry.conf");
+    assert.ok(signin.includes(`add_header Set-Cookie ${set} always;`), `@signin re-issues ${set} always`);
     const name = `_oauth2_proxy${part}`;
     const map = production.slice(production.indexOf(`map "$o2p_refreshed:$o2p_cookie${part}" ${set} {`));
     const body = map.slice(0, map.indexOf("}"));
