@@ -57,6 +57,8 @@ let failReads: boolean;
 let readFailureStatus: number;
 let managedItemEtag: string | null;
 let holdCollectionRead: (() => Promise<void>) | null;
+let holdAcmeItemRead: (() => Promise<void>) | null;
+let acmeItemEtag: string | null;
 const mutate = vi.fn<(request: Request) => Promise<Response>>();
 const popup = vi.fn();
 
@@ -71,6 +73,8 @@ beforeEach(() => {
   readFailureStatus = 500;
   managedItemEtag = '"managed-tls-etag-1"';
   holdCollectionRead = null;
+  holdAcmeItemRead = null;
+  acmeItemEtag = '"acme-etag-1"';
   mutate.mockReset();
   mutate.mockImplementation(async () => { throw new Error("Unexpected TLS mutation"); });
   popup.mockClear();
@@ -88,7 +92,13 @@ beforeEach(() => {
       });
     }
     const path = new URL(request.url).pathname.replace("/api/proxy/admin/tls/", "");
-    if (path === "acme/certificates/acme-edge") return Response.json(certificate);
+    if (path.startsWith("acme/certificates/")) {
+      if (holdAcmeItemRead) await holdAcmeItemRead();
+      const id = path.slice("acme/certificates/".length);
+      const found = (collections["acme/certificates"] as AcmeCertificateRecord[]).find((entry) => entry.id === id);
+      if (!found) return Response.json({ error: "not found" }, { status: 404 });
+      return Response.json(found, acmeItemEtag ? { headers: { etag: acmeItemEtag } } : undefined);
+    }
     if (path === "acme/orders/order-edge") return Response.json({ ...order, status: "valid" });
     const item = MANAGED_ITEM_PATTERN.exec(path);
     if (item) {
@@ -932,6 +942,40 @@ describe("managed TLS material", () => {
     await settle(() => expect(cachedSubmissions("unusable material")).toEqual([]));
   });
 
+  it("refuses a stale Delete, sending nothing, after the record was rotated and renamed (#801)", async () => {
+    collections.certificates = [record];
+    mutate.mockResolvedValue(new Response(null, { status: 204 }));
+    await mount("Certificates");
+    await settle(() => expect(panel().textContent).toContain(record.source_uri));
+    await act(async () => getByRole(panel(), "button", { name: "Delete certificate Edge Certificate" }).click());
+    expect(dialog().textContent).toContain("Edge Certificate");
+    // Tab B rotates and renames the record while this confirmation is open.
+    collections.certificates = [
+      { ...record, name: "Edge Certificate (rotated)", updated_at: "2026-09-02T00:00:00Z" },
+    ];
+    await click("Delete", dialog());
+    await settle(() => expect(document.body.textContent).toContain("changed after you opened Delete"));
+    expect(writes()).toEqual([]);
+    // The list is refreshed to the record as it is now.
+    await settle(() => expect(panel().textContent).toContain("Edge Certificate (rotated)"));
+  });
+
+  it("deletes conditionally on the read that matched the row it showed (#801)", async () => {
+    collections.certificates = [record];
+    mutate.mockImplementation(async () => {
+      collections.certificates = [];
+      return new Response(null, { status: 204 });
+    });
+    await mount("Certificates");
+    await settle(() => expect(panel().textContent).toContain(record.source_uri));
+    await act(async () => getByRole(panel(), "button", { name: "Delete certificate Edge Certificate" }).click());
+    await click("Delete", dialog());
+    await settle(() => expect(panel().textContent).not.toContain(record.source_uri));
+    expect(writes()).toHaveLength(1);
+    expect(writes()[0].method).toBe("DELETE");
+    expect(writes()[0].headers.get("If-Match")).toBe('"managed-tls-etag-1"');
+  });
+
   it("names delete actions with the record ID when no friendly name exists", async () => {
     collections.certificates = [{ ...record, name: "" }];
     await mount("Certificates");
@@ -1122,6 +1166,13 @@ describe("TLS validation", () => {
   });
 });
 
+/** Cached mutations still holding the fixture private key (newlines JSON-escaped). */
+function cachedAcmeKeys() {
+  const escaped = JSON.stringify(keyPem).slice(1, -1);
+  return ui.client.getMutationCache().getAll()
+    .filter((mutation) => JSON.stringify(mutation.state.variables ?? null).includes(escaped));
+}
+
 describe("ACME workflows", () => {
   beforeEach(() => {
     collections["acme/certificates"] = [certificate];
@@ -1205,6 +1256,8 @@ describe("ACME workflows", () => {
     };
     expect(await writes()[0].json()).toEqual(expected);
     expect(writes()[0].method).toBe(mode === "import" ? "POST" : "PUT");
+    // A replacement is conditional on the read that matched the row (#801).
+    expect(writes()[0].headers.get("If-Match")).toBe(mode === "replace" ? '"acme-etag-1"' : null);
     expect(new URL(writes()[0].url).pathname).toBe(`/api/proxy/admin/tls/acme/certificates${mode === "replace" ? "/acme-edge" : ""}`);
     await click(mode === "import" ? "Import Certificate" : "Replace", panel());
     expect([...dialog().querySelectorAll("textarea")].every((area) => area.value === "")).toBe(true);
@@ -1273,6 +1326,83 @@ describe("ACME workflows", () => {
     await settle(() => expect(panel().textContent).toContain(kind === "certificate" ? "No ACME certificates" : "No active orders"));
     expect(writes()).toHaveLength(2);
     expect(writes().every((request) => request.method === "DELETE" && !request.headers.has("X-Ferrum-Namespace"))).toBe(true);
+    if (kind === "certificate") {
+      expect(writes().every((request) => request.headers.get("If-Match") === '"acme-etag-1"')).toBe(true);
+    }
+  });
+
+  it("refuses a stale Replace, sending nothing, after another administrator replaced the material (#801)", async () => {
+    mutate.mockResolvedValue(Response.json(certificate));
+    await mount("ACME");
+    await settle(() => expect(panel().textContent).toContain("acme://certificates/acme-edge"));
+    await click("Replace", panel());
+    // Tab B replaces the same record while this dialog is open.
+    collections["acme/certificates"] = [
+      { ...certificate, fingerprint_sha256: "pair-2", updated_at: "2026-09-02T00:00:00Z" },
+    ];
+    await fill(getByRole(dialog(), "textbox", { name: "Leaf certificate PEM" }), certPem);
+    await fill(getByRole(dialog(), "textbox", { name: "Private key PEM" }), keyPem);
+    await click("Replace material", dialog());
+    await settle(() => expect(document.body.textContent).toContain("changed after you opened Replace"));
+    expect(writes()).toEqual([]);
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.body.textContent).not.toContain("ACME certificate material replaced");
+    // The refused submission's key material does not linger in the mutation cache.
+    await settle(() => expect(cachedAcmeKeys()).toEqual([]));
+  });
+
+  it("keeps Replace open and uncancellable while its verification is pending (#801)", async () => {
+    mutate.mockResolvedValue(Response.json(certificate));
+    await mount("ACME");
+    await settle(() => expect(panel().textContent).toContain("acme://certificates/acme-edge"));
+    await click("Replace", panel());
+    let release!: () => void;
+    holdAcmeItemRead = () => new Promise<void>((resolve) => { release = resolve; });
+    await fill(getByRole(dialog(), "textbox", { name: "Leaf certificate PEM" }), certPem);
+    await fill(getByRole(dialog(), "textbox", { name: "Private key PEM" }), keyPem);
+    await click("Replace material", dialog());
+    // Cancel cannot detach the dialog from a replacement that may still be sent.
+    await settle(() => expect(button("Cancel", dialog()).disabled).toBe(true));
+    await act(async () => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    });
+    expect(dialog().textContent).toContain("Replace material");
+    holdAcmeItemRead = null;
+    await act(async () => release());
+    await settle(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    expect(writes()).toHaveLength(1);
+    expect(writes()[0].headers.get("If-Match")).toBe('"acme-etag-1"');
+    await settle(() => expect(cachedAcmeKeys()).toEqual([]));
+  });
+
+  it("drops a refused submission's key material when an untagged Replace is cancelled (#801)", async () => {
+    await mount("ACME");
+    await settle(() => expect(panel().textContent).toContain("acme://certificates/acme-edge"));
+    acmeItemEtag = null;
+    await click("Replace", panel());
+    await fill(getByRole(dialog(), "textbox", { name: "Leaf certificate PEM" }), certPem);
+    await fill(getByRole(dialog(), "textbox", { name: "Private key PEM" }), keyPem);
+    await click("Replace material", dialog());
+    await settle(() => expect(document.body.textContent).toContain("usable strong ETag"));
+    expect(writes()).toEqual([]);
+    expect(cachedAcmeKeys()).not.toEqual([]);
+    await click("Cancel", dialog());
+    await settle(() => expect(cachedAcmeKeys()).toEqual([]));
+  });
+
+  it("refuses a stale certificate Delete, sending nothing, after a newer replacement (#801)", async () => {
+    mutate.mockResolvedValue(new Response(null, { status: 204 }));
+    await mount("ACME");
+    await settle(() => expect(panel().textContent).toContain("acme://certificates/acme-edge"));
+    await act(async () => getByRole(panel(), "button", { name: "Delete certificate for edge.example.test" }).click());
+    collections["acme/certificates"] = [
+      { ...certificate, fingerprint_sha256: "pair-2", updated_at: "2026-09-02T00:00:00Z" },
+    ];
+    await click("Delete Certificate", dialog());
+    await settle(() => expect(document.body.textContent).toContain("changed after you opened Delete"));
+    expect(writes()).toEqual([]);
+    await settle(() => expect(document.querySelector('[role="dialog"]')).toBeNull());
+    expect(panel().textContent).toContain("acme://certificates/acme-edge");
   });
 });
 
