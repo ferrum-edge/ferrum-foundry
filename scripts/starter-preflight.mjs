@@ -39,9 +39,9 @@ import { mayCarrySecret } from "../shared/admin-origin.js";
 import { isPlaceholderSecret, isPublishedDevelopmentSecret } from "../shared/published-secrets.js";
 
 const TLS_ERROR_CODE_PATTERN = /CERT|SELF_SIGNED|UNABLE_TO_VERIFY|altnames/i;
-const ABSOLUTE_HTTP_URL_PATTERN = /^https?:\/\/[^/]/i;
+const ABSOLUTE_HTTP_URL_PATTERN = /^https?:\/\/[^/]/;
 const INLINE_COMMENT_PATTERN = /\s+#.*$/;
-const PROXY_LOGOUT_LINE_PATTERN = /^\s*(?:export\s+)?OAUTH2_PROXY_BACKEND_LOGOUT_URL\s*=(.*)$/;
+const PROXY_LOGOUT_LINE_PATTERN = /^\s*(?:export\s+)?OAUTH2_PROXY_BACKEND_LOGOUT_URL\s*[=:](.*)$/;
 
 export const PASS = "pass";
 export const FAIL = "fail";
@@ -621,11 +621,13 @@ export function verdictForForgedProbe(status, controlPassed) {
  * (`rd=/`) stays on Foundry and ends no provider session.
  */
 function signOutRedirectsAway(raw) {
-  if (!raw) return false;
+  // A value Compose would interpolate cannot be resolved here: keep warning.
+  if (!raw || raw.includes("$")) return false;
   try {
     const rd = new URL(raw, "https://foundry.invalid").searchParams.get("rd");
-    // Spelled out, as oauth2-proxy's redirect validator requires: `new URL`
-    // would also repair `https:/host` into a URL oauth2-proxy refuses.
+    // Spelled out in lowercase, as oauth2-proxy's redirect validator requires:
+    // `new URL` would also accept `HTTPS://` or repair `https:/host`, which
+    // oauth2-proxy refuses.
     if (!rd || !ABSOLUTE_HTTP_URL_PATTERN.test(rd)) return false;
     new URL(rd);
     return true;
@@ -652,8 +654,8 @@ export function composeEnvValue(value) {
 
 /**
  * `OAUTH2_PROXY_BACKEND_LOGOUT_URL` as oauth2-proxy receives it from
- * `oauth2-proxy.env`: the last assignment wins, an `export ` prefix is
- * allowed, and comments and empty quotes read as unset. A value Compose would
+ * `oauth2-proxy.env`: the last assignment wins, an `export ` prefix and a
+ * `KEY: value` separator are allowed, and comments and empty quotes read as unset. A value Compose would
  * interpolate (`$` outside single quotes) cannot be resolved from here, so it
  * reads as unset too: the warning then stays, which is the safe direction.
  */

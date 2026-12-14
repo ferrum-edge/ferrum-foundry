@@ -1246,6 +1246,10 @@ test("the IdP sign-out check warns when neither logout setting is configured", (
     { FERRUM_AUTH_LOGOUT_URL: "/oauth2/sign_out?rd=" },
     // oauth2-proxy refuses a redirect without `//`, though `new URL` repairs it.
     { FERRUM_AUTH_LOGOUT_URL: "/oauth2/sign_out?rd=https%3A%2Fidp.example.com%2Flogout" },
+    // ...and requires a lowercase scheme.
+    { FERRUM_AUTH_LOGOUT_URL: "/oauth2/sign_out?rd=HTTPS%3A%2F%2Fidp.example.com%2Flogout" },
+    // Compose interpolation cannot be resolved here, so it does not count.
+    { FERRUM_AUTH_LOGOUT_URL: "/oauth2/sign_out${R:+?rd=https%3A%2F%2Fidp.example.com}" },
     { OAUTH2_PROXY_BACKEND_LOGOUT_URL: "" },
   ]) {
     const results = checkIdentityProviderLogout(env);
@@ -1287,6 +1291,11 @@ test("the oauth2-proxy logout setting is read as Compose reads its env file", ()
     oauth2ProxyLogoutUrl(`OAUTH2_PROXY_BACKEND_LOGOUT_URL=${url}\nOAUTH2_PROXY_BACKEND_LOGOUT_URL=\n`),
     "",
   );
+  assert.equal(
+    oauth2ProxyLogoutUrl(`OAUTH2_PROXY_BACKEND_LOGOUT_URL=${url}\nOAUTH2_PROXY_BACKEND_LOGOUT_URL: ""\n`),
+    "",
+  );
+  assert.equal(oauth2ProxyLogoutUrl(`OAUTH2_PROXY_BACKEND_LOGOUT_URL: ${url}\n`), url);
   // Interpolated by Compose, so unknown here: read as unset and keep warning.
   assert.equal(oauth2ProxyLogoutUrl("OAUTH2_PROXY_BACKEND_LOGOUT_URL=${IDP_LOGOUT_URL:-}\n"), "");
 });
