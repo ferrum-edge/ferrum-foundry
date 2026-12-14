@@ -54,6 +54,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the demo commands in the docs and CI now pass `--profile demo`, which never
   warns.
 
+- **On a gateway whose namespace registry is empty, the header selects the
+  namespace the gateway serves (#827).** A `mesh` gateway answers
+  `GET /namespaces` with no rows while `/health` reports the namespace it
+  serves (`namespace.active`), so the selector was disabled on "No namespaces
+  available" and every configuration page read the empty default `ferrum`.
+  When the registry read succeeds with no rows, the header now offers and
+  selects the served namespace, subject to the session's namespace grants. It
+  reads the `/health` snapshot the capability model already loads; with no
+  served namespace, or a failed health read, the empty state is unchanged.
+
 - **`docs/deployment.md` states the startup refusals the BFF actually makes
   (#819).** The placeholder-secret refusal covers `FERRUM_JWT_SECRET` and the
   secret the selected `FERRUM_AUTH_MODE` reads, not the other mode's secret,

@@ -5,6 +5,7 @@ import { useNamespaces } from "@/hooks/useNamespaces";
 import { useTheme } from "@/stores/theme";
 import { useAuth } from "@/stores/auth";
 import { useBffReadiness } from "@/hooks/useBffHealth";
+import { useHealth } from "@/hooks/useMetrics";
 import { readinessPresentation } from "@/lib/readiness";
 import { namespaceGranted } from "@/lib/namespaceGrants";
 import { BrandMark } from "./BrandMark";
@@ -36,11 +37,18 @@ export function Header({
         ? "bg-danger"
         : "bg-text-muted";
 
+  // A database-less gateway can serve a namespace its registry does not list:
+  // a mesh sidecar answers `GET /namespaces` with no rows (#827). Its own
+  // `/health` names the namespace it serves (the same query the capability
+  // model reads, so no extra request), so an empty registry offers that one
+  // instead of nothing. Grants still apply.
+  const servedNamespace = useHealth().data?.namespace?.active ?? undefined;
   const namespaceList = useMemo(() => {
     const listed = registry.data ?? [];
+    const names = listed.length === 0 && servedNamespace ? [servedNamespace] : listed;
     const grants = principal?.namespaces;
-    return listed.filter((ns) => namespaceGranted(grants, ns));
-  }, [registry.data, principal?.namespaces]);
+    return names.filter((ns) => namespaceGranted(grants, ns));
+  }, [registry.data, servedNamespace, principal?.namespaces]);
   // Only a completed successful list may retire a selection. During loading,
   // failed refreshes, or invalidation after a create, retain the current binding.
   const registryReady = registry.isSuccess && !registry.isFetching;

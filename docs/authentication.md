@@ -488,6 +488,13 @@ carries.
   render, not in an effect, so the first queries after a load or a grant change
   already carry a granted namespace. A retired name is replaced and the
   corrected value saved. A global admin keeps its stored preference.
+- The header selector offers the registry (`GET /namespaces`) filtered by the
+  grants, and a completed list that does not contain the selection replaces
+  it with the first offered name. A gateway that serves a namespace its
+  registry does not list (a `mesh` gateway answers with no rows) is offered
+  the namespace its `/health` reports as `namespace.active` instead, subject
+  to the same grants. With no rows and no served namespace (or no health
+  read), the selector reads "No namespaces available" and the binding stays.
 - `localStorage` (`ferrum:namespace`) holds a *preference*, not the active
   namespace. It is read once when a tab loads and written when the user
   switches. Cross-tab `storage` events are ignored, so another tab's switch
