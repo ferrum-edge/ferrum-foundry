@@ -54,19 +54,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the demo commands in the docs and CI now pass `--profile demo`, which never
   warns.
 
-- **Production `FERRUM_ADMIN_URL` examples name Ferrum Edge's admin HTTPS
-  port, `9443` (#831).** The Kubernetes example in `docs/deployment.md`, its
-  topology diagram, `docs/authentication.md`, the README production snippet,
-  `deploy/starter/.env.example` and the starter preflight's hint used
-  `https://…:9000`. Port `9000` is Edge's plaintext admin listener
-  (`FERRUM_ADMIN_HTTP_PORT`), so a deployment copied from them never became
-  Ready. The Kubernetes example now also uses the admin Service name of
-  Edge's documented chart install (`ferrum-ferrum-gateway-admin`), with a
-  comment and a note on the two admin ports.
-
-- **`docs/capabilities.md` quotes the `503` body a node agent returns for
-  configuration export (#832):** `No database configured and no cached config
-  available`, not the configured-database-failure answer.
+- **Saving an upstream with an unfinished target edit no longer drops it
+  (#821).** The upstream's target list is built from committed rows only, so
+  **Create Upstream** or **Update Upstream** clicked (or Enter pressed in
+  another field) while an inline **Add Target** or **Edit target** editor was
+  open saved the old list and, on create, left the page. The save is now held
+  with "Finish the target you are adding/editing" until the editor's
+  **Add Target**, **Update Target** or **Cancel** is used.
 
 - **`docs/deployment.md` states the startup refusals the BFF actually makes
   (#819).** The placeholder-secret refusal covers `FERRUM_JWT_SECRET` and the
@@ -121,6 +115,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cookie part. `docs/authentication.md` and `docs/deployment.md` (§3 and the
   production checklist) document the intervals
   ([#818](https://github.com/ferrum-edge/ferrum-foundry/issues/818)).
+
+- **Production `FERRUM_ADMIN_URL` examples name Ferrum Edge's admin HTTPS
+  port, `9443` (#831).** The Kubernetes example in `docs/deployment.md`, its
+  topology diagram, `docs/authentication.md`, the README production snippet,
+  `deploy/starter/.env.example` and the starter preflight's hint used
+  `https://…:9000`. Port `9000` is Edge's plaintext admin listener
+  (`FERRUM_ADMIN_HTTP_PORT`), so a deployment copied from them never became
+  Ready. The Kubernetes example now also uses the admin Service name of
+  Edge's documented chart install (`ferrum-ferrum-gateway-admin`), with a
+  comment and a note on the two admin ports.
+
+- **`docs/capabilities.md` quotes the `503` body a node agent returns for
+  configuration export (#832):** `No database configured and no cached config
+  available`, not the configured-database-failure answer.
 
 - **Graceful shutdown no longer times out on an idle keep-alive connection.**
   `server.close()` only reaps connections that are idle when it runs, so a
