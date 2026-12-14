@@ -1201,9 +1201,19 @@ describe("TLS key material and ACME credentials (#478)", () => {
     ["ACME certificate import", "/api/proxy/admin/tls/acme/certificates", () =>
       tls.createAcmeCertificate({ domains: ["a.example"], directory_url: "https://acme.example",
         cert_pem: CERT, key_pem: LONG })],
-    ["ACME certificate replacement", "/api/proxy/admin/tls/acme/certificates/edge", () =>
-      tls.updateAcmeCertificate("edge", { domains: ["a.example"], directory_url: "https://acme.example",
-        cert_pem: CERT, key_pem: LONG })],
+    ["ACME certificate replacement", "/api/proxy/admin/tls/acme/certificates/edge", () => {
+      // The replacement is verified against a tagged read first (#801).
+      const stored = {
+        id: "edge", domains: ["a.example"], directory_url: "https://acme.example", status: "issued",
+        source_uri: "acme://certificates/edge", created_at: "t0", updated_at: "t0",
+      } as const;
+      const refuse = respond;
+      respond = (request, body) => request.method === "GET"
+        ? Response.json(stored, { headers: { etag: '"acme-1"' } })
+        : refuse(request, body);
+      return tls.updateAcmeCertificate("edge", { domains: ["a.example"], directory_url: "https://acme.example",
+        cert_pem: CERT, key_pem: LONG }, { ...stored, domains: [...stored.domains] });
+    }],
   ])("%s keeps no fragment of the key in the error or the popup", async (_, path, write) => {
     echo(LONG);
     const failure = await write().catch((e: unknown) => e);
