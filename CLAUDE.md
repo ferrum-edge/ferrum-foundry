@@ -56,7 +56,8 @@ Shared org contracts are vendored under `contracts/ferrum-contracts/`; see
 ```bash
 # Required env vars for the BFF server. The two example secrets below are
 # published, so the BFF refuses them under NODE_ENV=production; the
-# deploy/starter/.env.example placeholder is refused in every mode.
+# deploy/starter/.env.example placeholder is refused with or without
+# NODE_ENV=production (only for the secrets the selected auth mode reads).
 export FERRUM_ADMIN_URL=http://127.0.0.1:9000
 export FERRUM_JWT_SECRET=dev-secret-at-least-32-characters-long
 export FERRUM_BFF_AUTH_TOKEN=dev-bff-token-at-least-32-characters-long
@@ -310,8 +311,11 @@ See `docs/concurrent-edits.md`.
   refused editor write. An untagged re-read after a `412` was already refused.
 - Foundry sends `If-Match` on `PUT`/`DELETE` of the four resource item paths
   (proxies, upstreams, consumers, plugin configs), on managed TLS item `PUT`
-  rotations (`replaceManagedRecord`, Edge v1.0.1+), and on the indexed
-  credential delete, and only with a strong tag from a fresh read. Edge v1.0.1
+  rotations and `DELETE`s and ACME certificate `PUT` replacements and
+  `DELETE`s (`replaceManagedRecord`, `removeManagedRecord`,
+  `updateAcmeCertificate`, `removeAcmeCertificate`, Edge v1.0.1+; each first
+  compares the fresh read with the row the dialog was opened on, #801), and on
+  the indexed credential delete, and only with a strong tag from a fresh read. Edge v1.0.1
   also accepts `If-Match` on managed TLS and ACME certificate `PUT`/`DELETE`
   and `allow_overwrite` `POST` writes, per-type credential mutations, and
   `POST /restore`, and returns `400` on mutating routes without precondition

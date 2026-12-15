@@ -1,19 +1,29 @@
 import assert from "node:assert/strict";
-import { readFile, readdir } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { chmod, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { mayCarrySecret as e2eMayCarrySecret } from "../e2e/support/may-carry-secret.mjs";
 import { isLoopbackAdminOrigin, mayCarrySecret } from "../shared/admin-origin.js";
 import {
   FAIL,
   PASS,
   UNKNOWN,
+  WARN,
   checkAdminCredentials,
   checkAdminUrl,
   checkGatewayReachable,
+  checkIdentityProviderLogout,
   checkSecrets,
   checkTlsTrust,
   checkTrustBoundary,
+  composeEnvValue,
   createGatewayFetch,
+  oauth2ProxyLogoutUrl,
   parseEnvFile,
   runPreflight,
   verdictForForgedProbe,
@@ -96,6 +106,12 @@ const NONROOT_USER_PATTERN = /^USER 65532:65532$/m;
 const COMMAND_E_PATTERN = /^ {4}command:\n {6}- "-e"\n/m;
 const DOT_ENV_ENTRY_PATTERN = /-\s+\.env\s*$/m;
 const PATH_OAUTH2_PROXY_ENV_PATTERN = /path: oauth2-proxy\.env/;
+const IDP_LOGOUT_SETTING_PATTERN = /^# OAUTH2_PROXY_BACKEND_LOGOUT_URL=$/m;
+const IDP_LOGOUT_PLACEHOLDER_PATTERN = /id_token_hint=\{id_token\}/;
+const IDP_LOGOUT_SETTING_NAME_PATTERN = /OAUTH2_PROXY_BACKEND_LOGOUT_URL/;
+const PROXY_SESSION_ONLY_PATTERN = /Sign out will end only the proxy session/;
+const DEPLOYMENT_GUIDE_SECTION_PATTERN = /docs\/deployment\.md section 3/;
+const PROFILE_USAGE_PATTERN = /--profile must be one of/;
 const STARTER_SECRET_NAMES_PATTERN = /FERRUM_JWT_SECRET|FERRUM_TRUSTED_PROXY_SECRET/;
 const FERRUM_AUTH_MAX_FAILURES_DEFAULT_PATTERN =
   /FERRUM_AUTH_MAX_FAILURES: \$\{FERRUM_AUTH_MAX_FAILURES:-10\}/;
@@ -592,9 +608,13 @@ test("the report counts failures and unknowns separately", async () => {
   );
   assert.ok(report.failed > 0);
   assert.ok(report.unknown > 0);
+  assert.equal(report.warned, 1);
   assert.equal(
     report.results.length,
-    report.failed + report.unknown + report.results.filter((r) => r.status === PASS).length,
+    report.failed +
+      report.unknown +
+      report.warned +
+      report.results.filter((r) => r.status === PASS).length,
   );
 });
 
@@ -680,11 +700,12 @@ test("the production proxy sets every forwarded header oauth2-proxy reads", asyn
     "X-Forwarded-Proto": "$scheme",
     "X-Forwarded-Uri": "$request_uri",
   };
-  // X-Auth-Request-Redirect is read only by the sign-in routes; the auth
-  // subrequest clears it (an empty value sends no header) rather than
-  // inheriting the client's.
+  // X-Auth-Request-Redirect is cleared on both (an empty value sends no
+  // header): the auth subrequest would otherwise inherit the client's, and on
+  // the sign-in routes the request's own URI made Sign out and Continue with
+  // SSO, which carry no `rd`, redirect to themselves (#817).
   const redirect = {
-    "location /oauth2/ {": "$request_uri",
+    "location /oauth2/ {": '""',
     "location = /oauth2/auth {": '""',
   };
   for (const location of ["location /oauth2/ {", "location = /oauth2/auth {"]) {
@@ -696,6 +717,19 @@ test("the production proxy sets every forwarded header oauth2-proxy reads", asyn
     })) {
       assert.deepEqual(proxySetHeader(block, header), [value], `${location} must set ${header} to ${value}`);
     }
+  }
+});
+
+test("the production proxy buffers oauth2-proxy's session cookie headers", async () => {
+  // oauth2-proxy's cookie session (ID, access and refresh tokens) passes
+  // nginx's default 4 KiB response-header buffer on the login callback, which
+  // then ends in a 502 (#815); the auth subrequest returns every group and,
+  // with session refresh, a new Set-Cookie.
+  const production = await readFile(new URL("nginx/foundry.conf", STARTER), "utf8");
+  for (const location of ["location /oauth2/ {", "location = /oauth2/auth {"]) {
+    const block = locationBlock(production, location, "foundry.conf");
+    assert.match(block, /^\s*proxy_buffer_size\s+32k;$/m, `${location} must set proxy_buffer_size 32k`);
+    assert.match(block, /^\s*proxy_buffers\s+8\s+32k;$/m, `${location} must set proxy_buffers 8 32k`);
   }
 });
 
@@ -1146,6 +1180,223 @@ test("oauth2-proxy uses PKCE with S256, set where an operator can turn it off", 
   const service = compose.slice(compose.indexOf("  oauth2-proxy:"), compose.indexOf("  proxy:"));
   const flags = service.slice(service.indexOf("    command:"));
   assert.doesNotMatch(flags, CODE_CHALLENGE_FLAG_PATTERN);
+});
+
+test("oauth2-proxy re-checks sessions with the provider and nginx returns the refreshed cookie", async () => {
+  // Without --cookie-refresh oauth2-proxy never consults the provider after
+  // login, so a user it disables keeps their role for the 7-day default
+  // cookie lifetime (#818).
+  const compose = await readFile(new URL("compose.yaml", STARTER), "utf8");
+  const service = compose.slice(compose.indexOf("  oauth2-proxy:"), compose.indexOf("  proxy:"));
+  assert.match(service, /^ {6}- --cookie-refresh=\$\{FOUNDRY_SESSION_REFRESH:-5m\}$/m);
+  assert.match(service, /^ {6}- --cookie-expire=\$\{FOUNDRY_SESSION_EXPIRE:-12h\}$/m);
+  const env = await readFile(new URL(".env.example", STARTER), "utf8");
+  assert.match(env, /^# FOUNDRY_SESSION_REFRESH=5m$/m);
+  assert.match(env, /^# FOUNDRY_SESSION_EXPIRE=12h$/m);
+
+  // The refresh happens on the auth subrequest: each cookie part comes back
+  // as its own Set-Cookie, or every later request refreshes again.
+  const production = await readFile(new URL("nginx/foundry.conf", STARTER), "utf8");
+  const block = locationBlock(production, "location / {", "foundry.conf");
+  for (const part of ["", "_0", "_1", "_2", "_3"]) {
+    assert.match(block, new RegExp(`auth_request_set \\$o2p_cookie${part}\\s+\\$upstream_cookie__oauth2_proxy${part};`));
+    // `always`: an error answer from Foundry must not drop a refresh.
+    const set = part ? `$o2p_set_cookie${part}` : "$o2p_set_cookie_whole";
+    assert.ok(block.includes(`add_header Set-Cookie ${set} always;`), `location / re-issues ${set} always`);
+    // A refused refresh ends in @signin, which must pass the cleared session on.
+    const signin = locationBlock(production, "location @signin {", "foundry.conf");
+    assert.ok(signin.includes(`add_header Set-Cookie ${set} always;`), `@signin re-issues ${set} always`);
+    const name = `_oauth2_proxy${part}`;
+    const map = production.slice(production.indexOf(`map "$o2p_refreshed:$o2p_cookie${part}" ${set} {`));
+    const body = map.slice(0, map.indexOf("}"));
+    assert.ok(body.includes(`"~^:"`), `${name}: no header without a refresh`);
+    // A refresh expires the parts the session no longer has, so a session
+    // that crossed 4 KB leaves no stale part (a whole cookie is read first).
+    assert.ok(body.includes(`"refreshed:" "${name}=; Path=/; Max-Age=0; HttpOnly; Secure";`), `${name} is expired when unused`);
+    // A session oauth2-proxy refreshed and then cleared is never handed back.
+    assert.ok(body.includes(`"~^cleared:" "${name}=; Path=/; Max-Age=0; HttpOnly; Secure";`), `${name} is expired when cleared`);
+    assert.ok(body.includes(`default     "${name}=$o2p_cookie${part}$o2p_cookie_attributes";`), `${name} keeps oauth2-proxy's attributes`);
+  }
+});
+
+// #820: /oauth2/sign_out clears only oauth2-proxy's cookie, so the starter
+// must show operators where the identity provider's logout goes and say why.
+test("oauth2-proxy.env.example documents identity-provider logout", async () => {
+  const text = await readFile(new URL("oauth2-proxy.env.example", STARTER), "utf8");
+  assert.match(text, IDP_LOGOUT_SETTING_PATTERN);
+  assert.match(text, IDP_LOGOUT_PLACEHOLDER_PATTERN);
+  // Commented out: a provider-specific URL has no safe default.
+  assert.equal(parseEnvFile(text).OAUTH2_PROXY_BACKEND_LOGOUT_URL, undefined);
+  const readme = await readFile(new URL("README.md", STARTER), "utf8");
+  assert.match(readme, IDP_LOGOUT_SETTING_NAME_PATTERN);
+  const guide = await readFile(new URL("../../docs/deployment.md", STARTER), "utf8");
+  assert.match(guide, IDP_LOGOUT_SETTING_NAME_PATTERN);
+});
+
+// #820 (owner decision): the production preflight warns, without failing,
+// when Sign out cannot end the identity provider's session.
+const ENCODED_END_SESSION =
+  "https%3A%2F%2Fidp.example.com%2Flogout%3Fid_token_hint%3D%257Bid_token%257D";
+
+test("the IdP sign-out check warns when neither logout setting is configured", () => {
+  for (const env of [
+    {},
+    { FERRUM_AUTH_LOGOUT_URL: "/oauth2/sign_out" },
+    { FERRUM_AUTH_LOGOUT_URL: "/oauth2/sign_out?rd=%2F" },
+    { FERRUM_AUTH_LOGOUT_URL: "/oauth2/sign_out?rd=" },
+    // oauth2-proxy refuses a redirect without `//`, though `new URL` repairs it.
+    { FERRUM_AUTH_LOGOUT_URL: "/oauth2/sign_out?rd=https%3A%2Fidp.example.com%2Flogout" },
+    // ...and requires a lowercase scheme.
+    { FERRUM_AUTH_LOGOUT_URL: "/oauth2/sign_out?rd=HTTPS%3A%2F%2Fidp.example.com%2Flogout" },
+    // Compose interpolation cannot be resolved here, so it does not count.
+    { FERRUM_AUTH_LOGOUT_URL: "/oauth2/sign_out${R:+?rd=https%3A%2F%2Fidp.example.com}" },
+    { OAUTH2_PROXY_BACKEND_LOGOUT_URL: "" },
+  ]) {
+    const results = checkIdentityProviderLogout(env);
+    assert.equal(results.length, 1, JSON.stringify(env));
+    assert.equal(results[0].status, WARN);
+    assert.match(results[0].detail, PROXY_SESSION_ONLY_PATTERN);
+    assert.match(results[0].remedy, DEPLOYMENT_GUIDE_SECTION_PATTERN);
+  }
+});
+
+test("the IdP sign-out check is silent with either logout setting", () => {
+  assert.deepEqual(
+    checkIdentityProviderLogout({
+      OAUTH2_PROXY_BACKEND_LOGOUT_URL:
+        "https://idp.example.com/realms/r/protocol/openid-connect/logout?id_token_hint={id_token}",
+    }),
+    [],
+  );
+  assert.deepEqual(
+    checkIdentityProviderLogout({
+      FERRUM_AUTH_LOGOUT_URL: `/oauth2/sign_out?rd=${ENCODED_END_SESSION}`,
+    }),
+    [],
+  );
+});
+
+test("the oauth2-proxy logout setting is read as Compose reads its env file", () => {
+  assert.equal(composeEnvValue(undefined), "");
+  assert.equal(composeEnvValue('"" # off'), "");
+  assert.equal(composeEnvValue("https://idp.example.com/logout # keycloak"), "https://idp.example.com/logout");
+  assert.equal(composeEnvValue("'https://idp.example.com/a#b' # x"), "https://idp.example.com/a#b");
+  assert.equal(composeEnvValue("https://idp.example.com/a#b"), "https://idp.example.com/a#b");
+  const url = "https://idp.example.com/logout?id_token_hint={id_token}";
+  assert.equal(oauth2ProxyLogoutUrl(""), "");
+  assert.equal(oauth2ProxyLogoutUrl(`OAUTH2_PROXY_BACKEND_LOGOUT_URL=${url}\n`), url);
+  assert.equal(oauth2ProxyLogoutUrl(`export OAUTH2_PROXY_BACKEND_LOGOUT_URL=${url}\n`), url);
+  assert.equal(oauth2ProxyLogoutUrl(`# OAUTH2_PROXY_BACKEND_LOGOUT_URL=${url}\n`), "");
+  assert.equal(
+    oauth2ProxyLogoutUrl(`OAUTH2_PROXY_BACKEND_LOGOUT_URL=${url}\nOAUTH2_PROXY_BACKEND_LOGOUT_URL=\n`),
+    "",
+  );
+  assert.equal(
+    oauth2ProxyLogoutUrl(`OAUTH2_PROXY_BACKEND_LOGOUT_URL=${url}\nOAUTH2_PROXY_BACKEND_LOGOUT_URL: ""\n`),
+    "",
+  );
+  assert.equal(oauth2ProxyLogoutUrl(`OAUTH2_PROXY_BACKEND_LOGOUT_URL: ${url}\n`), url);
+  // Interpolated by Compose, so unknown here: read as unset and keep warning.
+  assert.equal(oauth2ProxyLogoutUrl("OAUTH2_PROXY_BACKEND_LOGOUT_URL=${IDP_LOGOUT_URL:-}\n"), "");
+});
+
+test("only the production profile runs the IdP sign-out check, and it fails nothing", async () => {
+  const deps = { fetch: async () => Response.json({ data: [] }), fs: statFor() };
+  const production = await runPreflight(workingEnv, deps, { profile: "production" });
+  const defaulted = await runPreflight(workingEnv, deps);
+  const demo = await runPreflight(workingEnv, deps, { profile: "demo" });
+  for (const report of [production, defaulted]) {
+    assert.equal(report.warned, 1);
+    assert.equal(report.results.filter((r) => r.status === WARN).length, 1);
+  }
+  assert.equal(demo.warned, 0);
+  assert.equal(demo.results.filter((r) => r.status === WARN).length, 0);
+  assert.equal(production.failed, demo.failed);
+});
+
+test("the preflight exits 0 with only a warning, honours --profile, and reads oauth2-proxy.env", async () => {
+  const server = createServer((_request, response) => {
+    response.writeHead(200, { "content-type": "application/json" });
+    response.end('{"data":[]}');
+  });
+  await new Promise((done) => server.listen(0, "127.0.0.1", done));
+  const dir = await mkdtemp(join(tmpdir(), "foundry-preflight-"));
+  try {
+    const envPath = join(dir, ".env");
+    await writeFile(
+      envPath,
+      [
+        `FERRUM_JWT_SECRET=${"a".repeat(48)}`,
+        `FERRUM_TRUSTED_PROXY_SECRET=${"b".repeat(48)}`,
+        `FERRUM_ADMIN_URL=http://127.0.0.1:${server.address().port}`,
+        "FERRUM_NAMESPACE=production",
+        "",
+      ].join("\n"),
+    );
+    const script = fileURLToPath(new URL("starter-preflight.mjs", import.meta.url));
+    const run = async (args = [], extraEnv = {}) => {
+      try {
+        const { stdout } = await promisify(execFile)(
+          process.execPath,
+          [script, "--env", envPath, "--json", ...args],
+          { env: { PATH: process.env.PATH, ...extraEnv } },
+        );
+        return { code: 0, report: JSON.parse(stdout) };
+      } catch (error) {
+        return { code: error.code, stderr: error.stderr };
+      }
+    };
+
+    const production = await run();
+    assert.equal(production.code, 0);
+    assert.equal(production.report.failed, 0);
+    assert.equal(production.report.warned, 1);
+
+    // oauth2-proxy never sees this shell, so exporting the setting here
+    // proves nothing about the deployed proxy.
+    const exported = await run([], {
+      OAUTH2_PROXY_BACKEND_LOGOUT_URL: "https://idp.example.com/logout",
+    });
+    assert.equal(exported.report.warned, 1);
+
+    const demo = await run(["--profile", "demo"]);
+    assert.equal(demo.code, 0);
+    assert.equal(demo.report.warned, 0);
+
+    await writeFile(
+      join(dir, "oauth2-proxy.env"),
+      "OAUTH2_PROXY_BACKEND_LOGOUT_URL=https://idp.example.com/logout?id_token_hint={id_token}\n",
+    );
+    const configured = await run(["--profile", "production"]);
+    assert.equal(configured.code, 0);
+    assert.equal(configured.report.warned, 0);
+
+    // A commented-out value is unset, as Compose reads it.
+    await writeFile(join(dir, "oauth2-proxy.env"), 'OAUTH2_PROXY_BACKEND_LOGOUT_URL="" # off\n');
+    assert.equal((await run()).report.warned, 1);
+
+    // An unreadable oauth2-proxy.env leaves the setting unknown: still a
+    // report, still a warning, still exit 0.
+    if (process.getuid?.() !== 0) {
+      await writeFile(
+        join(dir, "oauth2-proxy.env"),
+        "OAUTH2_PROXY_BACKEND_LOGOUT_URL=https://idp.example.com/logout\n",
+        { mode: 0o000 },
+      );
+      await chmod(join(dir, "oauth2-proxy.env"), 0o000);
+      const unreadable = await run();
+      assert.equal(unreadable.code, 0);
+      assert.equal(unreadable.report.warned, 1);
+      await chmod(join(dir, "oauth2-proxy.env"), 0o600);
+    }
+
+    const bogus = await run(["--profile", "staging"]);
+    assert.equal(bogus.code, 2);
+    assert.match(bogus.stderr, PROFILE_USAGE_PATTERN);
+  } finally {
+    server.close();
+    await rm(dir, { recursive: true, force: true });
+  }
 });
 
 test("oauth2-proxy trusts forwarded headers only from the stack's fixed subnet", async () => {

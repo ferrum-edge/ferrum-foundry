@@ -27,7 +27,7 @@ Identity-aware reverse proxy      (TLS termination, OIDC login, header injection
 Ferrum Foundry BFF                (port 8080 in the published image)
   |  HTTPS to the admin API, JWT signed per request
   v
-Ferrum Edge admin API             (default port 9000)
+Ferrum Edge admin API             (HTTPS, default port 9443)
 ```
 
 The proxy owns the OIDC login, MFA, the user session, session revocation, and
@@ -93,7 +93,11 @@ peer, so run exactly one proxy hop in front of it.
 
 `server/config.ts` reads every variable below at startup. Invalid values fail
 startup instead of being coerced. Booleans accept only `true` and `false`.
-Durations are integers.
+Durations are integers. An optional variable that is empty or only whitespace
+is treated as unset and takes its default (for example `FERRUM_JWT_ISSUER=`
+starts with `ferrum-edge`); a required one fails startup. The exception is
+`FERRUM_JWT_NAMESPACES`: set but empty, it fails startup in every auth mode
+(see the `FERRUM_JWT_NAMESPACES` rules under [Downstream JWT claims](#downstream-jwt-claims)).
 
 ### Core
 
@@ -106,12 +110,15 @@ Durations are integers.
 | `FERRUM_BIND_ADDRESS` | No | `0.0.0.0` with `NODE_ENV=production` (the image); `localhost` otherwise | literal IPv4/IPv6 address or `localhost` | Interface the BFF listens on. `localhost` listens on both `127.0.0.1` and `::1`, so a development BFF is not reachable from the network unless you set an address |
 
 Published placeholder secrets. The BFF refuses to start when
-`FERRUM_JWT_SECRET`, `FERRUM_TRUSTED_PROXY_SECRET`, or `FERRUM_BFF_AUTH_TOKEN`
-holds a value Foundry itself publishes:
+`FERRUM_JWT_SECRET`, or the secret the selected `FERRUM_AUTH_MODE` uses
+(`FERRUM_TRUSTED_PROXY_SECRET` for `trusted-proxy`, `FERRUM_BFF_AUTH_TOKEN` for
+`static`), holds a value Foundry itself publishes. The other mode's secret is
+not read, so a placeholder left in it does not stop startup, and is refused
+only once you switch to that mode. The published values are:
 
 - the `replace-me-...` placeholder from `deploy/starter/.env.example` (any value
-  matching `replace-me`, `replace_me`, or `replaceme`, case-insensitive), in
-  every mode;
+  matching `replace-me`, `replace_me`, or `replaceme`, case-insensitive), with
+  or without `NODE_ENV=production`;
 - under `NODE_ENV=production`, the development example values printed in the
   contributor instructions (`dev-secret-at-least-32-characters-long`,
   `dev-bff-token-at-least-32-characters-long`).
@@ -286,6 +293,26 @@ FERRUM_AUTH_LOGIN_URL=/oauth2/start
 FERRUM_AUTH_LOGOUT_URL=/oauth2/sign_out
 ```
 
+`/oauth2/sign_out` signs the user out of the proxy only. The identity
+provider's session survives, so with a provider that keeps one the next
+sign-in completes without a password. Wherever browsers are shared, end that
+session too, as the provider's logout documentation requires, and test it:
+
+- Where the provider's logout endpoint accepts a server-side call with the ID
+  token (Keycloak does), set `OAUTH2_PROXY_BACKEND_LOGOUT_URL` (shown in
+  `oauth2-proxy.env.example`); oauth2-proxy calls it on sign-out.
+- Where the provider's session lives only in a browser cookie (Okta, for
+  example), redirect the browser there after sign-out:
+  `FERRUM_AUTH_LOGOUT_URL=/oauth2/sign_out?rd=<URL-encoded end_session_endpoint>`,
+  with `id_token_hint=%7Bid_token%7D` in the encoded URL (oauth2-proxy
+  substitutes the ID token) and the provider's host allowed by
+  `--whitelist-domain`.
+
+The starter's preflight (`scripts/starter-preflight.mjs`, production profile)
+warns, without failing, while neither is configured. The provider is not
+required to end its session: where every browser that reaches Foundry is
+single-user, the proxy session alone may be enough.
+
 Things that are easy to get wrong:
 
 - **Keep all four `proxy_set_header` lines**, even when a value is empty.
@@ -298,9 +325,11 @@ Things that are easy to get wrong:
   `X-Forwarded-For` (`$remote_addr`), `X-Forwarded-Host` (`$host`),
   `X-Forwarded-Proto` (`$scheme`), `X-Forwarded-Uri` (`$request_uri`), and
   `X-Request-Id` (`$request_id`), which oauth2-proxy logs as the request ID.
-  Set `X-Auth-Request-Redirect` to `$request_uri` on `/oauth2/`, and to `""`
-  on `/oauth2/auth`, which does not read it and would otherwise inherit the
-  client's copy. Clear `X-Ferrum-Auth-Secret`, `X-Forwarded-User`,
+  Clear `X-Auth-Request-Redirect` (`""`) on both: oauth2-proxy takes it as
+  the post-action target of a `/oauth2/` request without `rd`, so
+  `$request_uri` there sends Foundry's **Sign out** (`/oauth2/sign_out`) and
+  **Continue with SSO** (`/oauth2/start`) back to themselves, and
+  `/oauth2/auth` would otherwise inherit the client's copy. Clear `X-Ferrum-Auth-Secret`, `X-Forwarded-User`,
   `X-Ferrum-Role`, and `X-Ferrum-Namespaces` (`""`) on both `/oauth2/` and
   `/oauth2/auth` as well, so client-supplied copies — including the starter
   preflight's forged-identity probe carrying the real proof secret — never
@@ -322,6 +351,42 @@ Things that are easy to get wrong:
   nginx a fixed address and trust only that address. Choose a range that overlaps no other Docker network
   (`up` fails) and no LAN or VPN the host reaches (the containers lose their
   route to it).
+- **Give oauth2-proxy's responses room for its session cookie.** oauth2-proxy
+  keeps the ID, access and refresh tokens in its session cookie, so the login
+  callback's `Set-Cookie` alone passes nginx's default 4 KiB
+  `proxy_buffer_size` for an ordinary Keycloak, Entra ID or Okta user, and the
+  login ends in a `502` (`upstream sent too big header` in nginx's error log).
+  Set `proxy_buffer_size 32k;` and `proxy_buffers 8 32k;` on `/oauth2/` and on
+  the `/oauth2/auth` subrequest, which returns every group in
+  `X-Auth-Request-Groups` and, with session refresh, a new `Set-Cookie`. The
+  browser sends the session back on every request: past about 8 KB (oauth2-proxy
+  logs that the session needs several cookies; a user in many groups gets
+  there) nginx's request-header limit (`large_client_header_buffers`, 8k)
+  answers `400 Request Header Or Cookie Too Large`. Keep the scopes and group
+  claims small, or move the session out of the cookie with oauth2-proxy's
+  Redis session store (`--session-store-type=redis`).
+- **Re-check sessions with the identity provider.** Without
+  `--cookie-refresh` oauth2-proxy never consults the provider after login, so
+  a user it disables or demotes keeps their Foundry role until the cookie
+  expires (seven days by default). The starter refreshes a session older than
+  five minutes and expires one not refreshed for 12 hours
+  (`FOUNDRY_SESSION_REFRESH`, `FOUNDRY_SESSION_EXPIRE` in `.env`). A refresh
+  happens on the `/oauth2/auth` subrequest, so nginx must pass the new
+  `Set-Cookie` back to the browser, one header per cookie part; otherwise
+  every request after the refresh period refreshes again.
+  `deploy/starter/nginx/foundry.conf` does this with `auth_request_set` on
+  `$upstream_cookie__oauth2_proxy`, `_0` to `_3` and `add_header Set-Cookie`.
+  The provider must issue a refresh token for the starter's client (Entra ID
+  and Okta need `offline_access` added to `--scope` in `compose.yaml`; do not
+  add it for Keycloak, where it creates offline sessions that outlive the
+  user's SSO session); without one a session ends at the first refresh
+  check after its access token expires (up to one refresh period late), or
+  when the cookie expires, whichever is first. A role change takes effect on
+  refresh only if the provider returns a new ID token with the groups claim.
+  With the cookie session store, a provider that rotates single-use refresh
+  tokens can refuse the second of two requests that refresh the same session
+  at once, which signs that user out; oauth2-proxy's Redis session store
+  (`--session-store-type=redis`) serialises refreshes if that matters.
 - **Use PKCE.** Set `OAUTH2_PROXY_CODE_CHALLENGE_METHOD=S256` (the starter's
   `oauth2-proxy.env.example` does), so each login sends a `code_challenge`
   and redeems the code with its `code_verifier`; a code intercepted on its
@@ -516,7 +581,9 @@ spec:
             - name: NODE_ENV
               value: production
             - name: FERRUM_ADMIN_URL
-              value: https://ferrum-edge-admin.ferrum.svc.cluster.local:9000
+              # Admin Service of `helm install ferrum ./charts/ferrum-gateway -n ferrum`
+              # with the chart values in the Notes below; adjust to your release name.
+              value: https://ferrum-ferrum-gateway-admin.ferrum.svc.cluster.local:9443
             - name: FERRUM_AUTH_MODE
               value: trusted-proxy
             - name: FERRUM_AUTH_LOGIN_URL
@@ -587,6 +654,18 @@ spec:
 
 Notes:
 
+- `FERRUM_ADMIN_URL` names Ferrum Edge's admin HTTPS listener:
+  `FERRUM_ADMIN_HTTPS_PORT`, default `9443`. `9000` is Edge's plaintext
+  admin listener (`FERRUM_ADMIN_HTTP_PORT`); an `https://` URL on it never
+  connects, and production Foundry refuses a plaintext admin URL to anything
+  but loopback. The Edge chart creates no admin Service and binds admin to
+  loopback by default. For the URL above, install it with
+  `admin.service.enabled=true`, a non-loopback `admin.bindAddress` (such as
+  `0.0.0.0`), `tls.admin.enabled=true` with the admin certificate Secret
+  (`tls.admin.secretName`), and `ports.adminHttp: 0` for TLS-only admin. The
+  Service then publishes only `admin-https` on `9443`. Admit Foundry's pods
+  in Edge's `networkPolicy` (`enabled`, `allowedNamespaceSelectors` /
+  `allowedPodSelectors`).
 - The Service is `ClusterIP` on purpose. Do not expose it through a
   `LoadBalancer`, `NodePort`, or an Ingress rule that skips the identity proxy.
   Whatever sits in front must do the OIDC login and strip and inject the four
@@ -801,7 +880,9 @@ drain.
 ### Graceful shutdown
 
 On `SIGTERM` or `SIGINT` the BFF stops accepting connections, waits for
-in-flight requests, and closes its gateway connection pool. If requests are
+in-flight requests, and closes its gateway connection pool. A keep-alive
+connection is closed as soon as its in-flight response completes, so a client
+that keeps its connection open does not hold the shutdown. If requests are
 still running after `FERRUM_SHUTDOWN_TIMEOUT`, it exits non-zero instead of
 hanging. Set the orchestrator's grace period above this value.
 
@@ -850,6 +931,10 @@ SBOM attestations. See [Release and supply-chain gates](release-security.md).
       is attached to that network.
 - [ ] oauth2-proxy uses PKCE (`OAUTH2_PROXY_CODE_CHALLENGE_METHOD=S256`),
       unless the identity provider does not support it.
+- [ ] oauth2-proxy refreshes sessions (`--cookie-refresh`) and expires them
+      (`--cookie-expire`) at intervals you accept as the time a disabled or
+      demoted user keeps access, the provider issues a refresh token, and the
+      proxy passes the refreshed cookie back to the browser.
 - [ ] Group-to-role mapping denies by default, so an unmapped user gets no role.
 - [ ] Every non-admin identity receives an exact `X-Ferrum-Namespaces` list.
 - [ ] `FERRUM_JWT_SECRET` is at least 32 UTF-8 bytes and
@@ -873,6 +958,9 @@ SBOM attestations. See [Release and supply-chain gates](release-security.md).
       or both are unset.
 - [ ] `FERRUM_AUTH_LOGIN_URL` and `FERRUM_AUTH_LOGOUT_URL` point at the proxy's
       real sign-in and sign-out endpoints.
+- [ ] Sign-out also ends the identity provider's session (tested, with
+      `OAUTH2_PROXY_BACKEND_LOGOUT_URL` or a `rd` to the provider's logout
+      endpoint), or every browser that reaches Foundry is single-user.
 - [ ] Readiness is probed at `/api/health/ready` and liveness at
       `/api/health/live`.
 - [ ] The orchestrator grace period exceeds `FERRUM_SHUTDOWN_TIMEOUT`.

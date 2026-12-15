@@ -14,16 +14,14 @@ request.
 For a walkthrough that ends in an authenticated request through the data
 plane, see [`docs/getting-started.md`](../../docs/getting-started.md).
 
-**Candidate pairing.** The demo profile pins published Edge v1.1.0 for the
-Foundry v1.1.0 candidate; hosted qualification and Foundry publication are
-pending. The latest published pairing remains **Foundry v1.0.0 / Edge v1.0.1**
-([v1.0.0 record](../../docs/release-notes/v1.0.0.compatibility.json), source
-`d7a294879693e0dcb3aa35fd7f8a8bd745ec0ddc`, hosted qualification and
+**Published pairing.** The starter runs **Foundry v1.1.0 / Edge v1.1.0**
+([record](../../docs/compatibility.md), source
+`922bb6eeac644baa74fbd5b39444b4d548746e9c`, hosted qualification and
 publication in
-[Release run 47458265401](https://github.com/ferrum-edge/ferrum-foundry/actions/runs/47458265401)).
-The default Foundry image remains pinned to published v1.0.0
-(`ferrumedge/ferrum-foundry@sha256:71f805ea4a8f4dcefaafc22ec34fedcd76ffbb629cb10447a366a07e3d5df09b`)
-until v1.1.0 is published;
+[Release run 47794173548](https://github.com/ferrum-edge/ferrum-foundry/actions/runs/47794173548)).
+The default Foundry image is pinned to published v1.1.0
+(`ferrumedge/ferrum-foundry@sha256:8a3fba340b5cb0b3df29e3e584c0b0de34fb6242e9e9922c98c18f65e9c8cff4`)
+and the demo gateway to published Edge v1.1.0;
 set `FOUNDRY_IMAGE` to another released digest
 (`FOUNDRY_IMAGE=ferrumedge/ferrum-foundry@sha256:<digest>`) when selecting a
 different pairing. CI runs the starter with the image under test.
@@ -60,10 +58,8 @@ config grows its own copy.
 
 ## Demo
 
-Until Foundry v1.1.0 is published, the demo runs the published v1.0.0 Foundry
-image against the Edge v1.1.0 demo gateway. To run the **Foundry v1.1.0 / Edge
-v1.1.0** candidate pairing, or any Foundry image built from this checkout, pass
-it to `bootstrap-demo.sh`
+The demo runs the published **Foundry v1.1.0 / Edge v1.1.0** pairing. To run a
+Foundry image built from this checkout instead, pass it to `bootstrap-demo.sh`
 (for example `FOUNDRY_IMAGE=ferrum-foundry:local ./bootstrap-demo.sh` after
 `(cd ../.. && docker build -f docker/Dockerfile -t ferrum-foundry:local .)`);
 `.env` keeps the selection across Compose runs.
@@ -75,7 +71,7 @@ docker compose --profile demo up -d
 (cd ../.. && npm ci)   # once per checkout: the dependencies the preflight imports
 FERRUM_ADMIN_URL=http://127.0.0.1:9000 \
 FOUNDRY_PREFLIGHT_URL=http://127.0.0.1:8088 \
-node ../../scripts/starter-preflight.mjs --env .env
+node ../../scripts/starter-preflight.mjs --env .env --profile demo
 ```
 
 Run these from `deploy/starter`. `bootstrap-demo.sh` needs `openssl`; the
@@ -190,7 +186,7 @@ keep the identities apart.
    docker compose --profile production up -d
    (cd ../.. && npm ci)   # once per checkout: the dependencies the preflight imports
    FOUNDRY_PREFLIGHT_URL=https://foundry.example.com \
-   node ../../scripts/starter-preflight.mjs --env .env
+   node ../../scripts/starter-preflight.mjs --env .env --profile production
    ```
 
    Set `FOUNDRY_PREFLIGHT_URL` to the public URL browsers use. The preflight
@@ -217,8 +213,9 @@ keep the identities apart.
 - **nginx, not the client, sets what oauth2-proxy trusts.** oauth2-proxy runs
   with `--reverse-proxy`, so on `/oauth2/` and the `/oauth2/auth` subrequest
   nginx sets `X-Forwarded-For`, `-Host`, `-Proto`, `-Uri` and `X-Real-IP`
-  from its own view of the request. `X-Auth-Request-Redirect` is set to the
-  request URI on the sign-in routes and cleared on the subrequest, and every
+  from its own view of the request. `X-Auth-Request-Redirect` is cleared on
+  both, so a sign-in route without `rd` (Foundry's **Sign out** and
+  **Continue with SSO**) returns to `/` instead of to itself, and every
   upstream gets nginx's own `X-Request-Id` (`$request_id`), so a client cannot
   choose the request ID oauth2-proxy logs. Both `/oauth2/` and `/oauth2/auth`
   also clear `X-Ferrum-Auth-Secret`, `X-Forwarded-User`, `X-Ferrum-Role`, and
@@ -287,6 +284,37 @@ keep the identities apart.
   `oauth2-proxy.env` (an empty value also turns it off) and restart
   oauth2-proxy. Logins then rely on the client secret alone to redeem a code.
   Do not switch to `plain`, which sends the verifier itself as the challenge.
+- **Signing out of the identity provider.** Foundry's **Sign out**
+  (`/oauth2/sign_out`) clears only oauth2-proxy's session cookie. The
+  identity provider's own session survives, so on a provider that keeps one
+  (Keycloak, Entra, Okta, ...) the next **Continue with SSO** signs the same
+  user back in without a password, with their role. On a shared or kiosk
+  browser that hands the next person the previous user's session. End the
+  provider session as your provider's logout documentation requires, and test
+  it:
+  - **Server-side**, for a provider whose logout endpoint accepts a call from
+    oauth2-proxy with the ID token (Keycloak does): set
+    `OAUTH2_PROXY_BACKEND_LOGOUT_URL` in `oauth2-proxy.env` (the example file
+    shows Keycloak's, with `{id_token}` as the `id_token_hint`).
+  - **In the browser**, for a provider whose session lives only in a browser
+    cookie (Okta, for example): send the browser to the provider's
+    `end_session_endpoint` after oauth2-proxy signs it out. Set
+    `FERRUM_AUTH_LOGOUT_URL` in `.env` to `/oauth2/sign_out?rd=` followed by
+    the URL-encoded logout URL, with `id_token_hint=%7Bid_token%7D` in it;
+    oauth2-proxy replaces `{id_token}` with the session's ID token. Allow
+    the provider's host as a redirect target with
+    `OAUTH2_PROXY_WHITELIST_DOMAINS` in `oauth2-proxy.env`.
+
+  The production preflight warns, without failing, while neither is set
+  (`OAUTH2_PROXY_BACKEND_LOGOUT_URL` in `oauth2-proxy.env`, or an absolute
+  URL in `rd` on `FERRUM_AUTH_LOGOUT_URL`). Leaving both unset is a choice
+  you can make where every browser that reaches Foundry is single-user.
+
+  Environment files are read when a container is created, so after editing
+  `oauth2-proxy.env` or `.env` recreate the services that read them, and nginx
+  with them, since it resolves `oauth2-proxy` once at startup:
+  `docker compose --profile production up -d --force-recreate oauth2-proxy foundry proxy`.
+  `docker compose restart` keeps the old values.
 - **The network range.** If `10.73.88.0/24` overlaps another Docker network,
   `up` fails with an overlapping-pool error; if it overlaps a LAN or VPN the
   host reaches, the containers lose their route to it. Set

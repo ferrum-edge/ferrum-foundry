@@ -180,8 +180,8 @@ update the marker. A new Edge route is refused to scoped sessions until
 | `GET` | `/admin/tls/acme/certificates` | UI | Refused | `src/api/tls.ts` (TLS page). Fleet-global. |
 | `POST` | `/admin/tls/acme/certificates` | UI | Refused | `src/api/tls.ts` (TLS page). Fleet-global. |
 | `GET` | `/admin/tls/acme/certificates/{id}` | UI | Refused | `src/api/tls.ts` (TLS page). Fleet-global. |
-| `PUT` | `/admin/tls/acme/certificates/{id}` | UI | Refused | `src/api/tls.ts` (TLS page). Fleet-global. |
-| `DELETE` | `/admin/tls/acme/certificates/{id}` | UI | Refused | `src/api/tls.ts` (TLS page). Fleet-global. |
+| `PUT` | `/admin/tls/acme/certificates/{id}` | UI | Refused | `src/api/tls.ts` (TLS page, Replace: verified against a fresh tagged read, then `If-Match`). Fleet-global. |
+| `DELETE` | `/admin/tls/acme/certificates/{id}` | UI | Refused | `src/api/tls.ts` (TLS page; verified against a fresh tagged read, then `If-Match`). Fleet-global. |
 | `GET` | `/admin/tls/acme/orders` | UI | Refused | `src/api/tls.ts` (TLS page). Fleet-global. |
 | `POST` | `/admin/tls/acme/orders` | UI | Refused | `src/api/tls.ts` (TLS page). Fleet-global. |
 | `GET` | `/admin/tls/acme/accounts` | UI | Refused | `src/api/tls.ts` (TLS page). Fleet-global. |

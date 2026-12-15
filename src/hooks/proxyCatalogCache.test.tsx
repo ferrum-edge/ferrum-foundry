@@ -163,9 +163,13 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-/** Cache a full list, as an earlier proxy-list search leaves behind. */
-function seedFullList(list: Proxy[]) {
-  ui.client.setQueryData(ALL_KEY, list);
+/**
+ * Cache a full list, as an earlier proxy-list search leaves behind. Pass
+ * `updatedAt` when the test depends on how the entry's age compares with the
+ * first page's: both are millisecond stamps, so two reads can tie (#804).
+ */
+function seedFullList(list: Proxy[], updatedAt?: number) {
+  ui.client.setQueryData(ALL_KEY, list, updatedAt === undefined ? undefined : { updatedAt });
 }
 
 /** Run a write while no full-list observer is mounted, then open the picker. */
@@ -263,7 +267,9 @@ describe("useProxyCatalog full list", () => {
     // but the picker's first page is newer and reports a proxy it lacks.
     rows = [proxy("a"), proxy("b"), proxy("c")];
     pageCap = 1;
-    seedFullList([proxy("a"), proxy("b")]);
+    // Explicitly older than the first page (still inside the 30 s stale
+    // time): seeded at the current millisecond it can tie with the page's read.
+    seedFullList([proxy("a"), proxy("b")], Date.now() - 100);
 
     await ui.render(<Catalog expanded={false} />);
     await settle(() => expect(catalog()).toEqual({
@@ -274,6 +280,32 @@ describe("useProxyCatalog full list", () => {
     await settle(() => expect(catalog()).toEqual({
       names: "a,b,c", total: 3, complete: true, expanding: false,
     }));
+  });
+
+  it("traverses again when a disagreeing full list ties the first page's timestamp", async () => {
+    // Millisecond stamps cannot order two reads made in the same millisecond
+    // (#804). On a tie the expanded picker must not blame the page alone:
+    // re-reading only the page leaves the stale list and an inconsistent
+    // catalog, so it re-traverses the collection the operator asked for.
+    rows = [proxy("a"), proxy("b"), proxy("c")];
+    pageCap = 1;
+
+    await ui.render(<Catalog expanded={false} />);
+    await settle(() => expect(catalog()).toEqual({
+      names: "a", total: 3, complete: false, expanding: false,
+    }));
+    const pageStamp = ui.client.getQueryCache()
+      .find({ queryKey: FIRST_PAGE_KEY, exact: false })!.state.dataUpdatedAt;
+    await act(async () => { seedFullList([proxy("a"), proxy("b")], pageStamp); });
+
+    await ui.render(<Catalog expanded />);
+    await settle(() => {
+      expect(ui.client.isFetching({ queryKey: ["proxies"] })).toBe(0);
+      expect(catalog()).toEqual({
+        names: "a,b,c", total: 3, complete: true, expanding: false,
+      });
+      expect(ui.host.querySelector("output")?.dataset.inconsistent).toBe("false");
+    });
   });
 
   it.each([

@@ -54,6 +54,11 @@ const UNDERSCORES_PATTERN = /_/g;
 const WORD_INITIAL_PATTERN = /\b\w/g;
 const HEX_BYTES_PATTERN = /^(?:[0-9a-fA-F]{2})*$/;
 
+const PENDING_TARGET_ADD_ERROR =
+  "Finish the target you are adding: click Add Target to keep it, or Cancel to discard it.";
+const PENDING_TARGET_EDIT_ERROR =
+  "Finish the target you are editing: click Update Target to keep the change, or Cancel to discard it.";
+
 const UPSTREAM_COLLAPSIBLE_SECTIONS = [
   {
     id: "health-checks",
@@ -286,6 +291,23 @@ function upstreamHashSettings(
 }
 
 /**
+ * The upstream `hash_on` a save writes. A key seeded as the effective `ip` of
+ * a stored keyless consistent-hashing upstream, and still `ip`, is written
+ * back as it was read: omitted for `null` or an absent key, otherwise the
+ * stored string. Any other key is trimmed, and a blank one is omitted.
+ */
+function hashOnForSubmit(
+  hashOn: string,
+  storedDefault: { value: string | null | undefined } | undefined,
+): { hash_on?: string } {
+  const key = hashOn.trim();
+  if (storedDefault && key === "ip") {
+    return typeof storedDefault.value === "string" ? { hash_on: storedDefault.value } : {};
+  }
+  return key ? { hash_on: key } : {};
+}
+
+/**
  * A status-code list resolved for submit. A hidden field (non-HTTP probe)
  * that does not parse keeps its seeded list; validate() has already rejected
  * an invalid visible field.
@@ -400,7 +422,20 @@ export function UpstreamForm({
   const [algorithm, setAlgorithm] = useState<Upstream["algorithm"]>(
     initialData?.algorithm ?? "round_robin",
   );
-  const [hashOn, setHashOn] = useState(initialData?.hash_on ?? "");
+  // A stored consistent-hashing upstream with no key (`null`, omitted or
+  // `""`) hashes on the client IP: Edge's schema defaults the key to `ip` and
+  // its runtime treats all three alike. Show that effective `ip`, so the
+  // required field does not block an unrelated edit (#822), and write the
+  // stored representation back while the field still reads `ip`. A new
+  // upstream, or one switched to consistent hashing, still asks for a key.
+  const [storedDefaultHashOn] = useState<{ value: string | null | undefined } | undefined>(() =>
+    initialData?.algorithm === "consistent_hashing" && !(initialData.hash_on ?? "").trim()
+      ? { value: initialData.hash_on }
+      : undefined,
+  );
+  const [hashOn, setHashOn] = useState(
+    storedDefaultHashOn ? "ip" : initialData?.hash_on ?? "",
+  );
 
   /* ---------- Targets ---------- */
   // Each local target carries a stable id for its row and its open editor, so
@@ -499,13 +534,9 @@ export function UpstreamForm({
   const [sdServiceName, setSdServiceName] = useState(() => {
     const sd = initialData?.service_discovery;
     if (!sd) return "";
-    return (
-      sd.dns_sd?.service_name ??
-      sd.kubernetes?.service_name ??
-      sd.consul?.service_name ??
-      sd.mesh?.service_name ??
-      ""
-    );
+    // Edge reads only the selected provider's block; another provider's
+    // retained block must never supply the name the save writes back (#798).
+    return sd[sd.provider]?.service_name ?? "";
   });
   const [sdConfig, setSdConfig] = useState<Record<string, unknown>>(() => {
     const sd = initialData?.service_discovery;
@@ -552,7 +583,16 @@ export function UpstreamForm({
 
   const validate = (): boolean => {
     const errs: Record<string, string> = {};
-    if (targets.length === 0 && !sdEnabled) errs.targets = "At least one target is required (unless service discovery is enabled)";
+    // The target list is built from committed rows only. An open inline add
+    // or edit is a draft the save would silently drop (#821), so hold the
+    // save until the operator commits or cancels it.
+    if (showTargetForm) {
+      errs.targets = PENDING_TARGET_ADD_ERROR;
+    } else if (editingTargetId !== null) {
+      errs.targets = PENDING_TARGET_EDIT_ERROR;
+    } else if (targets.length === 0 && !sdEnabled) {
+      errs.targets = "At least one target is required (unless service discovery is enabled)";
+    }
     if (algorithm === "consistent_hashing" && !hashOn.trim()) {
       errs.hash_on = "Hash key is required for consistent hashing";
     }
@@ -745,7 +785,7 @@ export function UpstreamForm({
       targets,
       algorithm,
       ...(name.trim() && { name: name.trim() }),
-      ...(hashSettings.hashKey && hashOn.trim() && { hash_on: hashOn.trim() }),
+      ...(hashSettings.hashKey && hashOnForSubmit(hashOn, storedDefaultHashOn)),
       ...(hashOnCookie && { hash_on_cookie_config: hashOnCookie }),
       ...(healthChecks && { health_checks: healthChecks }),
       ...(serviceDiscovery && { service_discovery: serviceDiscovery }),
@@ -763,22 +803,44 @@ export function UpstreamForm({
 
   /* ---------- Target handlers ---------- */
 
+  // Closing the inline editor (commit or cancel) resolves a "finish the
+  // target" error; any other target error is re-checked on the next save.
+  const clearPendingTargetError = () => {
+    setErrors((prev) => {
+      if (prev.targets !== PENDING_TARGET_ADD_ERROR && prev.targets !== PENDING_TARGET_EDIT_ERROR) {
+        return prev;
+      }
+      const { targets: _pending, ...rest } = prev;
+      return rest;
+    });
+  };
+
+  const closeAddTarget = () => {
+    setShowTargetForm(false);
+    clearPendingTargetError();
+  };
+
+  const closeEditTarget = () => {
+    setEditingTargetId(null);
+    clearPendingTargetError();
+  };
+
   const handleAddTarget = (target: UpstreamTarget) => {
     const id = nextTargetId.current++;
     setTargetRows((prev) => [...prev, { id, target }]);
-    setShowTargetForm(false);
+    closeAddTarget();
   };
 
   const handleUpdateTarget = (target: UpstreamTarget) => {
     if (editingTargetId === null) return;
     const id = editingTargetId;
     setTargetRows((prev) => prev.map((row) => (row.id === id ? { id, target } : row)));
-    setEditingTargetId(null);
+    closeEditTarget();
   };
 
   const handleRemoveTarget = (id: number) => {
     setTargetRows((prev) => prev.filter((row) => row.id !== id));
-    if (editingTargetId === id) setEditingTargetId(null);
+    if (editingTargetId === id) closeEditTarget();
   };
 
   /* ---------- SD config helpers ---------- */
@@ -869,7 +931,7 @@ export function UpstreamForm({
                     <TargetForm
                       initialData={target}
                       onSubmit={handleUpdateTarget}
-                      onCancel={() => setEditingTargetId(null)}
+                      onCancel={closeEditTarget}
                     />
                   ) : (
                     <Card padding="compact" className="flex items-center justify-between">
@@ -929,7 +991,7 @@ export function UpstreamForm({
           {showTargetForm ? (
             <TargetForm
               onSubmit={handleAddTarget}
-              onCancel={() => setShowTargetForm(false)}
+              onCancel={closeAddTarget}
             />
           ) : (
             <Button

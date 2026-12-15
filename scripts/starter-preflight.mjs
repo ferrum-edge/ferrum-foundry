@@ -14,27 +14,41 @@
  *            the deployment can confirm, a probe this process is not allowed
  *            to make. An unknown is never rounded up to a pass.
  *
+ * A check may also warn: the configuration works, but leaves something the
+ * operator should decide knowingly. A warning never changes the exit code.
+ *
  * It reads and probes; it writes nothing. It never prints a secret: values are
  * reported by length and shape only.
  *
  *   node scripts/starter-preflight.mjs
  *   node scripts/starter-preflight.mjs --env deploy/starter/.env
+ *   node scripts/starter-preflight.mjs --profile demo
  *   node scripts/starter-preflight.mjs --json
+ *
+ * `--profile` names the starter's Compose profile, `production` (the default)
+ * or `demo`. Production-only checks read `oauth2-proxy.env` next to the
+ * `--env` file as well, for the one setting they need from it.
  */
 
 import { realpathSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
-import { resolve, sep } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { signAdminJwt } from "../shared/admin-jwt.js";
 import { mayCarrySecret } from "../shared/admin-origin.js";
 import { isPlaceholderSecret, isPublishedDevelopmentSecret } from "../shared/published-secrets.js";
 
 const TLS_ERROR_CODE_PATTERN = /CERT|SELF_SIGNED|UNABLE_TO_VERIFY|altnames/i;
+const ABSOLUTE_HTTP_URL_PATTERN = /^https?:\/\/[^/]/;
+const INLINE_COMMENT_PATTERN = /\s+#.*$/;
+const PROXY_LOGOUT_LINE_PATTERN = /^\s*(?:export\s+)?OAUTH2_PROXY_BACKEND_LOGOUT_URL\s*[=:](.*)$/;
 
 export const PASS = "pass";
 export const FAIL = "fail";
 export const UNKNOWN = "unknown";
+export const WARN = "warn";
+
+export const PROFILES = ["production", "demo"];
 
 const MIN_SECRET_LENGTH = 32;
 
@@ -138,7 +152,7 @@ export function checkAdminUrl(env) {
       "FERRUM_ADMIN_URL",
       FAIL,
       "not set",
-      "Set it to the gateway admin API origin, e.g. https://ferrum-admin.internal:9000",
+      "Set it to the gateway admin API origin, e.g. https://ferrum-admin.internal:9443",
     );
   }
   let url;
@@ -600,6 +614,89 @@ export function verdictForForgedProbe(status, controlPassed) {
   return UNKNOWN;
 }
 
+/**
+ * Whether a sign-out URL hands the browser on to another site after
+ * oauth2-proxy clears its cookie: an `rd` query parameter holding an absolute
+ * http(s) URL, such as the provider's `end_session_endpoint`. A relative `rd`
+ * (`rd=/`) stays on Foundry and ends no provider session.
+ */
+function signOutRedirectsAway(raw) {
+  // A value Compose would interpolate cannot be resolved here: keep warning.
+  if (!raw || raw.includes("$")) return false;
+  try {
+    const rd = new URL(raw, "https://foundry.invalid").searchParams.get("rd");
+    // Spelled out in lowercase, as oauth2-proxy's redirect validator requires:
+    // `new URL` would also accept `HTTPS://` or repair `https:/host`, which
+    // oauth2-proxy refuses.
+    if (!rd || !ABSOLUTE_HTTP_URL_PATTERN.test(rd)) return false;
+    new URL(rd);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The value Compose reads from an env-file line that `parseEnvFile` keeps
+ * verbatim: a quoted value ends at its closing quote, and an unquoted one at
+ * a ` #` comment. Used only for the oauth2-proxy logout setting, so an
+ * `OAUTH2_PROXY_BACKEND_LOGOUT_URL="" # off` line reads as unset.
+ */
+export function composeEnvValue(value) {
+  if (!value) return "";
+  const quote = value[0];
+  if (quote === '"' || quote === "'") {
+    const end = value.indexOf(quote, 1);
+    return end === -1 ? value : value.slice(1, end);
+  }
+  return value.replace(INLINE_COMMENT_PATTERN, "").trim();
+}
+
+/**
+ * `OAUTH2_PROXY_BACKEND_LOGOUT_URL` as oauth2-proxy receives it from
+ * `oauth2-proxy.env`: the last assignment wins, an `export ` prefix and a
+ * `KEY: value` separator are allowed, and comments and empty quotes read as unset. A value Compose would
+ * interpolate (`$` outside single quotes) cannot be resolved from here, so it
+ * reads as unset too: the warning then stays, which is the safe direction.
+ */
+export function oauth2ProxyLogoutUrl(text) {
+  let raw;
+  for (const line of text.split("\n")) {
+    const match = PROXY_LOGOUT_LINE_PATTERN.exec(line);
+    if (match) raw = match[1].trim();
+  }
+  if (!raw) return "";
+  const value = composeEnvValue(raw);
+  return !raw.startsWith("'") && value.includes("$") ? "" : value;
+}
+
+/**
+ * Production profile only (#820). `/oauth2/sign_out` clears only
+ * oauth2-proxy's cookie; unless oauth2-proxy calls the identity provider's
+ * logout itself (`OAUTH2_PROXY_BACKEND_LOGOUT_URL`) or the sign-out redirects
+ * the browser on to it (`rd=` on `FERRUM_AUTH_LOGOUT_URL`), the provider's
+ * session survives and the next "Continue with SSO" signs the same user back
+ * in without a password. Not every deployment needs that, so this warns and
+ * never fails. Configured either way, it reports nothing: whether the provider
+ * actually ends its session can only be tested against the provider.
+ */
+export function checkIdentityProviderLogout(env, { proxyEnvUnreadable } = {}) {
+  if (env.OAUTH2_PROXY_BACKEND_LOGOUT_URL || signOutRedirectsAway(env.FERRUM_AUTH_LOGOUT_URL)) {
+    return [];
+  }
+  const unread = proxyEnvUnreadable
+    ? ` (oauth2-proxy.env could not be read: ${proxyEnvUnreadable})`
+    : "";
+  return [
+    check(
+      "identity-provider sign-out",
+      WARN,
+      `Sign out will end only the proxy session: neither OAUTH2_PROXY_BACKEND_LOGOUT_URL (oauth2-proxy.env) is set${unread} nor does FERRUM_AUTH_LOGOUT_URL carry an rd= redirect to the provider, so the identity provider stays signed in and the next Continue with SSO signs the same user back in without a password`,
+      "Fine where every browser that reaches Foundry is single-user. Otherwise end the provider session as docs/deployment.md section 3, \"Reverse proxy example (nginx and oauth2-proxy)\", describes (the starter README: \"Signing out of the identity provider\").",
+    ),
+  ];
+}
+
 /* ------------------------------------------------------------------ */
 /*  Runner                                                             */
 /* ------------------------------------------------------------------ */
@@ -631,7 +728,11 @@ export async function createGatewayFetch(env, deps = {}) {
   }
 }
 
-export async function runPreflight(env, deps = {}) {
+export async function runPreflight(
+  env,
+  deps = {},
+  { profile = "production", proxyEnvUnreadable } = {},
+) {
   const fetchImpl = deps.fetch ?? fetch;
   const gatewayFetch = await createGatewayFetch(env, deps);
   const results = [
@@ -641,16 +742,18 @@ export async function runPreflight(env, deps = {}) {
     await checkGatewayReachable(env, gatewayFetch),
     ...(await checkAdminCredentials(env, gatewayFetch)),
     ...(await checkTrustBoundary(env, fetchImpl)),
+    ...(profile === "production" ? checkIdentityProviderLogout(env, { proxyEnvUnreadable }) : []),
   ];
   return {
     results,
     failed: results.filter((result) => result.status === FAIL).length,
     unknown: results.filter((result) => result.status === UNKNOWN).length,
+    warned: results.filter((result) => result.status === WARN).length,
   };
 }
 
 function render(report) {
-  const mark = { [PASS]: "PASS   ", [FAIL]: "FAIL   ", [UNKNOWN]: "UNKNOWN" };
+  const mark = { [PASS]: "PASS   ", [FAIL]: "FAIL   ", [UNKNOWN]: "UNKNOWN", [WARN]: "WARN   " };
   const lines = report.results.map((result) => {
     const head = `${mark[result.status]}  ${result.name}: ${result.detail}`;
     return result.remedy ? `${head}\n           ${result.remedy}` : head;
@@ -658,7 +761,8 @@ function render(report) {
   lines.push(
     "",
     `${report.failed} failed, ${report.unknown} unknown, ` +
-      `${report.results.length - report.failed - report.unknown} passed.`,
+      (report.warned > 0 ? `${report.warned} warned, ` : "") +
+      `${report.results.length - report.failed - report.unknown - report.warned} passed.`,
   );
   if (report.unknown > 0) {
     lines.push(
@@ -676,6 +780,12 @@ if (
   const argv = process.argv.slice(2);
   const envIndex = argv.indexOf("--env");
   const envPath = envIndex === -1 ? "deploy/starter/.env" : argv[envIndex + 1];
+  const profileIndex = argv.indexOf("--profile");
+  const profile = profileIndex === -1 ? "production" : argv[profileIndex + 1];
+  if (!PROFILES.includes(profile)) {
+    console.error(`--profile must be one of: ${PROFILES.join(", ")}`);
+    process.exit(2);
+  }
 
   let fileEnv = {};
   try {
@@ -688,7 +798,23 @@ if (
   // The process environment wins, so a deployment that injects configuration
   // without a file is checked as it actually runs.
   const env = { ...fileEnv, ...process.env };
-  const report = await runPreflight(env);
+
+  // oauth2-proxy reads its own env file (compose.yaml), never `.env` or this
+  // shell, so its logout setting is taken from that file alone. Only that one
+  // value is kept: the file also holds the OAuth client and cookie secrets. A
+  // file that cannot be read leaves the setting unknown, so the warning stands.
+  let proxyEnvUnreadable;
+  if (profile === "production") {
+    let proxyEnvText = "";
+    try {
+      proxyEnvText = await readFile(join(dirname(envPath), "oauth2-proxy.env"), "utf8");
+    } catch (error) {
+      if (error.code !== "ENOENT") proxyEnvUnreadable = error.code ?? "unreadable";
+    }
+    env.OAUTH2_PROXY_BACKEND_LOGOUT_URL = oauth2ProxyLogoutUrl(proxyEnvText);
+  }
+
+  const report = await runPreflight(env, {}, { profile, proxyEnvUnreadable });
 
   console.log(argv.includes("--json") ? JSON.stringify(report, null, 2) : render(report));
   process.exit(report.failed > 0 ? 1 : 0);

@@ -2,7 +2,9 @@ name: Prune Stale PR Branches
 
 on:
   schedule:
-    - cron: '0 2 * * 0'
+    # Monthly (the 1st). The scheduled run is only a dry-run plan, and the
+    # default stale threshold is 30 days, so a monthly list is enough.
+    - cron: '13 2 1 * *'
   workflow_dispatch:
     inputs:
       delete_live:

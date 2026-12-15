@@ -230,6 +230,95 @@ describe("TargetForm inside the upstream payload editor", () => {
     ]);
   });
 
+  describe("an unfinished inline target holds the upstream save (#821)", () => {
+    const blue = { host: "blue.example.com", port: 80, weight: 1, path: null, locality: null, tags: {} };
+    const green = { ...blue, host: "green.example.com" };
+    const hosts = () => submit.mock.calls[0][0].targets.map((target) => target.host);
+    // A click on the outer submit button, so native submission (and any
+    // implicit-submission path that reaches it) is exercised.
+    const create = () => click("Create Upstream", ui.host);
+
+    async function withBlue() {
+      await mount();
+      await fill(inputByLabel(ui.host, "Name"), "orders");
+      await click("Add Target", ui.host);
+      await fill(inputByLabel(ui.host, "Host"), "blue.example.com");
+      await click("Add Target", ui.host);
+      expect(ui.host.textContent).toContain("blue.example.com:80");
+    }
+
+    it("refuses while an edit is open, then submits the committed edit", async () => {
+      await withBlue();
+      await click("Edit target blue.example.com:80", ui.host);
+      await fill(inputByLabel(ui.host, "Host"), "green.example.com");
+      await create();
+      expect(submit).not.toHaveBeenCalled();
+      expect(ui.host.textContent).toContain("Finish the target you are editing");
+      expect(inputByLabel(ui.host, "Host").value).toBe("green.example.com");
+      await click("Update Target", ui.host);
+      expect(ui.host.textContent).not.toContain("Finish the target");
+      await create();
+      expect(submit).toHaveBeenCalledOnce();
+      expect(submit.mock.calls[0][0].targets).toEqual([green]);
+    });
+
+    it("refuses while an edit is open, then submits the original after Cancel", async () => {
+      await withBlue();
+      await click("Edit target blue.example.com:80", ui.host);
+      await fill(inputByLabel(ui.host, "Host"), "green.example.com");
+      await save();
+      expect(submit).not.toHaveBeenCalled();
+      await click("Cancel", ui.host); // the inline editor's, first in DOM order
+      expect(ui.host.textContent).not.toContain("Finish the target");
+      await create();
+      expect(hosts()).toEqual(["blue.example.com"]);
+    });
+
+    it("refuses while an added row is open, then submits it once added", async () => {
+      await withBlue();
+      await click("Add Target", ui.host);
+      await fill(inputByLabel(ui.host, "Host"), "green.example.com");
+      await create();
+      expect(submit).not.toHaveBeenCalled();
+      expect(ui.host.textContent).toContain("Finish the target you are adding");
+      await click("Add Target", ui.host);
+      await create();
+      expect(hosts()).toEqual(["blue.example.com", "green.example.com"]);
+    });
+
+    it("refuses while an added row is open, then submits without it after Cancel", async () => {
+      await withBlue();
+      await click("Add Target", ui.host);
+      await fill(inputByLabel(ui.host, "Host"), "green.example.com");
+      await save();
+      expect(submit).not.toHaveBeenCalled();
+      await click("Cancel", ui.host); // the inline editor's, first in DOM order
+      await create();
+      expect(hosts()).toEqual(["blue.example.com"]);
+    });
+
+    it("holds the first target's draft instead of reporting no targets", async () => {
+      await mount();
+      await click("Add Target", ui.host);
+      await fill(inputByLabel(ui.host, "Host"), "blue.example.com");
+      await create();
+      expect(submit).not.toHaveBeenCalled();
+      expect(ui.host.textContent).toContain("Finish the target you are adding");
+      expect(ui.host.textContent).not.toContain("At least one target is required");
+    });
+
+    it("holds an edit on an existing upstream too", async () => {
+      await mount(initial);
+      await click("Edit target backend:8080", ui.host);
+      await fill(inputByLabel(ui.host, "Port"), "9090");
+      await click("Update Upstream", ui.host);
+      expect(submit).not.toHaveBeenCalled();
+      await click("Update Target", ui.host);
+      await click("Update Upstream", ui.host);
+      expect(submit.mock.calls[0][0].targets[0].port).toBe(9090);
+    });
+  });
+
   it("names each target row action after its target and hides the icons (#455)", async () => {
     await mount({ ...initial, targets: [
       { host: "backend", port: 8080, weight: 1 }, { host: "backup", port: 9090, weight: 1 },
@@ -243,6 +332,51 @@ describe("TargetForm inside the upstream payload editor", () => {
     await click("Remove target backend:8080", ui.host);
     expect(ui.host.textContent).not.toContain("backend:8080");
     expect(ui.host.textContent).toContain("backup:9090");
+  });
+
+  describe("a stored keyless consistent-hashing upstream hashes on ip (#822)", () => {
+    // Edge defaults the upstream key to `ip` and treats null, omitted and ""
+    // alike, so a name-only edit must not demand a key, and the save keeps
+    // the stored representation. A click on the submit button exercises the
+    // field's native `required` validation.
+    it.each<[string, Partial<Upstream>, Partial<UpstreamCreate>]>([
+      ["null", { hash_on: null }, {}],
+      ["omitted", {}, {}],
+      ["empty", { hash_on: "" }, { hash_on: "" }],
+      ["explicit ip", { hash_on: "ip" }, { hash_on: "ip" }],
+    ])("renames one whose key is %s", async (_case, stored, kept) => {
+      await mount({ ...initial, algorithm: "consistent_hashing", ...stored });
+      expect(inputByLabel(ui.host, "Hash On").value).toBe("ip");
+      await fill(inputByLabel(ui.host, "Name"), "Renamed");
+      await click("Update Upstream", ui.host);
+      expect(submit).toHaveBeenCalledOnce();
+      const payload = submit.mock.calls[0][0];
+      expect(payload.name).toBe("Renamed");
+      expect(payload.algorithm).toBe("consistent_hashing");
+      if ("hash_on" in kept) expect(payload.hash_on).toBe(kept.hash_on);
+      else expect(payload).not.toHaveProperty("hash_on");
+    });
+
+    it("writes a key the operator types instead of the stored default", async () => {
+      await mount({ ...initial, algorithm: "consistent_hashing", hash_on: null });
+      await fill(inputByLabel(ui.host, "Hash On"), " header:x-user ");
+      await click("Update Upstream", ui.host);
+      expect(submit.mock.calls[0][0].hash_on).toBe("header:x-user");
+    });
+
+    it("still asks for a key after switching an upstream to consistent hashing", async () => {
+      await mount(initial);
+      await selectOption("Algorithm", "Consistent Hashing");
+      expect(inputByLabel(ui.host, "Hash On").value).toBe("");
+      await click("Update Upstream", ui.host);
+      expect(submit).not.toHaveBeenCalled();
+    });
+
+    it("still asks for a key on a new consistent-hashing upstream", async () => {
+      await mount();
+      await selectOption("Algorithm", "Consistent Hashing");
+      expect(inputByLabel(ui.host, "Hash On").value).toBe("");
+    });
   });
 
   describe("hash settings follow the algorithm that reads them", () => {

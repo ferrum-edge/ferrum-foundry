@@ -30,12 +30,10 @@ this walkthrough, the build fails.
 
 ## 1. Bring the stack up
 
-Until Foundry v1.1.0 is published to Docker Hub and GHCR,
-[`deploy/starter/compose.yaml`](../deploy/starter/compose.yaml) keeps its
-default Foundry image pinned to the last published release (`v1.0.0`), while
-the demo gateway already runs published Edge `v1.1.0`, the Edge release of the
-Foundry v1.1.0 candidate pairing. To run the **Foundry v1.1.0 / Edge v1.1.0**
-pairing before publication, build the local image as described below.
+[`deploy/starter/compose.yaml`](../deploy/starter/compose.yaml) runs the
+published **Foundry v1.1.0 / Edge v1.1.0** pairing by default: the Foundry image
+is pinned to the published v1.1.0 digest and the demo gateway to published Edge
+v1.1.0.
 
 ```bash
 cd deploy/starter
@@ -59,7 +57,7 @@ instead and use `--profile production`; see the
 (cd ../.. && npm ci)   # once per checkout: the dependencies the preflight imports
 FERRUM_ADMIN_URL=http://127.0.0.1:9000 \
 FOUNDRY_PREFLIGHT_URL=http://127.0.0.1:8088 \
-node ../../scripts/starter-preflight.mjs --env .env
+node ../../scripts/starter-preflight.mjs --env .env --profile demo
 ```
 
 These are the demo stack's URLs. For your own gateway, run the preflight as
@@ -76,6 +74,11 @@ The preflight checks:
   header. The forged request is one the BFF would serve if it arrived intact:
   the real proof secret, an admin role, and `FERRUM_NAMESPACE` both granted and
   selected.
+
+With `--profile production` (the default) it also warns, without failing,
+when **Sign out** would end only the proxy session and leave the identity
+provider signed in (see the
+[deployment guide](deployment.md#3-reverse-proxy-example-nginx-and-oauth2-proxy)).
 
 It writes nothing and prints no secret.
 

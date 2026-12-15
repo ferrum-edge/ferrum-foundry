@@ -18,7 +18,7 @@ asserted actor, role, and namespace grants into the downstream Ferrum JWT.
 export NODE_ENV=production
 export FERRUM_AUTH_MODE=trusted-proxy
 export FERRUM_TRUSTED_PROXY_SECRET="$(openssl rand -hex 32)"
-export FERRUM_ADMIN_URL=https://ferrum-admin.internal:9000
+export FERRUM_ADMIN_URL=https://ferrum-admin.internal:9443
 export FERRUM_JWT_SECRET="$(openssl rand -hex 32)"
 export FERRUM_AUTH_LOGIN_URL=/oauth2/start
 export FERRUM_AUTH_LOGOUT_URL=/oauth2/sign_out
@@ -76,7 +76,19 @@ loopback or private address such as `127.0.0.1` or `::1`. The container image's 
 `127.0.0.1`, so a bind to any other address needs that healthcheck overridden;
 see [Docker Compose example](deployment.md#4-docker-compose-example).
 Configure the proxy to revoke a user's session as soon as the identity provider
-disables the user.
+disables the user. The starter's oauth2-proxy re-checks each session with the
+provider once it is five minutes old (`--cookie-refresh=5m`): a disabled user
+is signed out on the next request after that, and a user removed from a
+Ferrum group gets the new role, provided the provider returns a new ID token
+on refresh (Keycloak and Entra ID do; oauth2-proxy keeps the old groups
+otherwise). No session outlives 12 hours
+without a successful refresh (`--cookie-expire=12h`); one the provider gave no
+refresh token can end sooner, at the first refresh check after its access
+token expires, and while the
+provider cannot be reached oauth2-proxy keeps the session and retries the
+refresh on each request. Set `FOUNDRY_SESSION_REFRESH` and
+`FOUNDRY_SESSION_EXPIRE` in the starter's `.env` to change them; see
+[deployment.md](deployment.md#3-reverse-proxy-example-nginx-and-oauth2-proxy).
 
 ### Failed-authentication lockout
 
@@ -476,6 +488,16 @@ carries.
   render, not in an effect, so the first queries after a load or a grant change
   already carry a granted namespace. A retired name is replaced and the
   corrected value saved. A global admin keeps its stored preference.
+- The header selector offers the registry (`GET /namespaces`) filtered by the
+  grants, and a completed list that does not contain the selection replaces
+  it with the first offered name. A gateway that serves a namespace its
+  registry does not list (a `mesh` gateway answers with no rows) is offered
+  the namespace its `/health` reports as `namespace.active` instead, subject
+  to the same grants, and selects it once; a namespace then entered by hand
+  in Settings stays selected. A registry that has not been read successfully
+  yet offers nothing extra; during a refetch the last successful list
+  stands. With no rows and no served namespace (or no health read), the
+  selector reads "No namespaces available" and the binding stays.
 - `localStorage` (`ferrum:namespace`) holds a *preference*, not the active
   namespace. It is read once when a tab loads and written when the user
   switches. Cross-tab `storage` events are ignored, so another tab's switch
@@ -538,7 +560,9 @@ submit them to the new tenant. Foundry therefore binds the **editor** too
   resource it deleted or re-created, not just invalidate it. Mutations that
   cascade across resource types (spec import, replace, and delete, and
   `DELETE /proxies/{id}`, which also removes the proxy's plugin configs, its
-  API spec row, and an orphaned hand-owned upstream) use `retireCascade()`
+  API spec row, and a spec-owned upstream; Foundry passes
+  `cleanup_orphaned_upstream=false`, so a hand-owned upstream is kept) use
+  `retireCascade()`
   (`src/hooks/retireCascade.ts`). It retires by namespace prefix, because not
   every destroyed id is known client-side, and it uses the namespace the
   mutation was issued under. A namespace **restore** retires all five detail

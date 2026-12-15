@@ -49,12 +49,13 @@ works the same way against a live Ferrum Edge gateway.
 
 ## Supported Ferrum Edge version
 
-The current candidate pairing is **Foundry v1.1.0 / Ferrum Edge v1.1.0**,
-pinned by digest in `docs/compatibility.json`; hosted qualification and
-Foundry publication are pending. The latest published pairing is **Foundry
-v1.0.0 / Ferrum Edge v1.0.1**, whose finalized record is
-[`docs/release-notes/v1.0.0.compatibility.json`](docs/release-notes/v1.0.0.compatibility.json).
-Pre-1.0 published pairings (most recently
+The current published pairing is **Foundry v1.1.0 / Ferrum Edge v1.1.0**,
+pinned by digest in `docs/compatibility.json`, which records its hosted
+qualification and the published Foundry image (finalized copy at
+[`docs/release-notes/v1.1.0.compatibility.json`](docs/release-notes/v1.1.0.compatibility.json)).
+Earlier 1.x records (such as
+[`v1.0.0`](docs/release-notes/v1.0.0.compatibility.json)) stay in
+`docs/release-notes/`, and pre-1.0 published pairings (most recently
 [v0.5.6](https://github.com/ferrum-edge/ferrum-foundry/blob/211192e61476a21204e5ee93e089d4af1ce454ec/docs/release-notes/v0.5.6.compatibility.json))
 are archived at commit
 [`211192e6`](https://github.com/ferrum-edge/ferrum-foundry/tree/211192e61476a21204e5ee93e089d4af1ce454ec/docs/release-notes);
@@ -166,7 +167,9 @@ database or copy Edge's schema or migrations into this repository.
   default config templates, per-instance execution triggers, and
   global/proxy/group scope.
 - **TLS management**: fleet-global certificate, CA, CRL, OCSP, and JWKS
-  stores (upload, in-place rotation of a referenced record, delete); ACME order automation (HTTP-01, TLS-ALPN-01, DNS-01); inventory with
+  stores (upload, in-place rotation of a referenced record, delete); ACME order automation (HTTP-01, TLS-ALPN-01, DNS-01; needs a
+  gateway built with Edge's optional `acme` feature, which the published Edge images leave out, see
+  [Not qualified](docs/compatibility.md#not-qualified)); inventory with
   expiry tracking; surface rotation; and PEM validation. See
   [waiting-operation deadlines](docs/deployment.md#live-apply-monitoring-and-acme-issuance-deadlines)
   for live-apply monitoring and re-checking interrupted issuance.
@@ -322,6 +325,14 @@ Edge contract:
 `node_agent` it returns Ferrum Edge's no-proxy-state skeleton (zeroed runtime
 counters, empty pools and caches, `config_last_updated_at: null`), which the
 Metrics page and Dashboard show as not reported rather than as measured zeros.
+With `node_agent` it also answers as a node agent with no database or cached
+configuration: configuration reads, `GET /backup` and `POST /restore` return
+Edge's no-database `503`s, and `/health` has no `database` block and reports
+`cached_config` as `{"available": false}`. TLS rotation answers the `404`
+naming no reload watcher, which is the case it models: a node agent without
+admin TLS live reload (a node agent serving admin HTTPS with
+`FERRUM_FRONTEND_TLS_LIVE_RELOAD_ENABLED=true` and refreshable sources has an
+`admin_https` watcher and accepts that rotation).
 
 `GET /mesh/service-graph` always returns sample data, and with
 `MOCK_GATEWAY_MODE=mesh` so does `GET /mesh/runtime-overlay`; other `/mesh/*`,
@@ -400,7 +411,7 @@ npm run build
 export NODE_ENV=production
 export FERRUM_AUTH_MODE=trusted-proxy
 export FERRUM_TRUSTED_PROXY_SECRET="$(openssl rand -hex 32)" # the proxy sends it
-export FERRUM_ADMIN_URL=https://ferrum-admin.internal:9000   # https unless loopback
+export FERRUM_ADMIN_URL=https://ferrum-admin.internal:9443   # https unless loopback
 export FERRUM_JWT_SECRET="$(openssl rand -hex 32)"           # also configure this on Ferrum Edge
 export FERRUM_AUTH_LOGIN_URL=/oauth2/start
 export FERRUM_AUTH_LOGOUT_URL=/oauth2/sign_out
