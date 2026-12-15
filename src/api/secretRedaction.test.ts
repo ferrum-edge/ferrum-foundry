@@ -253,6 +253,24 @@ describe("plugin configurations follow Ferrum Edge's projection", () => {
     ["proxy_alerts", {
       channels: { pager: { url: "https://alerts.internal", body_template: "rk-2" } },
     }, ["rk-2"]],
+    // Edge main's native PagerDuty and Opsgenie channels (ferrum-edge#7613),
+    // ahead of the pinned table: Foundry's field-name floor already takes both
+    // keys, and the URL sweep the credential-bearing parts of an `api_url`.
+    ["proxy_alerts", {
+      channels: [
+        {
+          type: "pagerduty",
+          routing_key: "pd-routing-1",
+          api_url: "https://events.pd.internal/v2/enqueue?tenant=pdq-1",
+        },
+        { type: "opsgenie", api_key: "og-key-1", api_url: "https://api.og.internal" },
+      ],
+    }, [
+      "https://events.pd.internal/v2/enqueue?tenant=pdq-1",
+      "/v2/enqueue?tenant=pdq-1",
+      "og-key-1",
+      "pd-routing-1",
+    ]],
     ["api_chargeback_sink", {
       clickhouse: { url: "https://ch.internal:8443", insert_query_params: { quota_hint: "q-1" } },
     }, ["q-1"]],

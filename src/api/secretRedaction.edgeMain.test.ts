@@ -7,10 +7,16 @@
  * `FieldSensitivity::CertificateSource`, `PrivateKeySource` and
  * `EndpointPath`. This file verifies that a failed write keeps back exactly
  * what a non-admin read withholds for each of those sensitivity classes.
+ *
+ * It also carries Edge main's `proxy_alerts` entry (ferrum-edge#7613, after
+ * v1.1.0), which classifies the native PagerDuty and Opsgenie channels.
+ * `PLUGIN_SENSITIVITY` transcribes the pinned Edge source, so it takes that
+ * entry when the pin moves to a release that has it.
  */
 
 import { describe, expect, it, vi } from "vitest";
 import type { SensitivityRule } from "./pluginSensitivity";
+import { pluginConfigPlaceholderSites } from "./maskedSecretSites";
 import { pluginConfigSecrets, type Secrets } from "./secretRedaction";
 
 vi.mock("./pluginSensitivity", async (importOriginal) => {
@@ -32,6 +38,15 @@ vi.mock("./pluginSensitivity", async (importOriginal) => {
       rule("certificate", "dtls_ca_cert_path"),
     ]],
     ["request_mirror", [rule("endpoint-path", "mirror_path")]],
+    ["proxy_alerts", [
+      rule("endpoint", "channels", "*", "webhook_url"),
+      rule("endpoint", "channels", "*", "url"),
+      rule("endpoint", "channels", "*", "api_url"),
+      rule("secret", "channels", "*", "routing_key"),
+      rule("secret", "channels", "*", "api_key"),
+      rule("secret", "channels", "*", "headers", "*"),
+      rule("secret", "channels", "*", "body_template"),
+    ]],
   ]);
   return {
     ...original,
@@ -104,5 +119,54 @@ describe("the TLS-material layer", () => {
     expect(classifiedValues(pluginConfigSecrets("stdout_logging", { note: BUNDLE, level: "info" })))
       .toEqual([BUNDLE]);
     expect(classifiedValues(pluginConfigSecrets("stdout_logging", { note: CERT }))).toEqual([]);
+  });
+});
+
+describe("native PagerDuty and Opsgenie alert channels (ferrum-edge#7613)", () => {
+  it("take the routing key, the API key, and an api_url's credential-bearing parts", () => {
+    expect(classifiedValues(pluginConfigSecrets("proxy_alerts", {
+      channels: [
+        {
+          type: "pagerduty",
+          routing_key: "pd-routing-1",
+          api_url: "https://events.pd.internal/v2/enqueue?tenant=pdq-1",
+        },
+        { type: "opsgenie", api_key: "og-key-1", api_url: "https://api.og.internal" },
+      ],
+    }))).toEqual([
+      "/v2/enqueue?tenant=pdq-1",
+      "https://events.pd.internal/v2/enqueue?tenant=pdq-1",
+      "og-key-1",
+      "pd-routing-1",
+    ]);
+  });
+
+  it("fail closed on an api_url that is not a URL, as Edge withholds it whole", () => {
+    expect(classifiedValues(pluginConfigSecrets("proxy_alerts", {
+      channels: { pager: { type: "pagerduty", api_url: "events.pd.internal/t0ken" } },
+    }))).toEqual(["events.pd.internal/t0ken"]);
+  });
+
+  it("block a placeholder sent back at any of the three fields, a URL-shaped one included", () => {
+    expect(pluginConfigPlaceholderSites("proxy_alerts", {
+      channels: [
+        { type: "pagerduty", routing_key: "[REDACTED]", api_url: "[REDACTED]" },
+        { type: "opsgenie", api_key: "[REDACTED]" },
+        {
+          type: "pagerduty",
+          api_url: "https://events.pd.internal/[REDACTED_PATH]?[REDACTED_QUERY]",
+        },
+      ],
+    }, "operator")).toEqual({
+      blocking: [
+        "/config/channels/0/routing_key",
+        "/config/channels/0/api_url",
+        "/config/channels/1/api_key",
+        "/config/channels/2/api_url",
+      ],
+      sources: [],
+      reserved: [],
+      other: [],
+    });
   });
 });
