@@ -37,9 +37,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `proxy_alerts` `channels.*.api_url` as an endpoint URL and
   `channels.*.routing_key` and `channels.*.api_key` as secrets. The tests show
   that, with the pinned table, a failed write already withholds both keys and
-  the credential-bearing parts of an `api_url`, and a placeholder sent back at
-  any of the three is blocked; with Edge main's entry, a non-URL `api_url` is
-  withheld whole. `PLUGIN_SENSITIVITY` stays the transcription of the pinned
+  the credential-bearing parts of an `api_url`, and the exact `[REDACTED]` sent
+  back at any of the three is blocked, while a URL-shaped `api_url`
+  placeholder is only a warning; with Edge main's entry, a non-URL `api_url` is
+  withheld whole and a URL-shaped placeholder there is blocked. `PLUGIN_SENSITIVITY` stays the transcription of the pinned
   Edge source and takes the entry when the pin moves to a release that has it.
 
 ### Fixed

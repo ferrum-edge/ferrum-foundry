@@ -65,6 +65,21 @@ describe("plugin config sites Edge refuses for a non-admin role", () => {
       reserved: ["/config/channels/0/routing_key", "/config/channels/0/api_url"],
       other: [],
     });
+    // The URL-shaped placeholder Edge main returns for a valid `api_url` is
+    // only a warning here: the pinned Edge shows `api_url` verbatim. Edge
+    // main's endpoint rule blocks it (`secretRedaction.edgeMain.test.ts`).
+    expect(
+      pluginConfigPlaceholderSites(
+        "proxy_alerts",
+        {
+          channels: [{
+            type: "pagerduty",
+            api_url: "https://events.pd.internal/[REDACTED_PATH]?[REDACTED_QUERY]",
+          }],
+        },
+        "operator",
+      ),
+    ).toEqual({ blocking: [], sources: [], reserved: [], other: ["/config/channels/0/api_url"] });
   });
 
   it("does not block a URL-shaped placeholder the read shows verbatim", () => {

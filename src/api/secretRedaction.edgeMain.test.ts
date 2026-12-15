@@ -147,17 +147,22 @@ describe("native PagerDuty and Opsgenie alert channels (ferrum-edge#7613)", () =
     }))).toEqual(["events.pd.internal/t0ken"]);
   });
 
-  it("block a placeholder sent back at any of the three fields", () => {
+  it("block a placeholder sent back at any of the three fields, a URL-shaped one included", () => {
     expect(pluginConfigPlaceholderSites("proxy_alerts", {
       channels: [
         { type: "pagerduty", routing_key: "[REDACTED]", api_url: "[REDACTED]" },
         { type: "opsgenie", api_key: "[REDACTED]" },
+        {
+          type: "pagerduty",
+          api_url: "https://events.pd.internal/[REDACTED_PATH]?[REDACTED_QUERY]",
+        },
       ],
     }, "operator")).toEqual({
       blocking: [
         "/config/channels/0/routing_key",
         "/config/channels/0/api_url",
         "/config/channels/1/api_key",
+        "/config/channels/2/api_url",
       ],
       sources: [],
       reserved: [],
