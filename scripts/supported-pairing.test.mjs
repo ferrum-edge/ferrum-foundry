@@ -544,7 +544,8 @@ describe("the supported pairing record", () => {
         );
       }
     }
-    // An ignore rule would also suppress Playwright security updates.
+    // An ignore rule by name alone would also suppress Playwright security
+    // updates, and any ignore rule hides the bumps the record must follow.
     for (const name of covered) {
       assert.ok(!ignored.includes(name), `Dependabot must not ignore ${name}`);
     }
