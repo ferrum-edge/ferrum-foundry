@@ -180,6 +180,13 @@ const ECHO_INDEX_RELEASE_DIGEST_PLATFORM_PATTERN =
 const FERRUM_EDGE_RELEASE_STEP_PATTERN = /\| Ferrum Edge \| \*release step\*/;
 const RANGE_PREFIX_PATTERN = /^[\^~]/;
 const BROWSER_ROW_PATTERN = /^\|\s*Browser\s*\|.*$/m;
+const PLAYWRIGHT_PACKAGE_PATTERN = /playwright/;
+const DEPENDABOT_ENTRY_PATTERN = /^ {2}- package-ecosystem: "([^"]+)"$/;
+const DEPENDABOT_SECTION_PATTERN = /^ {4}([a-z-]+):\s*$/;
+const DEPENDABOT_GROUP_PATTERN = /^ {6}([a-z0-9-]+):\s*$/;
+const DEPENDABOT_GROUP_KEY_PATTERN = /^ {8}([a-z-]+):\s*$/;
+const DEPENDABOT_GROUP_ITEM_PATTERN = /^ {10}- "([^"]+)"\s*$/;
+const DEPENDABOT_IGNORE_NAME_PATTERN = /^ {6}- dependency-name: "([^"]+)"\s*$/;
 
 const record = readSupportedPairing();
 
@@ -226,6 +233,60 @@ function withRejected(base) {
 
 function repoFile(path) {
   return readFileSync(join(REPO_ROOT, path), "utf8");
+}
+
+/**
+ * The npm entry of .github/dependabot.yml: its groups in file order, each
+ * with its list-valued keys (`patterns`, `exclude-patterns`, `update-types`),
+ * and the names its `ignore` rules cover. Written for the block layout the
+ * file uses; an entry or group this does not recognize fails the assertions
+ * that read it rather than passing silently.
+ */
+function dependabotNpmEntry(text) {
+  const groups = [];
+  const ignored = [];
+  let ecosystem = null;
+  let section = null;
+  let group = null;
+  let key = null;
+  for (const line of text.split("\n")) {
+    if (line.trim() === "" || line.trim().startsWith("#")) continue;
+    const entry = DEPENDABOT_ENTRY_PATTERN.exec(line);
+    if (entry) {
+      ecosystem = entry[1];
+      section = group = key = null;
+      continue;
+    }
+    if (ecosystem !== "npm") continue;
+    const sectionMatch = DEPENDABOT_SECTION_PATTERN.exec(line);
+    if (sectionMatch) {
+      section = sectionMatch[1];
+      group = key = null;
+      continue;
+    }
+    if (section === "ignore") {
+      const name = DEPENDABOT_IGNORE_NAME_PATTERN.exec(line);
+      if (name) ignored.push(name[1]);
+      continue;
+    }
+    if (section !== "groups") continue;
+    const groupMatch = DEPENDABOT_GROUP_PATTERN.exec(line);
+    if (groupMatch) {
+      group = { name: groupMatch[1], lists: {} };
+      groups.push(group);
+      key = null;
+      continue;
+    }
+    const keyMatch = DEPENDABOT_GROUP_KEY_PATTERN.exec(line);
+    if (keyMatch && group) {
+      key = keyMatch[1];
+      group.lists[key] = [];
+      continue;
+    }
+    const item = DEPENDABOT_GROUP_ITEM_PATTERN.exec(line);
+    if (item && group && key) group.lists[key].push(item[1]);
+  }
+  return { groups, ignored };
 }
 
 describe("the supported pairing record", () => {
@@ -440,6 +501,53 @@ describe("the supported pairing record", () => {
       `Chromium bundled with \`@playwright/test\` ${locked}, Desktop Chrome profile`,
       `compatibility.md's tested Browser target names @playwright/test ${locked}`,
     );
+  });
+
+  it("has Dependabot move @playwright/test only in its own pull request (#842)", () => {
+    // tested.browsers names the locked Playwright version (above), so a
+    // Playwright bump inside the shared weekly group would either fail that
+    // group's CI or, edited through, move the tested browsers without the
+    // record. It arrives on its own and lands together with the record.
+    const { groups, ignored } = dependabotNpmEntry(repoFile(".github/dependabot.yml"));
+    const pkg = JSON.parse(repoFile("package.json"));
+    const declared = Object.keys({ ...pkg.dependencies, ...pkg.devDependencies })
+      .filter((name) => PLAYWRIGHT_PACKAGE_PATTERN.test(name));
+    assert.ok(declared.includes("@playwright/test"), "package.json declares @playwright/test");
+
+    assert.equal(groups[0]?.name, "playwright", "the playwright group is the npm entry's first group");
+    const playwright = groups[0].lists;
+    assert.deepEqual(
+      Object.keys(playwright),
+      ["patterns"],
+      "the playwright group takes every update type, majors included",
+    );
+    const covered = playwright.patterns;
+    assert.ok(!covered.some((pattern) => pattern.includes("*")), "the playwright group names exact packages");
+    for (const name of ["@playwright/test", "playwright", "playwright-core", ...declared]) {
+      assert.ok(covered.includes(name), `the playwright group covers ${name}`);
+    }
+
+    const weekly = groups.find((candidate) => candidate.name === "npm-minor-and-patch");
+    assert.ok(weekly, "the weekly npm-minor-and-patch group exists");
+    assert.deepEqual(
+      [...(weekly.lists["exclude-patterns"] ?? [])].sort(),
+      [...covered].sort(),
+      "npm-minor-and-patch excludes exactly the packages the playwright group covers",
+    );
+    for (const other of groups.slice(1)) {
+      const patterns = other.lists.patterns ?? [];
+      const excluded = other.lists["exclude-patterns"] ?? [];
+      for (const name of covered) {
+        assert.ok(
+          !patterns.includes(name) || excluded.includes(name),
+          `${other.name} must not also group ${name}`,
+        );
+      }
+    }
+    // An ignore rule would also suppress Playwright security updates.
+    for (const name of covered) {
+      assert.ok(!ignored.includes(name), `Dependabot must not ignore ${name}`);
+    }
   });
 
   it("declares the tested support envelope and best-effort list explicitly", () => {

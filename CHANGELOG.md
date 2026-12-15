@@ -32,6 +32,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now links to instead of the rolling record on `main`. The compatibility guide,
   README, getting started, starter README, and release-security docs no longer
   describe v1.1.0 as a pending candidate or ask for a locally built image.
+- **Dependabot proposes Playwright updates on their own pull request (#842).**
+  `@playwright/test` (with `playwright` and `playwright-core`) is now its own
+  `playwright` Dependabot group, for every update type, and is excluded from
+  the weekly `npm-minor-and-patch` group. The Playwright version names the
+  browser builds the compatibility record lists, so a bump now lands only
+  together with `tested.browsers` and the Browser row of
+  `docs/compatibility.md` (or waits for the next release candidate's record)
+  instead of being removed by hand from the shared group pull request, as in
+  #793. `scripts/supported-pairing.test.mjs` checks the grouping.
 - **Tests cover Edge main's native PagerDuty and Opsgenie alert channels
   (#840).** Ferrum Edge `main` (ferrum-edge#7613, after v1.1.0) classifies
   `proxy_alerts` `channels.*.api_url` as an endpoint URL and
