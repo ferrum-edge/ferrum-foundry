@@ -11,9 +11,30 @@ updates:
     labels:
       - "dependencies"
     groups:
+      # Playwright names the browser builds the critical journeys run, which
+      # the compatibility record names (`tested.browsers` in
+      # docs/compatibility.json and the Browser row of docs/compatibility.md).
+      # Every Playwright update, major included, arrives as its own pull
+      # request so it lands only together with that record (or waits for the
+      # next release candidate's record), never inside the shared weekly
+      # group. scripts/supported-pairing.test.mjs fails until the record names
+      # the locked version, and fails if this group stops covering a
+      # Playwright package or the weekly group stops excluding it. Keep the
+      # group first and the two lists equal.
+      playwright:
+        patterns:
+          - "@playwright/test"
+          - "playwright"
+          - "playwright-core"
       # Weekly minor and patch bumps arrive as one pull request; majors stay
       # separate so a breaking upgrade is reviewed on its own.
       npm-minor-and-patch:
+        patterns:
+          - "*"
+        exclude-patterns:
+          - "@playwright/test"
+          - "playwright"
+          - "playwright-core"
         update-types:
           - "minor"
           - "patch"

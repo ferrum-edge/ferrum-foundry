@@ -297,6 +297,20 @@ and `tested.browsers` name the `@playwright/test` version `package-lock.json`
 locks, which the Critical Journeys install (v0.5.5 ran 1.63.0), and
 `scripts/supported-pairing.test.mjs` fails when they differ.
 
+Dependabot therefore never bumps Playwright in the weekly
+`npm-minor-and-patch` group. Every `@playwright/test`, `playwright` or
+`playwright-core` update, a major included, arrives as its own `playwright`
+group pull request (`.github/dependabot.yml`), whose CI fails until that pull
+request also moves the Browser row and `tested.browsers` to the new version.
+While `docs/compatibility.json` is a released record, the browsers it states
+are what that release was qualified on, so hold the Playwright pull request
+for the next release candidate's record rather than editing a released one.
+`scripts/supported-pairing.test.mjs` fails if the group stops covering a
+Playwright package the project declares, if the weekly group stops excluding
+it, or if an `ignore` rule names it: a rule by name alone would also
+suppress its security updates, and any rule would stop proposing the bumps
+the record has to move with.
+
 The database backend, control plane, read-only gateway mode and other browser
 engine rows are new for 1.0.0 and gate it (`QUALIFICATION_JOBS` in
 `scripts/hosted-qualification.mjs`); no earlier release was qualified on them.
