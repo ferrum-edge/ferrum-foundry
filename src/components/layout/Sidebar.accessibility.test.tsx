@@ -6,7 +6,7 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { button, createHarness } from "@/test/__tests__/harness";
+import { button, createHarness, stubMobileViewport } from "@/test/__tests__/harness";
 import { Sidebar } from "./Sidebar";
 
 const { auth } = vi.hoisted(() => ({
@@ -35,7 +35,10 @@ function SidebarHarness() {
 }
 
 beforeEach(() => { auth.principal = null; ui = createHarness(); });
-afterEach(async () => ui.dispose());
+afterEach(async () => {
+  await ui.dispose();
+  vi.unstubAllGlobals();
+});
 
 async function mount() {
   const root = createRootRoute({ component: SidebarHarness });
@@ -56,6 +59,7 @@ describe("mobile sidebar keyboard behavior", () => {
     ["promptly", 0],
     ["late", 30],
   ])("contains focus while open and returns it to the toggle after Escape (restored %s)", async (_when, lateMs) => {
+    stubMobileViewport();
     await mount();
     const toggle = button("Toggle sidebar");
     await act(async () => {
