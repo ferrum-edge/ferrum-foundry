@@ -167,9 +167,9 @@
     "auth_mode": "trusted-proxy",
     "deployment": "deploy/starter: Compose, nginx identity proxy with the shared group-to-role policy, production image",
     "browsers": [
-      "Chromium bundled with @playwright/test 1.65.1 (Desktop Chrome profile)",
-      "Firefox bundled with @playwright/test 1.65.1 (Desktop Firefox profile)",
-      "WebKit bundled with @playwright/test 1.65.1 (Desktop Safari profile)"
+      "Chromium bundled with @playwright/test 1.66.0 (Desktop Chrome profile)",
+      "Firefox bundled with @playwright/test 1.66.0 (Desktop Firefox profile)",
+      "WebKit bundled with @playwright/test 1.66.0 (Desktop Safari profile)"
     ],
     "container_platforms": [
       "linux/amd64",
