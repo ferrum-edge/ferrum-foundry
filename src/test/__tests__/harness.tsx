@@ -30,6 +30,15 @@ export function stubFetch(respond: (request: Request) => Response | Promise<Resp
   return fetchMock;
 }
 
+/** Make the mobile layout explicit, independently of the DOM's default viewport. */
+export function stubMobileViewport() {
+  vi.stubGlobal("matchMedia", vi.fn((query: string) => Object.assign(new EventTarget(), {
+    media: query,
+    matches: query === "(max-width: 767px)",
+    onchange: null,
+  })));
+}
+
 export function createHarness() {
   const host = document.createElement("div");
   document.body.appendChild(host);

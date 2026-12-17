@@ -9,7 +9,7 @@ import { resetGatewayMetadata } from "@/api/gatewayMetadata";
 import { GATEWAY_TARGET_HEADER, resetGatewayTarget } from "@/api/gatewayTarget";
 import { inputByLabel } from "@/test/fields";
 import {
-  button, click, createHarness, fill, page, selectOption, settle, stubFetch,
+  button, click, createHarness, fill, page, selectOption, settle, stubFetch, stubMobileViewport,
 } from "@/test/__tests__/harness";
 import { meshResponses } from "@/test/__tests__/meshFixtures";
 
@@ -87,6 +87,7 @@ afterEach(async () => {
 });
 
 it("loads an authenticated deep link, navigates the shell, reads settings, and signs out", async () => {
+  stubMobileViewport();
   await ui.render(<App />);
   // TLS is fleet-global, so the scoped session's deep link names the reason
   // and reads nothing from `/admin/tls/*`.
