@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- Updated transitive `semver` to the fixed 6.3.2 and 7.8.6 releases and
+  pinned the Debian runtime updates for `login.defs` and `passwd`.
+
 - **Upgraded glibc in the runtime image for `CVE-2026-136270`.** The runtime
   stage now also upgrades `libc6` and `libc-bin` to the Debian 13 point release
   `2.41-12+deb13u6`, pinned by exact version like the other upgraded packages,
