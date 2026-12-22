@@ -223,6 +223,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reports `cached_config` as `{"available": false}`, as Edge's detailed tier
   does, so the Status page still reads it as a detailed snapshot.
 
+- **The starter's production profile can publish HTTPS on one address.**
+  `FOUNDRY_HTTPS_PUBLISH` in `.env` sets where nginx is published, for example
+  `192.0.2.10:443`. The default is unchanged: port 443 on every address. The
+  production smoke test publishes on loopback, because publishing on every
+  address fails on hosted runners where another process already listens on port
+  443 of a single loopback address.
+
 - **The starter's production profile no longer loops on Sign out and Continue
   with SSO.** `deploy/starter/nginx/foundry.conf` set
   `X-Auth-Request-Redirect: $request_uri` on `location /oauth2/`, which

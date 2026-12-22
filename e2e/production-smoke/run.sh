@@ -178,6 +178,11 @@ configure() {
   grep -q '^# FOUNDRY_SESSION_REFRESH=' "$STARTER/.env" ||
     fail "FOUNDRY_SESSION_REFRESH is not documented in .env.example"
   printf 'FOUNDRY_SESSION_REFRESH=%ss\n' "$SESSION_REFRESH_SECONDS" >> "$STARTER/.env"
+  # Loopback only, where `browser` connects. Some hosted runners already have a
+  # listener on 127.0.0.2:443, which makes publishing on every address fail.
+  grep -q '^# FOUNDRY_HTTPS_PUBLISH=' "$STARTER/.env" ||
+    fail "FOUNDRY_HTTPS_PUBLISH is not documented in .env.example"
+  printf 'FOUNDRY_HTTPS_PUBLISH=127.0.0.1:443\n' >> "$STARTER/.env"
   mkdir -p "$STARTER/secrets" "$STARTER/tls"
   # shellcheck disable=SC2016 # an nginx variable, written literally
   printf 'set $ferrum_proxy_secret "%s";\n' "$proxy_secret" > "$STARTER/secrets/ferrum-proxy-secret.conf"
