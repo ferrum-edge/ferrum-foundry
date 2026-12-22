@@ -315,7 +315,7 @@ describe("the supported pairing record", () => {
   it("pins the verified v1.2.0 distribution for hosted qualification", () => {
     const image =
       "ferrumedge/ferrum-edge@sha256:@@EDGE_IMAGE_DIGEST@@";
-    const sourceCommit = "@@EDGE_COMMIT@@";
+    const sourceCommit = "409d89d65fa3df52f014e669d43735337dbd9865";
     const manifests = {
       "linux/amd64": "sha256:@@EDGE_LINUX_AMD64_MANIFEST_DIGEST@@",
       "linux/arm64": "sha256:@@EDGE_LINUX_ARM64_MANIFEST_DIGEST@@",
@@ -354,7 +354,7 @@ describe("the supported pairing record", () => {
     });
     assert.deepEqual(release.openapi, {
       info_version: "1.2.0",
-      sha256: "@@EDGE_OPENAPI_SHA256@@",
+      sha256: "95d5f304aa8a7293b45e73d4be30a03f49ebc57a452f6afc5949f0bb4287a52b",
     });
     assert.equal(
       release.github_release,

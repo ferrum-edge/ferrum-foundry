@@ -43,7 +43,7 @@ export const PLUGIN_SCHEMA_SPEC = {
   repository: "ferrum-edge/ferrum-edge",
   path: "openapi.yaml",
   /** Released source the descriptors were last re-read against (Edge v1.2.0). */
-  ref: "@@EDGE_COMMIT@@",
+  ref: "409d89d65fa3df52f014e669d43735337dbd9865",
   /** `info.version` at that revision. */
   version: "1.2.0",
 } as const;
@@ -55,7 +55,7 @@ export const PLUGIN_SCHEMA_PROVENANCE: readonly SchemaProvenance[] = [
   },
   {
     component: "RateLimitingConfig",
-    sha256: "@@RATE_LIMITING_SCHEMA_SHA256@@",
+    sha256: "0b48abfce5465190d04b16168a676d76fe28c99c9695d523045bcaad1c377c8f",
   },
   {
     component: "RateLimitingRuleConfig",

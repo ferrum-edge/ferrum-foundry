@@ -21,7 +21,7 @@ see [History](#history).
 | | Foundry | Ferrum Edge |
 | --- | --- | --- |
 | Version | v1.2.0 (candidate); previous release [v1.1.0](https://github.com/ferrum-edge/ferrum-foundry/releases/tag/v1.1.0) | [Ferrum Edge v1.2.0](https://github.com/ferrum-edge/ferrum-edge/releases/tag/v1.2.0) |
-| Source commit | *release step* | `@@EDGE_COMMIT@@`, immutable `v1.2.0` tag target |
+| Source commit | *release step* | `409d89d65fa3df52f014e669d43735337dbd9865`, immutable `v1.2.0` tag target |
 | Image | *release step* | `ferrumedge/ferrum-edge@sha256:@@EDGE_IMAGE_DIGEST@@` |
 | Platforms | `linux/amd64`, `linux/arm64` (*release step*) | `linux/amd64` `sha256:@@EDGE_LINUX_AMD64_MANIFEST_DIGEST@@`; `linux/arm64` `sha256:@@EDGE_LINUX_ARM64_MANIFEST_DIGEST@@` |
 | Qualification | Pending | [Edge release run @@EDGE_RELEASE_RUN@@](https://github.com/ferrum-edge/ferrum-edge/actions/runs/@@EDGE_RELEASE_RUN@@) (attempt @@EDGE_RELEASE_RUN_ATTEMPT@@); distribution evidence only |
@@ -40,7 +40,7 @@ It retains everything Foundry adopted from v1.0.1 and v1.1.0.
 
 Every gateway-backed gate reads `edge.image`, the published v1.2.0 default
 multi-architecture index above. Edge release `@@EDGE_RELEASE_ID@@` was
-published at @@EDGE_PUBLISHED_AT@@ UTC from tag commit `@@EDGE_COMMIT@@`.
+published at @@EDGE_PUBLISHED_AT@@ UTC from tag commit `409d89d65fa3df52f014e669d43735337dbd9865`.
 Release run `@@EDGE_RELEASE_RUN@@` (attempt @@EDGE_RELEASE_RUN_ATTEMPT@@)
 completed all @@EDGE_RELEASE_JOBS@@ jobs successfully, including all platform
 builds, default and eBPF manifests, signing, attestation, GitHub release
@@ -65,15 +65,15 @@ verification is claimed. The `v1.2.0-ebpf` and `1.2.0-ebpf-tools` variants are
 published but outside the v1.2.0 qualification target.
 
 The raw canonical OpenAPI at the immutable Edge source has SHA-256
-`@@EDGE_OPENAPI_SHA256@@`, with
+`95d5f304aa8a7293b45e73d4be30a03f49ebc57a452f6afc5949f0bb4287a52b`, with
 `info.version: 1.2.0`.
 
 ## Qualification evidence
 
 1. **Canonical contracts re-vendored (`contracts-edge-1.2.0`).**
    Tag
-   [contracts-edge-1.2.0](https://github.com/ferrum-edge/ferrum-contracts/tree/@@CONTRACTS_COMMIT@@)
-   (`@@CONTRACTS_COMMIT@@`, 39 scoped files) is vendored byte-exact in
+   [contracts-edge-1.2.0](https://github.com/ferrum-edge/ferrum-contracts/tree/119cafd9bb306fb0bad461cd97b5189134538935)
+   (`119cafd9bb306fb0bad461cd97b5189134538935`, 39 scoped files) is vendored byte-exact in
    `contracts/ferrum-contracts/PIN`. Relative to `contracts-edge-1.1.0`:
    - `plugin-config-sensitivity` gains the three `proxy_alerts` rules of
      item 3.
@@ -92,7 +92,7 @@ The raw canonical OpenAPI at the immutable Edge source has SHA-256
    `["v1.2.0"]` and binds the vocabularies directly to
    `docs/compatibility.json`.
 2. **Guided schema and subset traffic-policy static review complete.** At
-   `@@EDGE_COMMIT@@`, `RateLimitingRuleConfig`,
+   `409d89d65fa3df52f014e669d43735337dbd9865`, `RateLimitingRuleConfig`,
    `CorsConfig`, `PrometheusMetricsConfig` and `SubsetTrafficPolicy` are
    byte-identical to v1.1.0. `KeyAuthConfig` and `RateLimitingConfig` change
    only description text. `PLUGIN_SCHEMA_SPEC.ref` (`info.version: 1.2.0`) and

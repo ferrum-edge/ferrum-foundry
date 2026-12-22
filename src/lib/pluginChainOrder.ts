@@ -16,7 +16,7 @@ export const PLUGIN_CHAIN_ORDER_SOURCE = {
   path: "src/plugins/builtin_parity.rs",
   constant: "BUILTIN_PLUGIN_PARITY_META",
   release: "v1.2.0",
-  commit: "@@EDGE_COMMIT@@",
+  commit: "409d89d65fa3df52f014e669d43735337dbd9865",
 } as const;
 
 /**

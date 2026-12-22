@@ -23,7 +23,7 @@ export const SUBSET_TRAFFIC_POLICY_SOURCE = {
   path: "openapi.yaml",
   component: "SubsetTrafficPolicy",
   /** The Edge source the list was last checked against. */
-  commit: "@@EDGE_COMMIT@@",
+  commit: "409d89d65fa3df52f014e669d43735337dbd9865",
   /** The Edge release at that commit. */
   release: "v1.2.0",
 } as const;

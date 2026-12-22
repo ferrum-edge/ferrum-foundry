@@ -23,7 +23,7 @@ Foundry keeps no copy of `openapi.yaml`. It stores the reviewed descriptors and
 the SHA-256 of each source component block instead:
 
 - `PLUGIN_SCHEMA_SPEC` pins the upstream commit
-  (`ferrum-edge/ferrum-edge@@@EDGE_COMMIT@@`, Edge v1.2.0,
+  (`ferrum-edge/ferrum-edge@409d89d65fa3df52f014e669d43735337dbd9865`, Edge v1.2.0,
   `info.version: 1.2.0`).
 - `PLUGIN_SCHEMA_PROVENANCE` pins one digest per component.
 
@@ -176,13 +176,13 @@ blocks, `info.version`, and example version strings);
 
 #### v1.2.0 review at Edge v1.2.0
 
-Re-read at `@@EDGE_COMMIT@@`, against the v1.1.0
+Re-read at `409d89d65fa3df52f014e669d43735337dbd9865`, against the v1.1.0
 blocks at `2835498fa6b0f270ea3e1110553fed55e2fc3c0c`:
 
 | Component | v1.1.0 digest | v1.2.0 digest |
 | --- | --- | --- |
 | `KeyAuthConfig` | `9385df5fb8f1900b720cdda6ac8c5ede0382b90517921d6cf9de5604c182c818` | `9980af3cc79e01cbd052be834f29cfe8c45f2090383fdaf4df4ad6c7d2240ef6` |
-| `RateLimitingConfig` | `d378b0338ce52c2664bb9bc968e42adb344a08db59b46966ba5255f0498da5f4` | `@@RATE_LIMITING_SCHEMA_SHA256@@` |
+| `RateLimitingConfig` | `d378b0338ce52c2664bb9bc968e42adb344a08db59b46966ba5255f0498da5f4` | `0b48abfce5465190d04b16168a676d76fe28c99c9695d523045bcaad1c377c8f` |
 | `RateLimitingRuleConfig` | `d173852f113c1823ee6231478cea929e2c915c77b778ff4abc8015dec1e270b0` | unchanged |
 | `CorsConfig` | `e85a83a4743491dc1b7fa8e80e0d2213af269de94392c250c17de2373f8005c3` | unchanged |
 | `PrometheusMetricsConfig` | `dc406f5e376290918f45dab2b3cac64234582b52951fcbbc480216171a0ac543` | unchanged |
@@ -197,7 +197,7 @@ or default moves:
   type or in an encoding is read (ferrum-edge#8159) and refuses a member name
   in another letter case (ferrum-edge#8196). Foundry does not model the field.
 
-`PLUGIN_SCHEMA_SPEC.ref` moves to `@@EDGE_COMMIT@@`
+`PLUGIN_SCHEMA_SPEC.ref` moves to `409d89d65fa3df52f014e669d43735337dbd9865`
 (`info.version: 1.2.0`).
 
 ## What guided editing does to a configuration
