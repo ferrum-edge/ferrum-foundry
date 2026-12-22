@@ -320,6 +320,11 @@ keep the identities apart.
   with them, since it resolves `oauth2-proxy` once at startup:
   `docker compose --profile production up -d --force-recreate oauth2-proxy foundry proxy`.
   `docker compose restart` keeps the old values.
+- **The published address.** nginx is published on port 443 of every address
+  of the host. To publish it on one address only, set `FOUNDRY_HTTPS_PUBLISH`
+  in `.env` to `<address>:443`. Do that too when another program already
+  listens on port 443 of a single address, because publishing on every address
+  then fails with `address already in use`.
 - **The network range.** If `10.73.88.0/24` overlaps another Docker network,
   `up` fails with an overlapping-pool error; if it overlaps a LAN or VPN the
   host reaches, the containers lose their route to it. Set
