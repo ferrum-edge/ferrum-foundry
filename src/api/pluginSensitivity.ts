@@ -132,6 +132,9 @@ const MESH_AUTHZ: readonly SensitivityRule[] = [
  * `secretRedaction.ts`; a plugin not named here (a custom plugin, or a
  * built-in added after `PLUGIN_SENSITIVITY_SOURCE`) has no schema Foundry can
  * classify by, so every string it carries is treated as secret.
+ *
+ * Classify with `pluginSensitivityRules()`, which adds the unreleased rules
+ * below; this map alone is what the pinned Edge declares.
  */
 export const PLUGIN_SENSITIVITY = new Map<string, readonly SensitivityRule[]>([
   ["otel_tracing", [endpoint("endpoint"), secret("authorization"), secret("headers", "*")]],
@@ -308,6 +311,50 @@ export const PLUGIN_SENSITIVITY = new Map<string, readonly SensitivityRule[]>([
   ["__mesh_bpf_metrics", NONE],
   ["transaction_log_schema", NONE],
 ]);
+
+/**
+ * Rules Edge `main` declares on top of `PLUGIN_SENSITIVITY` that no release
+ * Foundry pins has yet. Foundry applies them at once: withholding a value the
+ * pinned Edge still shows is safe, and an Edge that does hide it is then never
+ * a version ahead of Foundry.
+ *
+ * Only additions belong here: a rule for a path the pinned table leaves
+ * unclassified. A changed or removed rule stays an Edge main drift finding
+ * until the pin moves. `scripts/plugin-sensitivity-drift.mjs` compares
+ * `PLUGIN_SENSITIVITY` alone with the pinned source;
+ * `scripts/edge-main-drift.mjs` compares both together with Edge `main`, so an
+ * entry Edge drops before releasing it is reported. When the pin moves to a
+ * release that has a rule, move the rule into `PLUGIN_SENSITIVITY`
+ * (`scripts/plugin-sensitivity-drift.test.mjs` fails on one listed in both).
+ */
+export const UNRELEASED_PLUGIN_SENSITIVITY: ReadonlyMap<string, readonly SensitivityRule[]> =
+  new Map([
+    // Native PagerDuty and Opsgenie channels (ferrum-edge#7613, after v1.1.0).
+    ["proxy_alerts", [
+      endpoint("channels", "*", "api_url"),
+      secret("channels", "*", "routing_key"),
+      secret("channels", "*", "api_key"),
+    ]],
+  ]);
+
+const EFFECTIVE_SENSITIVITY = new Map(
+  [...PLUGIN_SENSITIVITY].map(([plugin, rules]): [string, readonly SensitivityRule[]] => [
+    plugin,
+    [...rules, ...(UNRELEASED_PLUGIN_SENSITIVITY.get(plugin) ?? [])],
+  ]),
+);
+
+/**
+ * The rules Foundry classifies a plugin `config` by: the pinned table's plus
+ * the unreleased ones. `undefined` for a plugin the pinned table does not
+ * name, even when an unreleased rule does: treating every string as secret
+ * withholds more than a few known rules would.
+ */
+export function pluginSensitivityRules(
+  pluginName: string,
+): readonly SensitivityRule[] | undefined {
+  return EFFECTIVE_SENSITIVITY.get(pluginName);
+}
 
 /**
  * Edge's `KAFKA_SAFE_PRODUCER_PROPERTIES`: the librdkafka properties that carry

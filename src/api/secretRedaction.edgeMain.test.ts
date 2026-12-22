@@ -8,51 +8,14 @@
  * `EndpointPath`. This file verifies that a failed write keeps back exactly
  * what a non-admin read withholds for each of those sensitivity classes.
  *
- * It also carries Edge main's `proxy_alerts` entry (ferrum-edge#7613, after
- * v1.1.0), which classifies the native PagerDuty and Opsgenie channels.
- * `PLUGIN_SENSITIVITY` transcribes the pinned Edge source, so it takes that
- * entry when the pin moves to a release that has it.
+ * It also covers Edge main's `proxy_alerts` rules for the native PagerDuty and
+ * Opsgenie channels (ferrum-edge#7613, after v1.1.0), which Foundry applies
+ * ahead of the pin (`UNRELEASED_PLUGIN_SENSITIVITY`).
  */
 
-import { describe, expect, it, vi } from "vitest";
-import type { SensitivityRule } from "./pluginSensitivity";
+import { describe, expect, it } from "vitest";
 import { pluginConfigPlaceholderSites } from "./maskedSecretSites";
 import { pluginConfigSecrets, type Secrets } from "./secretRedaction";
-
-vi.mock("./pluginSensitivity", async (importOriginal) => {
-  const original = await importOriginal<typeof import("./pluginSensitivity")>();
-  const rule = (sensitivity: SensitivityRule["sensitivity"], ...path: string[]) => ({
-    path,
-    sensitivity,
-  });
-  // Edge main's rules, as `plugin_config_projection.rs` declares them.
-  const edgeMain = new Map<string, readonly SensitivityRule[]>([
-    ["mtls_auth", [rule("certificate", "allowed_issuers", "*", "ca_certificate_pem")]],
-    ["soap_ws_security", [
-      rule("certificate", "x509_signature", "trusted_certs", "*"),
-      rule("certificate", "saml", "trusted_signing_certs", "*"),
-    ]],
-    ["udp_logging", [
-      rule("private-key", "dtls_key_path"),
-      rule("certificate", "dtls_cert_path"),
-      rule("certificate", "dtls_ca_cert_path"),
-    ]],
-    ["request_mirror", [rule("endpoint-path", "mirror_path")]],
-    ["proxy_alerts", [
-      rule("endpoint", "channels", "*", "webhook_url"),
-      rule("endpoint", "channels", "*", "url"),
-      rule("endpoint", "channels", "*", "api_url"),
-      rule("secret", "channels", "*", "routing_key"),
-      rule("secret", "channels", "*", "api_key"),
-      rule("secret", "channels", "*", "headers", "*"),
-      rule("secret", "channels", "*", "body_template"),
-    ]],
-  ]);
-  return {
-    ...original,
-    PLUGIN_SENSITIVITY: new Map([...original.PLUGIN_SENSITIVITY, ...edgeMain]),
-  };
-});
 
 const KEY = [
   "-----BEGIN EC PRIVATE KEY-----",

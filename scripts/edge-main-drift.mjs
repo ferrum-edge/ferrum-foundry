@@ -24,6 +24,11 @@
  * the default plugin priorities, the namespace-scoped route kinds and
  * `ns`-claim allowlists, and the metrics placeholder modes.
  *
+ * The projection table is compared with Foundry's transcription plus the rules
+ * Foundry already applies ahead of the pin (`UNRELEASED_PLUGIN_SENSITIVITY`),
+ * so a rule Edge main adds stops being drift once Foundry handles it, without
+ * a re-pin, and one Edge main drops again is reported.
+ *
  * Only the content comparisons apply here. The pinned checks also fail when
  * the recorded ref (`PLUGIN_SCHEMA_SPEC.ref`, `PLUGIN_SENSITIVITY_SOURCE.commit`,
  * `SUBSET_TRAFFIC_POLICY_SOURCE.commit`) is not the checked commit; against
@@ -56,7 +61,7 @@ import {
 import { compareProvenance } from "./plugin-schema-drift.mjs";
 import {
   compareSensitivity,
-  foundryTables,
+  edgeMainTables,
   parseKafkaSafeProperties,
   parseSensitivitySchemas,
   parseStringSliceConstant,
@@ -119,7 +124,7 @@ export function edgeMainDrift(
   projection,
   {
     provenance = PLUGIN_SCHEMA_PROVENANCE,
-    foundry = foundryTables(),
+    foundry = edgeMainTables(),
     serverOwned = SUBSET_TRAFFIC_POLICY_SERVER_OWNED,
     triggerPredicates = FOUNDRY_TRIGGER_PREDICATES,
   } = {},
@@ -194,7 +199,8 @@ export function driftMarkdown({ schemas, sensitivity, subset, trigger, sources }
     lines.push(
       `- \`${PLUGIN_SENSITIVITY_SOURCE.path}\` entry \`${finding.plugin}\`: ${finding.status}` +
         (finding.reason ? ` (${finding.reason})` : "") +
-        " (bring `src/api/pluginSensitivity.ts` in line)",
+        " (bring `src/api/pluginSensitivity.ts` in line; an added rule goes in " +
+        "`UNRELEASED_PLUGIN_SENSITIVITY` until the pin moves)",
     );
   }
   for (const finding of subset) {

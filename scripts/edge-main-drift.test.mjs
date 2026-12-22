@@ -14,6 +14,7 @@ import {
 import { digestOf, extractSchemaBlock } from "./plugin-schema-drift.mjs";
 import { PLUGIN_SCHEMA_SPEC } from "../src/lib/pluginSchemas.ts";
 import { PLUGIN_SENSITIVITY_SOURCE } from "../src/api/pluginSensitivity.ts";
+import { edgeMainTables } from "./plugin-sensitivity-drift.mjs";
 import { EDGE_SOURCE_TRANSCRIPTIONS } from "./edge-source-parity.mjs";
 
 const KEY_AUTH_CHANGED_PATTERN = /component `KeyAuthConfig`: changed/;
@@ -166,6 +167,17 @@ test("a sensitivity table difference is drift", () => {
     [["cors", "missing"]],
   );
   assert.match(driftMarkdown(result), CORS_MISSING_PATTERN);
+});
+
+test("Edge main is compared with the rules Foundry applies ahead of the pin (#848)", () => {
+  // The fixture's `key_auth` and `cors` differ from Foundry's real tables, so
+  // compare the reported Foundry side: it must be the ahead-of-pin tables.
+  const byDefault = edgeMainDrift(SPEC, PROJECTION, { ...options, foundry: undefined });
+  const explicit = edgeMainDrift(SPEC, PROJECTION, { ...options, foundry: edgeMainTables() });
+  assert.deepEqual(byDefault, explicit);
+  const alerts = byDefault.sensitivity.find(({ plugin }) => plugin === "proxy_alerts");
+  assert.equal(alerts.status, "extra");
+  assert.ok(alerts.foundry.includes("endpoint channels.*.api_url"));
 });
 
 test("a projection table shape Foundry does not implement is drift, not a failed run", () => {

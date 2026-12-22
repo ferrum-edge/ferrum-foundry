@@ -535,6 +535,14 @@ an early warning (ferrum-edge/ferrum-contracts#76). It runs weekly and on
 A finding is not a qualification result. It is time to ship a compatible
 Foundry release before Edge releases the change.
 
+A sensitivity rule Edge `main` adds can be adopted before the pin moves. List
+it in `UNRELEASED_PLUGIN_SENSITIVITY` (`src/api/pluginSensitivity.ts`): Foundry
+withholds the field at once, the Edge `main` comparison expects the rule, and
+the pinned comparison still requires `PLUGIN_SENSITIVITY` to equal the pinned
+source exactly. That is safe against the pinned release because Foundry then
+withholds a value that release would still show, never the reverse. A rule Edge
+`main` changes or removes stays a finding until the pin moves.
+
 ### Edge source parity
 
 Three decisions Foundry takes from Edge's source, not from an admin API
@@ -583,7 +591,9 @@ Moving the Edge pin is a re-qualification, not a tag edit:
    draft `docs/release-notes/UNRELEASED.md` must name none).
 3. Re-read Edge's plugin configuration projection table at the new
    `edge.source_commit`, update `src/api/pluginSensitivity.ts` to match, and
-   record that commit in `PLUGIN_SENSITIVITY_SOURCE`. Recheck read/write behavior
+   record that commit in `PLUGIN_SENSITIVITY_SOURCE`. Move each
+   `UNRELEASED_PLUGIN_SENSITIVITY` rule the release has into
+   `PLUGIN_SENSITIVITY`. Recheck read/write behavior
    for masked secrets and add endpoint or authorization probes for new admin routes.
    `scripts/plugin-sensitivity-drift.test.mjs` fails until the recorded commit
    is the pinned one, and `npm run check:plugin-sensitivity` (Pinned Gateway

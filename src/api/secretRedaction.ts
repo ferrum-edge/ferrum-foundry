@@ -28,7 +28,7 @@ import {
 } from "./client";
 import {
   KAFKA_SAFE_PRODUCER_PROPERTIES,
-  PLUGIN_SENSITIVITY,
+  pluginSensitivityRules,
   type Sensitivity,
 } from "./pluginSensitivity";
 import {
@@ -256,7 +256,7 @@ function configFloorSecrets(data: unknown): string[] {
  */
 export function pluginConfigSecrets(pluginName: string, config: unknown): Secrets {
   if (config === null || config === undefined) return NO_SECRETS;
-  const rules = PLUGIN_SENSITIVITY.get(pluginName);
+  const rules = pluginSensitivityRules(pluginName);
   if (!rules) {
     return mergeSecrets([
       classified(configFloorSecrets(config)),

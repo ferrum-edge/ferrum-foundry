@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   compareSensitivity,
+  edgeMainTables,
   foundryTables,
   orderDependentRules,
   parseKafkaSafeProperties,
@@ -9,7 +10,12 @@ import {
   SENSITIVITY_VARIANTS,
 } from "./plugin-sensitivity-drift.mjs";
 import { readSupportedPairing } from "./supported-pairing.mjs";
-import { PLUGIN_SENSITIVITY_SOURCE } from "../src/api/pluginSensitivity.ts";
+import {
+  PLUGIN_SENSITIVITY,
+  PLUGIN_SENSITIVITY_SOURCE,
+  pluginSensitivityRules,
+  UNRELEASED_PLUGIN_SENSITIVITY,
+} from "../src/api/pluginSensitivity.ts";
 
 const UNKNOWN_RULE_CONSTRUCTOR_JWT_CLAIM_PATTERN = /unknown rule constructor `jwt_claim`/;
 const UNSUPPORTED_HASHED_SENSITIVITY_PATTERN =
@@ -331,6 +337,47 @@ test("reads back every shape Foundry's own table uses", () => {
     foundry,
   ), []);
   assert.ok(foundry.schemas.size > 50);
+});
+
+test("an unreleased rule matches Edge main and leaves the pinned comparison exact (#848)", () => {
+  const read = (declared) => {
+    const source = renderRust(declared);
+    return { schemas: parseSensitivitySchemas(source), kafka: parseKafkaSafeProperties(source) };
+  };
+  // Edge main with exactly the unreleased rules is clean; without them (Edge
+  // dropped one, or this is the pinned release) each one is reported.
+  assert.deepEqual(compareSensitivity(read(edgeMainTables()), edgeMainTables()), []);
+  assert.deepEqual(
+    compareSensitivity(read(foundryTables()), edgeMainTables()).map(({ plugin }) => plugin).sort(),
+    [...UNRELEASED_PLUGIN_SENSITIVITY.keys()].sort(),
+  );
+  // The pinned table never absorbs them: a pin that has them fails until they
+  // move into PLUGIN_SENSITIVITY.
+  assert.deepEqual(
+    compareSensitivity(read(edgeMainTables()), foundryTables()).map(({ plugin }) => plugin).sort(),
+    [...UNRELEASED_PLUGIN_SENSITIVITY.keys()].sort(),
+  );
+});
+
+test("unreleased rules only add paths, and Foundry classifies by both lists", () => {
+  for (const [plugin, rules] of UNRELEASED_PLUGIN_SENSITIVITY) {
+    assert.ok(rules.length > 0, `${plugin} lists a rule`);
+    // Neither a duplicate of a pinned rule (move it, do not copy it) nor a
+    // second handling of a path the pinned table already classifies.
+    const paths = [...(PLUGIN_SENSITIVITY.get(plugin) ?? []), ...rules].map(({ path }) =>
+      path.join("."));
+    assert.equal(new Set(paths).size, paths.length, `${plugin} classifies each path once`);
+    assert.deepEqual(orderDependentRules(edgeMainTables().schemas.get(plugin)), [], plugin);
+  }
+  for (const [plugin, rules] of PLUGIN_SENSITIVITY) {
+    assert.deepEqual(
+      pluginSensitivityRules(plugin),
+      [...rules, ...(UNRELEASED_PLUGIN_SENSITIVITY.get(plugin) ?? [])],
+      plugin,
+    );
+  }
+  // An unnamed plugin stays secret throughout.
+  assert.equal(pluginSensitivityRules("not_a_builtin"), undefined);
 });
 
 test("the table records the Edge source CI pins, so moving the pin means re-reading it", () => {

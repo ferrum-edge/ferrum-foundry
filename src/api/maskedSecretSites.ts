@@ -26,7 +26,7 @@ import {
   refusedPlaceholderSiteKinds,
   upstreamPlaceholderPointers,
 } from "./maskedSecrets";
-import { KAFKA_SAFE_PRODUCER_PROPERTIES, PLUGIN_SENSITIVITY } from "./pluginSensitivity";
+import { KAFKA_SAFE_PRODUCER_PROPERTIES, pluginSensitivityRules } from "./pluginSensitivity";
 
 /** Placeholder-shaped values in a body, split by what Edge does with them. */
 export interface PlaceholderSites {
@@ -59,8 +59,9 @@ export interface PlaceholderSites {
 
 /**
  * `refusedPlaceholderSites` under Foundry's copy of Edge's sensitivity table
- * (`PLUGIN_SENSITIVITY`, CI-checked against Edge): the sites in a plugin
- * `config` Edge refuses for a non-admin role.
+ * (`pluginSensitivityRules`, CI-checked against Edge): the sites in a plugin
+ * `config` Edge refuses for a non-admin role, plus those only Edge `main`'s
+ * unreleased rules refuse.
  */
 export function pluginConfigRefusedSites(pluginName: string, config: unknown): string[] {
   return pluginConfigRefusedSiteKinds(pluginName, config).map((site) => site.pointer);
@@ -68,7 +69,7 @@ export function pluginConfigRefusedSites(pluginName: string, config: unknown): s
 
 /**
  * Project a plugin `config` for safe display in conflict diffs using Ferrum
- * Edge's sensitivity table (`PLUGIN_SENSITIVITY`), Kafka safe-property list,
+ * Edge's sensitivity table (`pluginSensitivityRules`), Kafka safe-property list,
  * name floor, URL userinfo sweep, and TLS private-key detection.
  */
 export function projectPluginConfigForDisplay(
@@ -77,7 +78,7 @@ export function projectPluginConfigForDisplay(
   marker: string,
 ): unknown {
   return projectPluginConfig(
-    PLUGIN_SENSITIVITY.get(pluginName),
+    pluginSensitivityRules(pluginName),
     KAFKA_SAFE_PRODUCER_PROPERTIES,
     config,
     marker,
@@ -86,7 +87,7 @@ export function projectPluginConfigForDisplay(
 
 function pluginConfigRefusedSiteKinds(pluginName: string, config: unknown): RefusedSite[] {
   return refusedPlaceholderSiteKinds(
-    PLUGIN_SENSITIVITY.get(pluginName),
+    pluginSensitivityRules(pluginName),
     KAFKA_SAFE_PRODUCER_PROPERTIES,
     config,
   );
