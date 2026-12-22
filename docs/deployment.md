@@ -108,6 +108,7 @@ starts with `ferrum-edge`); a required one fails startup. The exception is
 | `PORT` | No | `3001` (`8080` in the image) | 1-65535 | BFF listen port |
 | `NODE_ENV` | No | unset (`production` in the image) | any string | `production` turns on production logging, static SPA serving, secure cookies, one-hop proxy trust, the static-auth refusal, the published development secret refusal, and the plaintext admin URL refusal |
 | `FERRUM_BIND_ADDRESS` | No | `0.0.0.0` with `NODE_ENV=production` (the image); `localhost` otherwise | literal IPv4/IPv6 address or `localhost` | Interface the BFF listens on. `localhost` listens on both `127.0.0.1` and `::1`, so a development BFF is not reachable from the network unless you set an address |
+| `VITE_BFF_URL` | No | - | `http`/`https` origin, no path, query, fragment, or credentials. Read only without `NODE_ENV=production` | The origin Vite reaches a development BFF on. The BFF then answers for its host as well as for the loopback names and `FERRUM_BIND_ADDRESS`; any other `Host` gets `421`. See [Local Development](../README.md#local-development) |
 
 Published placeholder secrets. The BFF refuses to start when
 `FERRUM_JWT_SECRET`, or the secret the selected `FERRUM_AUTH_MODE` uses

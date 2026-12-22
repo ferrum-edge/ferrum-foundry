@@ -622,7 +622,8 @@ The development examples use `localhost` for both. On dual-stack hosts Vite's
 is refused. Set `VITE_DEV_HOST=127.0.0.1` to force IPv4, and use the same host
 in `VITE_BFF_URL`. Outside production both servers listen on loopback by
 default (`VITE_DEV_HOST` and `FERRUM_BIND_ADDRESS`); binding a non-loopback
-address is an explicit opt-in; see
+address is an explicit opt-in. Both answer only for the names they are known by
+(loopback, the bound address, and the host of `VITE_BFF_URL` for the BFF); see
 [Local Development](../README.md#local-development).
 
 ## Downstream claims

@@ -4,7 +4,7 @@ import { connect, type AddressInfo } from 'node:net';
 import { PassThrough } from 'node:stream';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CSP_NONCE_PLACEHOLDER } from '../shared/csp-nonce.js';
 import type { BuildAppOptions } from './app.js';
 
@@ -216,6 +216,104 @@ describe('no CORS grant (#590)', () => {
       expect(preflight.headers['access-control-allow-credentials']).toBeUndefined();
     } finally {
       await app.close();
+    }
+  });
+});
+
+describe('Host names outside production', () => {
+  const DEVELOPMENT = {
+    NODE_ENV: 'test',
+    FERRUM_AUTH_MODE: 'static',
+    FERRUM_BFF_AUTH_TOKEN: 'development-bff-token-is-long-enough-123',
+    FERRUM_JWT_NAMESPACES: '*',
+    FERRUM_BIND_ADDRESS: undefined,
+    VITE_BFF_URL: undefined,
+  };
+  const login = (host: string) => ({
+    method: 'POST' as const,
+    url: '/api/auth/login',
+    headers: { host, origin: `http://${host}` },
+    payload: { token: DEVELOPMENT.FERRUM_BFF_AUTH_TOKEN },
+  });
+
+  afterEach(() => {
+    delete process.env.FERRUM_BIND_ADDRESS;
+    delete process.env.VITE_BFF_URL;
+  });
+
+  it('signs in on the loopback names only, and answers any other name with 421', async () => {
+    const app = await loadApp(DEVELOPMENT);
+    try {
+      for (const host of ['localhost:3001', 'LOCALHOST', '127.0.0.1:3001', '[::1]:3001']) {
+        const response = await app.inject(login(host));
+        expect(response.statusCode, host).toBe(200);
+        expect(response.headers['set-cookie'], host).toBeDefined();
+      }
+      for (const host of [
+        'foundry.example:3001',
+        '127.0.0.1.foundry.example',
+        'localhost.foundry.example',
+        '192.0.2.10:3001',
+        '[2001:db8::10]:3001',
+        'user@localhost',
+      ]) {
+        const response = await app.inject(login(host));
+        expect(response.statusCode, host).toBe(421);
+        expect(response.headers['set-cookie'], host).toBeUndefined();
+        expect(response.headers['cache-control'], host).toBe('no-store');
+        expect(response.body, host).not.toContain('foundry.example');
+      }
+      // Every route, the unauthenticated and the unknown ones included.
+      for (const url of ['/api/health/live', '/api/proxy/backup', '/no-such-page']) {
+        const response = await app.inject({ method: 'GET', url, headers: { host: 'foundry.example' } });
+        expect(response.statusCode, url).toBe(421);
+      }
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('answers on the origin VITE_BFF_URL names, and refuses an invalid one at startup', async () => {
+    const app = await loadApp({ ...DEVELOPMENT, VITE_BFF_URL: 'http://bff:3001' });
+    try {
+      expect((await app.inject(login('bff:3001'))).statusCode).toBe(200);
+      expect((await app.inject(login('localhost:3001'))).statusCode).toBe(200);
+      expect((await app.inject(login('other:3001'))).statusCode).toBe(421);
+    } finally {
+      await app.close();
+    }
+    await expect(loadApp({ ...DEVELOPMENT, VITE_BFF_URL: 'http://bff:3001/api' }))
+      .rejects.toThrow(/VITE_BFF_URL must be an origin/);
+  });
+
+  it('leaves the names of a production start to the identity proxy', async () => {
+    const app = await loadApp({ FERRUM_BIND_ADDRESS: '127.0.0.1' });
+    try {
+      const response = await app.inject({
+        method: 'GET',
+        url: '/api/health/live',
+        headers: { host: 'foundry.example' },
+      });
+      expect(response.statusCode).toBe(200);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+describe('developmentHostCheck', () => {
+  it.each<[string, string[], string[]]>([
+    ['localhost', ['localhost', '127.0.0.2:3001'], ['192.0.2.10:3001', 'devbox:3001']],
+    ['192.0.2.10', ['192.0.2.10:3001', 'localhost:3001'], ['192.0.2.11:3001', 'devbox:3001']],
+    ['2001:db8:0::10', ['[2001:db8::10]:3001', '[::1]'], ['[2001:db8::11]:3001', '192.0.2.10']],
+    ['0.0.0.0', ['192.0.2.10:3001', '[2001:db8::10]', 'localhost'], ['devbox:3001', '192.0.2.10.example']],
+    ['::', ['192.0.2.10:3001', '[2001:db8::10]', 'localhost'], ['devbox:3001']],
+  ])('bound to %s, answers for its own addresses', async (bindAddress, answered, refused) => {
+    const { developmentHostCheck } = await import('./dev-host.js');
+    const answersFor = developmentHostCheck(bindAddress);
+    for (const host of answered) expect(answersFor(host), host).toBe(true);
+    for (const host of [...refused, '', 'localhost/x', 'localhost:port', undefined]) {
+      expect(answersFor(host), String(host)).toBe(false);
     }
   });
 });

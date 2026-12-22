@@ -7,10 +7,11 @@
  * and asserts the outcomes the documentation claims, so the docs and the
  * runnable configuration cannot drift apart.
  *
- * It exercises the identity boundary first — an anonymous caller, an
- * authenticated caller in no Ferrum group, a forged identity header, and each
- * mapped role — and then the route itself, finishing with the two data-plane
- * requests that are the actual proof: anonymous refused, authenticated served.
+ * It exercises the names the demo answers on first, then the identity
+ * boundary — an anonymous caller, an authenticated caller in no Ferrum group,
+ * a forged identity header, and each mapped role — and then the route itself,
+ * finishing with the two data-plane requests that are the actual proof:
+ * anonymous refused, authenticated served.
  *
  * It is destructive **only** inside the namespace it is pointed at, and only
  * for the four `starter-*` resources it creates and then deletes. It refuses
@@ -23,6 +24,7 @@
 
 import assert from "node:assert/strict";
 import { realpathSync } from "node:fs";
+import { request as httpRequest } from "node:http";
 import { pathToFileURL } from "node:url";
 import { mayCarrySecret } from "../shared/admin-origin.js";
 
@@ -88,6 +90,37 @@ export async function status(path, init = {}, fetchImpl = fetch, foundry = FOUND
     ...init,
   });
   return response.status;
+}
+
+/** The status of a GET sent to `foundry` with the given `Host`, which fetch cannot set. */
+function statusForHost(foundry, host) {
+  return new Promise((resolve, reject) => {
+    const request = httpRequest(
+      new URL("/api/auth/session", foundry),
+      { headers: { host, [IDENTITY_HEADER]: "admin" }, signal: AbortSignal.timeout(20_000) },
+      (response) => {
+        response.resume();
+        resolve(response.statusCode);
+      },
+    );
+    request.on("error", reject);
+    request.end();
+  });
+}
+
+/** The demo answers on the loopback names and refuses every other Host. */
+async function checkHostNames(foundry = FOUNDRY) {
+  const { port, protocol } = new URL(foundry);
+  // The demo itself is plain HTTP; whatever terminates TLS picks the Host.
+  if (protocol !== "http:") return;
+  const suffix = port ? `:${port}` : "";
+  for (const name of ["localhost", "127.0.0.1", "[::1]"]) {
+    assert.equal(await statusForHost(foundry, `${name}${suffix}`), 200, `the demo did not answer on ${name}`);
+  }
+  for (const name of ["foundry.example", "127.0.0.1.foundry.example"]) {
+    assert.equal(await statusForHost(foundry, `${name}${suffix}`), 421, `the demo answered for ${name}`);
+  }
+  record("only the loopback names are answered");
 }
 
 /** The identity boundary, before anything is created. */
@@ -496,7 +529,11 @@ export async function runIdentityBoundary({
 async function main() {
   console.log(`Starter journey against ${FOUNDRY} (namespace ${NAMESPACE})\n`);
 
-  console.log("Identity boundary:");
+  confirmTarget();
+  console.log("Host names:");
+  await checkHostNames();
+
+  console.log("\nIdentity boundary:");
   await runIdentityBoundary();
 
   console.log("\nFirst route:");
