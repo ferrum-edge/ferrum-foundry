@@ -17,6 +17,9 @@
  * table does not record that commit as the one it was checked against, so
  * moving the pin always means re-reading the table.
  *
+ * Rules Edge `main` adds before a release (`UNRELEASED_PLUGIN_SENSITIVITY`)
+ * are not part of this comparison; `edge-main-drift.mjs` checks them.
+ *
  *   node scripts/plugin-sensitivity-drift.mjs            # the pinned Edge
  *   FERRUM_EDGE_REF=main node scripts/plugin-sensitivity-drift.mjs
  */
@@ -27,6 +30,7 @@ import {
   KAFKA_SAFE_PRODUCER_PROPERTIES,
   PLUGIN_SENSITIVITY,
   PLUGIN_SENSITIVITY_SOURCE,
+  UNRELEASED_PLUGIN_SENSITIVITY,
 } from "../src/api/pluginSensitivity.ts";
 import { fetchPinnedSource } from "./pinned-source.mjs";
 import { readSupportedPairing } from "./supported-pairing.mjs";
@@ -464,8 +468,21 @@ export function compareSensitivity(edge, foundry) {
   return findings;
 }
 
+/** What the pinned Edge source must match: the transcription alone. */
 export function foundryTables() {
   return { schemas: PLUGIN_SENSITIVITY, kafka: KAFKA_SAFE_PRODUCER_PROPERTIES };
+}
+
+/**
+ * What Edge `main` must match: the transcription plus the rules Foundry
+ * already applies ahead of the pin (`UNRELEASED_PLUGIN_SENSITIVITY`).
+ */
+export function edgeMainTables() {
+  const schemas = new Map(PLUGIN_SENSITIVITY);
+  for (const [plugin, rules] of UNRELEASED_PLUGIN_SENSITIVITY) {
+    schemas.set(plugin, [...(schemas.get(plugin) ?? []), ...rules]);
+  }
+  return { schemas, kafka: KAFKA_SAFE_PRODUCER_PROPERTIES };
 }
 
 if (

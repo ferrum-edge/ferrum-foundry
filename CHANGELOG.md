@@ -44,16 +44,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `docs/compatibility.md` (or waits for the next release candidate's record)
   instead of being removed by hand from the shared group pull request, as in
   #793. `scripts/supported-pairing.test.mjs` checks the grouping.
-- **Tests cover Edge main's native PagerDuty and Opsgenie alert channels
-  (#840).** Ferrum Edge `main` (ferrum-edge#7613, after v1.1.0) classifies
-  `proxy_alerts` `channels.*.api_url` as an endpoint URL and
-  `channels.*.routing_key` and `channels.*.api_key` as secrets. The tests show
-  that, with the pinned table, a failed write already withholds both keys and
-  the credential-bearing parts of an `api_url`, and the exact `[REDACTED]` sent
-  back at any of the three is blocked, while a URL-shaped `api_url`
-  placeholder is only a warning; with Edge main's entry, a non-URL `api_url` is
-  withheld whole and a URL-shaped placeholder there is blocked. `PLUGIN_SENSITIVITY` stays the transcription of the pinned
-  Edge source and takes the entry when the pin moves to a release that has it.
+- **Foundry withholds Edge main's native PagerDuty and Opsgenie alert
+  credentials ahead of the Edge release that classifies them (#840, #848).**
+  Ferrum Edge `main` (ferrum-edge#7613, after v1.1.0) classifies `proxy_alerts`
+  `channels.*.api_url` as an endpoint URL and `channels.*.routing_key` and
+  `channels.*.api_key` as secrets. Foundry now applies the three rules with the
+  pinned Edge v1.1.0 too: the redaction of a failed write and the conflict
+  dialog treat the three fields as Edge `main` does (a non-URL `api_url` is
+  withheld whole), and for a non-admin role a URL-shaped `api_url` placeholder
+  blocks the save instead of only warning. The rules are in the new
+  `UNRELEASED_PLUGIN_SENSITIVITY` list, which the Edge main drift check includes
+  and the pinned check does not, so both pass without moving the pin.
+  `PLUGIN_SENSITIVITY` stays the exact transcription of the pinned source.
 
 ### Fixed
 

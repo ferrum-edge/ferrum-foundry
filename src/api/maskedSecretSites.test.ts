@@ -39,49 +39,6 @@ describe("plugin config sites Edge refuses for a non-admin role", () => {
     ]);
   });
 
-  it("blocks Edge main's native alert channel credentials by name before the pin has them (ferrum-edge#7613)", () => {
-    // The pinned table has no rule for these fields yet. Edge's name floor
-    // masks `api_key`; the routing key and the URL override are blocked only
-    // as the exact placeholder Edge reserves, so they are re-entered rather
-    // than cleared until the pin brings Edge main's rules.
-    expect(
-      pluginConfigPlaceholderSites(
-        "proxy_alerts",
-        {
-          channels: [
-            { type: "pagerduty", routing_key: "[REDACTED]", api_url: "[REDACTED]" },
-            { type: "opsgenie", api_key: "[REDACTED]" },
-          ],
-        },
-        "operator",
-      ),
-    ).toEqual({
-      blocking: [
-        "/config/channels/0/routing_key",
-        "/config/channels/0/api_url",
-        "/config/channels/1/api_key",
-      ],
-      sources: [],
-      reserved: ["/config/channels/0/routing_key", "/config/channels/0/api_url"],
-      other: [],
-    });
-    // The URL-shaped placeholder Edge main returns for a valid `api_url` is
-    // only a warning here: the pinned Edge shows `api_url` verbatim. Edge
-    // main's endpoint rule blocks it (`secretRedaction.edgeMain.test.ts`).
-    expect(
-      pluginConfigPlaceholderSites(
-        "proxy_alerts",
-        {
-          channels: [{
-            type: "pagerduty",
-            api_url: "https://events.pd.internal/[REDACTED_PATH]?[REDACTED_QUERY]",
-          }],
-        },
-        "operator",
-      ),
-    ).toEqual({ blocking: [], sources: [], reserved: [], other: ["/config/channels/0/api_url"] });
-  });
-
   it("does not block a URL-shaped placeholder the read shows verbatim", () => {
     const config = { docs_url: "https://docs.example.com/[REDACTED_PATH]" };
     expect(pluginConfigRefusedSites("ai_prompt_shield", config)).toEqual([]);

@@ -620,7 +620,11 @@ runs `scripts/plugin-sensitivity-drift.mjs`, which fetches
 `plugin_config_projection.rs` at `edge.source_commit`, parses
 `PLUGIN_SENSITIVITY_SCHEMAS` and `KAFKA_SAFE_PRODUCER_PROPERTIES`, and fails on
 any plugin or rule that differs or that it cannot parse. Its unit test fails
-when the recorded commit is not the pinned one.
+when the recorded commit is not the pinned one. Rules Edge `main` adds before a
+release are listed beside it in `UNRELEASED_PLUGIN_SENSITIVITY` and applied at
+once (today `proxy_alerts`' `channels.*.api_url`, `channels.*.routing_key` and
+`channels.*.api_key`); see
+[Checking against Edge main](compatibility.md#checking-against-edge-main).
 
 **Restore and API specs.** `restoreSecrets()` is `secretValues()` over the
 backup plus each API spec document it holds (gzip-compressed, base64-encoded,

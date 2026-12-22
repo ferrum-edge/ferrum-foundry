@@ -397,7 +397,11 @@ See `docs/concurrent-edits.md`.
   `plugin_config_projection.rs` at `edge.source_commit`.
   `scripts/plugin-sensitivity-drift.mjs` diffs it against that source in the
   Pinned Gateway Contract job, and its test fails when
-  `PLUGIN_SENSITIVITY_SOURCE.commit` is not the pinned commit. Every
+  `PLUGIN_SENSITIVITY_SOURCE.commit` is not the pinned commit. A rule Edge
+  `main` adds before a release goes in `UNRELEASED_PLUGIN_SENSITIVITY`
+  (additions only), which `scripts/edge-main-drift.mjs` includes and the pinned
+  check does not; move it into `PLUGIN_SENSITIVITY` when the pin has it.
+  Classify through `pluginSensitivityRules()`, never the pinned map alone. Every
   `FieldSensitivity` the parser accepts (`SENSITIVITY_VARIANTS`) needs a
   projection in both `secretRedaction.ts` and the placeholder replay
   (`refusedPlaceholderSites` in `maskedSecrets.ts`).

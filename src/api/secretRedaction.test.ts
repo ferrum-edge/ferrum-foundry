@@ -254,8 +254,7 @@ describe("plugin configurations follow Ferrum Edge's projection", () => {
       channels: { pager: { url: "https://alerts.internal", body_template: "rk-2" } },
     }, ["rk-2"]],
     // Edge main's native PagerDuty and Opsgenie channels (ferrum-edge#7613),
-    // ahead of the pinned table: Foundry's field-name floor already takes both
-    // keys, and the URL sweep the credential-bearing parts of an `api_url`.
+    // ahead of the pinned table (`UNRELEASED_PLUGIN_SENSITIVITY`).
     ["proxy_alerts", {
       channels: [
         {
