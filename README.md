@@ -271,7 +271,7 @@ Common optional variables:
 | `VITE_DEV_HOST` | `localhost` | Vite listen address: `localhost`, `127.0.0.1`, `::1`, or an explicit IP. A non-loopback address (`0.0.0.0`, `::`) is an explicit opt-in |
 | `VITE_DEV_PORT` | `5173` | Vite port (1-65535) |
 | `FERRUM_BIND_ADDRESS` | `localhost` | BFF listen address. Outside `NODE_ENV=production` the BFF listens on loopback (`127.0.0.1` and `::1`); a non-loopback address (`0.0.0.0`, `::`) is an explicit opt-in |
-| `VITE_BFF_URL` | `http://localhost:$PORT` | `http`/`https` origin Vite proxies `/api` to; overrides `PORT` |
+| `VITE_BFF_URL` | `http://localhost:$PORT` | `http`/`https` origin Vite proxies `/api` to; overrides `PORT`. A development BFF started with it also answers on that host |
 | `FERRUM_JWT_TTL` | `900` | JWT lifetime in seconds |
 | `FERRUM_JWT_ROLE` | `admin` | Development role: `viewer`, `operator`, or `admin` |
 | `FERRUM_JWT_AUDIENCE` | - | Exact `aud` value(s), comma separated |
@@ -286,6 +286,14 @@ Invalid values fail startup. The full list, with ranges, is in the
 dual-stack hosts Vite's `localhost` may bind only `[::1]`, so
 `http://127.0.0.1:5173` is refused; set `VITE_DEV_HOST=127.0.0.1` (and the
 same host in `VITE_BFF_URL`) to force IPv4.
+
+**Host names.** Outside `NODE_ENV=production` the BFF answers only requests
+whose `Host` is a loopback name (`localhost`, `127.0.0.1`, `[::1]`), the
+address `FERRUM_BIND_ADDRESS` names (any IP address for `0.0.0.0` or `::`), or
+the host of `VITE_BFF_URL`; any other gets `421`. Vite sends the host of its
+proxy target, so `npm run dev` needs no setting. When Vite reaches the BFF by
+another name, such as a container name (`http://bff:3001`), set the same
+`VITE_BFF_URL` for the BFF. Vite checks the `Host` of its own port the same way.
 
 **Running next to another Vite app.** Change the ports. One `PORT` value keeps
 the BFF and Vite's `/api` proxy aligned:
