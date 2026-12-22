@@ -31,6 +31,7 @@ describe('authenticated operator health', () => {
     expect(region('Database polling')?.textContent).toContain('Periodic polling remains authoritative');
     expect(region('Plugin log record loss')?.textContent).toContain('api_chargeback_sink');
     expect(region('Admin audit pipeline')?.textContent).toContain('HTTP 503 before they run');
+    expect(region('Data plane configuration')?.textContent?.toLowerCase()).toContain('cp source stale seconds1234');
     const ok = [...harness.host.querySelectorAll('span')].find(el => el.textContent === 'OK');
     expect(ok?.className).toContain('text-warning');
   });

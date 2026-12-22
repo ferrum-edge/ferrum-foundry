@@ -71,7 +71,7 @@ export const adverseHealth: HealthResponse = {
     consecutive_failures: 2, recoveries_total: 1, attempts_total: 4, acceptances_total: 2, rejections_total: 2,
     active_generation: 'test-generation', rejections_by_reason: { reload_read_timed_out: 2 } },
   dp_config: { stale: true, reason: 'snapshot_stale', stale_action: 'fail_closed', new_traffic_blocked: true,
-    cp_connected: false, cp_authority: 'lost', cp_disconnected_seconds: 600, max_stale_seconds: 300,
+    cp_connected: false, cp_authority: 'lost', cp_disconnected_seconds: 600, cp_source_stale_seconds: 1234, max_stale_seconds: 300,
     applied_snapshot: true, snapshot_age_seconds: 650, applied_total: 1, rejected_total: 1,
     apply_failed_total: 1, stale_transitions_total: 1, cp_admission_refused_total: 2 },
   replay_authority: { shared_authorities: 2, shared_authorities_unavailable: 1 },

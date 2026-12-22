@@ -221,6 +221,8 @@ export interface DpConfigHealth {
   cp_connected: boolean;
   cp_authority: 'connected' | 'reconnecting' | 'lost';
   cp_disconnected_seconds: number;
+  /** Seconds since the attached control plane last read its own database; 0 while it can. */
+  cp_source_stale_seconds: number;
   max_stale_seconds: number;
   applied_snapshot: boolean;
   snapshot_age_seconds: number;
