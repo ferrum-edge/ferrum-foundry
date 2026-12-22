@@ -38,7 +38,8 @@ export function Header({
         : "bg-text-muted";
 
   // A database-less gateway can serve a namespace its registry does not list:
-  // a mesh sidecar answers `GET /namespaces` with no rows (#827). Its own
+  // a mesh sidecar before Edge v1.2.0 answers `GET /namespaces` with no rows
+  // (#827; later releases list the namespace it serves). Its own
   // `/health` names the namespace it serves (the same query the capability
   // model reads, so no extra request), so a registry that was read and is
   // empty offers that one instead of nothing. Grants still apply. A registry

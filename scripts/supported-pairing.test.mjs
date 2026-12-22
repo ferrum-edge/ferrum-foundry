@@ -23,7 +23,7 @@ import {
 const RELEASE_ENVIRONMENT_PATTERN = /^ {4}environment: release$/m;
 const FERRUMEDGE_FERRUM_EDGE_SHA256_PATTERN = /^ferrumedge\/ferrum-edge@sha256:[0-9a-f]{64}$/;
 const SEMVER_TAG_PATTERN = /^v\d+\.\d+\.\d+$/;
-const V1_1_0_PATTERN = /v1\.1\.0/;
+const V1_2_0_PATTERN = /v1\.2\.0/;
 const EDGE_COMMIT_5DB1D77A8_PATTERN = /5db1d77a8/;
 const EDGE_ISSUE_409_PATTERN = /#409/;
 const RELEASED_RETAINED_IN_FERRUM_EDGE_PATTERN = /(?:released|retained) in Ferrum Edge (.+)$/;
@@ -312,21 +312,21 @@ describe("the supported pairing record", () => {
     }
   });
 
-  it("pins the verified v1.1.0 distribution for hosted qualification", () => {
+  it("pins the verified v1.2.0 distribution for hosted qualification", () => {
     const image =
-      "ferrumedge/ferrum-edge@sha256:e1ca062a74e6f5839d5970ee25f6ad1107f93377f4ecc8e49bbc13c6beaf2e09";
-    const sourceCommit = "2835498fa6b0f270ea3e1110553fed55e2fc3c0c";
+      "ferrumedge/ferrum-edge@sha256:@@EDGE_IMAGE_DIGEST@@";
+    const sourceCommit = "@@EDGE_COMMIT@@";
     const manifests = {
-      "linux/amd64": "sha256:3692cea86f320e019c48ac31c0c81e727999c4be456e7e7ffabadbc230f655c0",
-      "linux/arm64": "sha256:3c06ba1d651c0912e3bda7bebd6e3a1efa749d3f0e8daaa56c6b870aba72d8f6",
+      "linux/amd64": "sha256:@@EDGE_LINUX_AMD64_MANIFEST_DIGEST@@",
+      "linux/arm64": "sha256:@@EDGE_LINUX_ARM64_MANIFEST_DIGEST@@",
     };
     assert.equal(record.edge.image, image);
     assert.equal(record.edge.source_commit, sourceCommit);
     assert.deepEqual(record.edge.platform_manifests, manifests);
-    assert.match(record.edge.build, V1_1_0_PATTERN);
+    assert.match(record.edge.build, V1_2_0_PATTERN);
 
     const release = record.edge.release;
-    assert.equal(release.version, "v1.1.0");
+    assert.equal(release.version, "v1.2.0");
     assert.equal(release.image, image);
     assert.equal(release.source_commit, sourceCommit);
     assert.deepEqual(release.platform_manifests, manifests);
@@ -338,27 +338,27 @@ describe("the supported pairing record", () => {
     const release = record.edge.release;
     assert.deepEqual(release.binary_sha256, {
       "ferrum-cni-linux-aarch64":
-        "sha256:ddb745ee8eec7b889d8065ace5320316560b433711070d7e313fedfe2db1efd0",
+        "sha256:@@EDGE_ASSET_SHA256_FERRUM_CNI_LINUX_AARCH64@@",
       "ferrum-cni-linux-x86_64":
-        "sha256:a81d689a2b91ff9c31cebd0564c70b48718211b696486362c6bf05169c916851",
+        "sha256:@@EDGE_ASSET_SHA256_FERRUM_CNI_LINUX_X86_64@@",
       "ferrum-edge-linux-aarch64":
-        "sha256:0c3f5716c4c965452338c606f0bca69f4ade2e2294f772e49f354b2b7101cea4",
+        "sha256:@@EDGE_ASSET_SHA256_FERRUM_EDGE_LINUX_AARCH64@@",
       "ferrum-edge-linux-x86_64":
-        "sha256:2a152bd2e1efc40a50246a32239237a5659a69d963c1a58aec39b0466d02de27",
+        "sha256:@@EDGE_ASSET_SHA256_FERRUM_EDGE_LINUX_X86_64@@",
       "ferrum-edge-macos-aarch64":
-        "sha256:4654033ab8bfef125cfee3819285e8876435323466b27a9855b1e613c0c3e530",
+        "sha256:@@EDGE_ASSET_SHA256_FERRUM_EDGE_MACOS_AARCH64@@",
       "ferrum-edge-macos-x86_64":
-        "sha256:1fc7b926e6d5b6a8abd156297855bffbe600f62fe91b7a0e2d1bcbc7662d1265",
+        "sha256:@@EDGE_ASSET_SHA256_FERRUM_EDGE_MACOS_X86_64@@",
       "ferrum-edge-windows-x86_64.exe":
-        "sha256:d510959bc07c9c9500f6cdd9b1d5016340e603e1fb51f2c3637fcaeb8c6af2c3",
+        "sha256:@@EDGE_ASSET_SHA256_FERRUM_EDGE_WINDOWS_X86_64_EXE@@",
     });
     assert.deepEqual(release.openapi, {
-      info_version: "1.1.0",
-      sha256: "91352fd2cd92ed8bc0158ae6f2d8700466e2e1332537212e4f0824b79de5b754",
+      info_version: "1.2.0",
+      sha256: "@@EDGE_OPENAPI_SHA256@@",
     });
     assert.equal(
       release.github_release,
-      "https://github.com/ferrum-edge/ferrum-edge/releases/tag/v1.1.0",
+      "https://github.com/ferrum-edge/ferrum-edge/releases/tag/v1.2.0",
     );
     assert.equal(release.distribution.ci_evidence, record.edge.source_evidence);
     assert.equal(release.distribution.status, "VERIFIED_DISTRIBUTION");
@@ -391,8 +391,8 @@ describe("the supported pairing record", () => {
   });
 
   it("records the Foundry pairing against the verified Edge distribution", () => {
-    assert.equal(record.foundry.version, "1.1.0");
-    assert.equal(record.foundry.previous_release, "v1.0.0");
+    assert.equal(record.foundry.version, "1.2.0");
+    assert.equal(record.foundry.previous_release, "v1.1.0");
     assert.ok(["candidate", "released"].includes(record.status));
     // A candidate record may keep qualification pending before tagging (the
     // release workflow runs Pre-publication Gates directly on the tagged commit)

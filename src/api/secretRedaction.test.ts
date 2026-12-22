@@ -253,8 +253,7 @@ describe("plugin configurations follow Ferrum Edge's projection", () => {
     ["proxy_alerts", {
       channels: { pager: { url: "https://alerts.internal", body_template: "rk-2" } },
     }, ["rk-2"]],
-    // Edge main's native PagerDuty and Opsgenie channels (ferrum-edge#7613),
-    // ahead of the pinned table (`UNRELEASED_PLUGIN_SENSITIVITY`).
+    // The native PagerDuty and Opsgenie channels (ferrum-edge#7613).
     ["proxy_alerts", {
       channels: [
         {

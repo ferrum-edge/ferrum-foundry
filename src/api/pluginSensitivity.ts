@@ -21,9 +21,9 @@ export const PLUGIN_SENSITIVITY_SOURCE = {
   repository: "ferrum-edge/ferrum-edge",
   path: "src/admin/plugin_config_projection.rs",
   /** The Edge source the table was last checked against. */
-  commit: "2835498fa6b0f270ea3e1110553fed55e2fc3c0c",
+  commit: "@@EDGE_COMMIT@@",
   /** The Edge release at that commit. */
-  release: "v1.1.0",
+  release: "v1.2.0",
 } as const;
 
 /**
@@ -289,6 +289,9 @@ export const PLUGIN_SENSITIVITY = new Map<string, readonly SensitivityRule[]>([
   ["proxy_alerts", [
     endpoint("channels", "*", "webhook_url"),
     endpoint("channels", "*", "url"),
+    endpoint("channels", "*", "api_url"),
+    secret("channels", "*", "routing_key"),
+    secret("channels", "*", "api_key"),
     secret("channels", "*", "headers", "*"),
     secret("channels", "*", "body_template"),
   ]],
@@ -326,16 +329,10 @@ export const PLUGIN_SENSITIVITY = new Map<string, readonly SensitivityRule[]>([
  * entry Edge drops before releasing it is reported. When the pin moves to a
  * release that has a rule, move the rule into `PLUGIN_SENSITIVITY`
  * (`scripts/plugin-sensitivity-drift.test.mjs` fails on one listed in both).
+ * Empty when every rule Foundry applies is in the pinned release.
  */
 export const UNRELEASED_PLUGIN_SENSITIVITY: ReadonlyMap<string, readonly SensitivityRule[]> =
-  new Map([
-    // Native PagerDuty and Opsgenie channels (ferrum-edge#7613, after v1.1.0).
-    ["proxy_alerts", [
-      endpoint("channels", "*", "api_url"),
-      secret("channels", "*", "routing_key"),
-      secret("channels", "*", "api_key"),
-    ]],
-  ]);
+  new Map<string, readonly SensitivityRule[]>();
 
 const EFFECTIVE_SENSITIVITY = new Map(
   [...PLUGIN_SENSITIVITY].map(([plugin, rules]): [string, readonly SensitivityRule[]] => [

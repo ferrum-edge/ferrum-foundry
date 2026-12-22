@@ -26,7 +26,7 @@ records the baseline below, which is part of each pairing's qualification; see
 | `PUT` with a malformed `If-Match`, or `POST /proxies` with any `If-Match` | **`400`, nothing written** (`malformedIfMatchStatus: 400`, `createIfMatchStatus: 400`) |
 
 Conditional writes come from ferrum-edge#5661, first released in Ferrum Edge
-v0.9.7; every published release since, through v1.1.0, retains it
+v0.9.7; every published release since, through v1.2.0, retains it
 ([compatibility.md](compatibility.md)).
 `gateway-contract-smoke.mjs` fails if the pinned gateway issues no tag. The
 contract itself requires a usable strong tag for a guarded write and checks
@@ -622,8 +622,7 @@ runs `scripts/plugin-sensitivity-drift.mjs`, which fetches
 any plugin or rule that differs or that it cannot parse. Its unit test fails
 when the recorded commit is not the pinned one. Rules Edge `main` adds before a
 release are listed beside it in `UNRELEASED_PLUGIN_SENSITIVITY` and applied at
-once (today `proxy_alerts`' `channels.*.api_url`, `channels.*.routing_key` and
-`channels.*.api_key`); see
+once (today there are none); see
 [Checking against Edge main](compatibility.md#checking-against-edge-main).
 
 **Restore and API specs.** `restoreSecrets()` is `secretValues()` over the
