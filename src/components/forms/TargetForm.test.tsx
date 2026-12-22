@@ -69,6 +69,23 @@ describe("TargetForm inline editor", () => {
     });
   });
 
+  it("refuses a path with a query, fragment or space until it is a path prefix", async () => {
+    await mount();
+    await fill(inputByLabel(ui.host, "Host"), "backend");
+    for (const value of ["/v2?tenant=a", "/v2#part", "/v 2"]) {
+      await fill(inputByLabel(ui.host, "Path"), value);
+      await click("Add Target");
+      expect(submit).not.toHaveBeenCalled();
+      expect(inputByLabel(ui.host, "Path").getAttribute("aria-invalid")).toBe("true");
+      expect(ui.host.textContent).toContain("Use a path prefix without ?, # or spaces");
+    }
+    await fill(inputByLabel(ui.host, "Path"), "/v2");
+    await click("Add Target");
+    expect(submit).toHaveBeenCalledExactlyOnceWith({
+      host: "backend", port: 80, weight: 1, path: "/v2", locality: null, tags: {},
+    });
+  });
+
   it("edits tags with Enter, comma and blur, rejects malformed pairs, and removes tags", async () => {
     const initial: UpstreamTarget = {
       host: "backend", port: 443, weight: 5, path: "/old", locality: "us/east",

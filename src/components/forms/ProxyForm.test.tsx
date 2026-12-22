@@ -173,6 +173,29 @@ function submitted(): ProxyCreate {
   return submit.mock.calls[0]![0];
 }
 
+describe("ProxyForm backend path", () => {
+  it("refuses a query, fragment or space inline and sends a path prefix", async () => {
+    await renderForm({ ...httpProxy, backend_path: "/v2?tenant=a" });
+    const field = inputByLabel(host, "Backend Path");
+    for (const value of ["/v2?tenant=a", "/v2#part", "/v 2"]) {
+      await fill(field, value);
+      await save();
+      expect(submit).not.toHaveBeenCalled();
+      expect(field.getAttribute("aria-invalid")).toBe("true");
+      expect(host.textContent).toContain("Use a path prefix without ?, # or spaces");
+    }
+    await fill(field, "/v2");
+    await save();
+    expect(submitted().backend_path).toBe("/v2");
+  });
+
+  it("does not validate the path a stream proxy never sends", async () => {
+    await renderForm({ ...streamProxy, listen_port: 9100, backend_path: "/v2?tenant=a" });
+    await save();
+    expect(submitted()).not.toHaveProperty("backend_path");
+  });
+});
+
 describe("ProxyForm numeric drafts (#402)", () => {
   it("clears and replaces the backend port without inserting 0", async () => {
     await renderForm(httpProxy);

@@ -6,6 +6,7 @@ import { useState, type KeyboardEvent } from "react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Badge } from "@/components/ui/Badge";
+import { backendPathError } from "@/lib/backendPath";
 import {
   isValidPort,
   numberDraftFromInput,
@@ -49,6 +50,8 @@ export function TargetForm({ initialData, onSubmit, onCancel }: TargetFormProps)
     if (!isValidPort(port)) errs.port = PORT_RANGE_ERROR;
     if (weight === "") errs.weight = "Weight is required";
     else if (weight < 0) errs.weight = "Weight must be >= 0";
+    const pathError = backendPathError(path.trim());
+    if (pathError) errs.path = pathError;
     setErrors(errs);
     return Object.keys(errs).length === 0;
   };
@@ -156,6 +159,7 @@ export function TargetForm({ initialData, onSubmit, onCancel }: TargetFormProps)
           value={path}
           onChange={(e) => setPath(e.target.value)}
           placeholder="/optional"
+          error={errors.path}
         />
       </div>
 
