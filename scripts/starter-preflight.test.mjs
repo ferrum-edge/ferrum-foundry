@@ -1399,6 +1399,21 @@ test("the preflight exits 0 with only a warning, honours --profile, and reads oa
   }
 });
 
+test("nginx is published on port 443 of every address unless .env names one", async () => {
+  const compose = await readFile(new URL("compose.yaml", STARTER), "utf8");
+  const service = compose.slice(compose.indexOf("\n  proxy:"), compose.indexOf("\n  demo-proxy:"));
+  // "443:443" by default. A default of 0.0.0.0 would leave out IPv6.
+  assert.match(service, /^ {4}ports:\n {6}- "\$\{FOUNDRY_HTTPS_PUBLISH:-443\}:443"\n {4}volumes:$/m);
+  const example = await readFile(new URL(".env.example", STARTER), "utf8");
+  assert.match(example, /^# FOUNDRY_HTTPS_PUBLISH=443$/m);
+  assert.equal(parseEnvFile(example).FOUNDRY_HTTPS_PUBLISH, undefined, "a copied .env keeps the default");
+
+  // The smoke test's curl connects to 127.0.0.1, so it publishes only there.
+  const smoke = await readFile(new URL("../e2e/production-smoke/run.sh", import.meta.url), "utf8");
+  assert.ok(smoke.includes("printf 'FOUNDRY_HTTPS_PUBLISH=127.0.0.1:443\\n' >> \"$STARTER/.env\""));
+  assert.ok(smoke.includes('--resolve "$HOST:443:127.0.0.1"'));
+});
+
 test("oauth2-proxy trusts forwarded headers only from the stack's fixed subnet", async () => {
   const compose = await readFile(new URL("compose.yaml", STARTER), "utf8");
   const service = compose.slice(compose.indexOf("  oauth2-proxy:"), compose.indexOf("  proxy:"));

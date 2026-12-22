@@ -158,8 +158,10 @@ services:
     depends_on:
       - foundry
       - oauth2-proxy
+    # Every address of this host unless FOUNDRY_HTTPS_PUBLISH in .env names
+    # one, such as 192.0.2.10:443.
     ports:
-      - "443:443"
+      - "${FOUNDRY_HTTPS_PUBLISH:-443}:443"
     volumes:
       - ./nginx/foundry.conf:/etc/nginx/conf.d/default.conf:ro
       - ./nginx/identity:/etc/nginx/identity:ro
