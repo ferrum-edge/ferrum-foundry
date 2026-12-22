@@ -95,6 +95,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   read (omitted, or the stored string). A new upstream, or one switched to
   consistent hashing, still asks for a key.
 
+- **The agent dispatch launchers no longer pick up CLI configuration from the
+  worktree.** Each launcher under `.agents/skills` starts its CLI with project
+  configuration turned off, and stops when the worktree adds or changes a file
+  such a CLI loads, compared with the default branch; pass
+  `--allow-agent-config-changes` for a branch you wrote or fully reviewed.
+  `scripts/agent-launchers.test.mjs` runs the launcher tests. Repository tooling
+  only.
+
 - **`docs/deployment.md` states the startup refusals the BFF actually makes
   (#819).** The placeholder-secret refusal covers `FERRUM_JWT_SECRET` and the
   secret the selected `FERRUM_AUTH_MODE` reads, not the other mode's secret,
