@@ -14,16 +14,14 @@ request.
 For a walkthrough that ends in an authenticated request through the data
 plane, see [`docs/getting-started.md`](../../docs/getting-started.md).
 
-**Candidate pairing.** The demo profile pins published Edge v1.2.0 for the
-Foundry v1.2.0 candidate; hosted qualification and Foundry publication are
-pending. The latest published pairing remains **Foundry v1.1.0 / Edge v1.1.0**
-([v1.1.0 record](../../docs/release-notes/v1.1.0.compatibility.json), source
-`922bb6eeac644baa74fbd5b39444b4d548746e9c`, hosted qualification and
+**Published pairing.** The starter runs **Foundry v1.2.0 / Edge v1.2.0**
+([record](../../docs/compatibility.md), source
+`29e011c0698d126ddd16027d1761dc3df9415445`, hosted qualification and
 publication in
-[Release run 47794173548](https://github.com/ferrum-edge/ferrum-foundry/actions/runs/47794173548)).
-The default Foundry image remains pinned to published v1.1.0
-(`ferrumedge/ferrum-foundry@sha256:8a3fba340b5cb0b3df29e3e584c0b0de34fb6242e9e9922c98c18f65e9c8cff4`)
-until v1.2.0 is published;
+[Release run 51162575719](https://github.com/ferrum-edge/ferrum-foundry/actions/runs/51162575719)).
+The default Foundry image is pinned to published v1.2.0
+(`ferrumedge/ferrum-foundry@sha256:0190c2abb2ddc52be26a9989f03ab41dd13f0165790b423808ba17664fc73214`)
+and the demo gateway to published Edge v1.2.0;
 set `FOUNDRY_IMAGE` to another released digest
 (`FOUNDRY_IMAGE=ferrumedge/ferrum-foundry@sha256:<digest>`) when selecting a
 different pairing. CI runs the starter with the image under test.
@@ -60,10 +58,8 @@ config grows its own copy.
 
 ## Demo
 
-Until Foundry v1.2.0 is published, the demo runs the published v1.1.0 Foundry
-image against the Edge v1.2.0 demo gateway. To run the **Foundry v1.2.0 / Edge
-v1.2.0** candidate pairing, or any Foundry image built from this checkout, pass
-it to `bootstrap-demo.sh`
+The demo runs the published **Foundry v1.2.0 / Edge v1.2.0** pairing. To run a
+Foundry image built from this checkout instead, pass it to `bootstrap-demo.sh`
 (for example `FOUNDRY_IMAGE=ferrum-foundry:local ./bootstrap-demo.sh` after
 `(cd ../.. && docker build -f docker/Dockerfile -t ferrum-foundry:local .)`);
 `.env` keeps the selection across Compose runs.
@@ -184,7 +180,7 @@ keep the identities apart.
    on `/oauth2/callback`) before nginx applies the role map.
 5. Pin `FOUNDRY_IMAGE` to a released digest, and run the Ferrum Edge release
    that pairing names: the current release and its Edge pairing are in
-   [the current pairing](../../docs/compatibility.md#the-candidate-pairing), and
+   [the released pairing](../../docs/compatibility.md#the-released-pairing), and
    earlier pairings' immutable records are linked from
    [`docs/compatibility.md#history`](../../docs/compatibility.md#history).
 6. Start the stack, then run the preflight from this directory. Use a shell

@@ -1,8 +1,10 @@
 # Ferrum Foundry — next release (draft)
 
 > **Draft notes.** The v1.2.0 release is documented in [v1.2.0.md](v1.2.0.md)
-> and the `[1.2.0]` changelog section; v1.1.0 in [v1.1.0.md](v1.1.0.md), with
-> its finalized record at [`v1.1.0.compatibility.json`](v1.1.0.compatibility.json);
+> and the `[1.2.0]` changelog section, with its finalized record at
+> [`v1.2.0.compatibility.json`](v1.2.0.compatibility.json); v1.1.0 in
+> [v1.1.0.md](v1.1.0.md), with its finalized record at
+> [`v1.1.0.compatibility.json`](v1.1.0.compatibility.json);
 > v1.0.0 in [v1.0.0.md](v1.0.0.md), with its finalized record at
 > [`v1.0.0.compatibility.json`](v1.0.0.compatibility.json).
 > Pre-1.0 published pairings and their
@@ -17,8 +19,12 @@
 
 ### Changes since v1.2.0
 
-No changes beyond the prepared v1.2.0 release are recorded yet. Summarize
-future work from `[Unreleased]` here when preparing the next versioned notes.
+- The deployment starter and the getting-started docs now run the published
+  v1.2.0 image by default, for every Foundry-backed starter service, and
+  `docs/compatibility.json` records the v1.2.0 publication and its hosted
+  qualification run instead of the pre-publication candidate; the finalized
+  v1.2.0 record is also kept at `docs/release-notes/v1.2.0.compatibility.json`
+  (see `[Unreleased]` in the changelog).
 
 ### Known limitations
 

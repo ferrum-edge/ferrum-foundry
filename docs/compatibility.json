@@ -1,28 +1,39 @@
 {
   "$comment": "Supported Foundry-Edge pairing, metadata version 2. qualification records hosted pairing acceptance separately from actual Foundry publication and verified Edge distribution. CI reads edge.image; docs/compatibility.md records the support envelope.",
   "record_version": 2,
-  "status": "candidate",
+  "status": "released",
   "foundry": {
     "version": "1.2.0",
     "previous_release": "v1.1.0",
-    "source_commit": null,
-    "image": null,
-    "ci_evidence": null,
+    "source_commit": "29e011c0698d126ddd16027d1761dc3df9415445",
+    "image": "ferrumedge/ferrum-foundry@sha256:0190c2abb2ddc52be26a9989f03ab41dd13f0165790b423808ba17664fc73214",
+    "ci_evidence": "https://github.com/ferrum-edge/ferrum-foundry/actions/runs/51162575719",
     "platforms": [
       "linux/amd64",
       "linux/arm64"
-    ]
+    ],
+    "registries": [
+      "ferrumedge/ferrum-foundry:v1.2.0",
+      "ghcr.io/ferrum-edge/ferrum-foundry:v1.2.0"
+    ],
+    "release_id": 493503503,
+    "platform_manifests": {
+      "linux/amd64": "sha256:40da8eca6291ac2170b9c245c334f3938e3dfbc9c1d8f85bb19513fe5396b784",
+      "linux/arm64": "sha256:b50929c71be454ee39aa324fd6531fc043eacf98adb052ae01878d03a52c1735"
+    },
+    "github_release": "https://github.com/ferrum-edge/ferrum-foundry/releases/tag/v1.2.0",
+    "published_at": "2026-12-22T20:40:14Z"
   },
   "qualification": {
-    "status": "pending",
-    "ci_evidence": null,
-    "source_commit": null,
-    "tested_commit": null,
-    "run_attempt": null
+    "status": "qualified",
+    "ci_evidence": "https://github.com/ferrum-edge/ferrum-foundry/actions/runs/51162575719",
+    "source_commit": "29e011c0698d126ddd16027d1761dc3df9415445",
+    "tested_commit": "29e011c0698d126ddd16027d1761dc3df9415445",
+    "run_attempt": 1
   },
   "edge": {
     "image": "ferrumedge/ferrum-edge@sha256:c9bc8fad24a31737db1e265c99f166a2ea313beea39e2bccb1d15ce374af7add",
-    "build": "published release v1.2.0; verified distribution at 409d89d65fa3df52f014e669d43735337dbd9865. Foundry v1.2.0 candidate qualification and publication are pending; prior release evidence (Foundry v1.1.0 with Edge v1.1.0) does not qualify this pairing",
+    "build": "published release v1.2.0; verified distribution at 409d89d65fa3df52f014e669d43735337dbd9865. Foundry v1.2.0 was qualified and published with this pairing (Release run 51162575719); prior release evidence (Foundry v1.1.0 with Edge v1.1.0) does not qualify this pairing",
     "source_commit": "409d89d65fa3df52f014e669d43735337dbd9865",
     "source_evidence": "https://github.com/ferrum-edge/ferrum-edge/actions/runs/51055116922",
     "platform_manifests": {
@@ -47,7 +58,7 @@
         "Foundry v1.2.0 retains guarded-write policy #542: guarded replacement and deletion refuse an initial fresh verification read without one nonempty quoted visible-ASCII strong ETag, before any PUT/DELETE. Explicit unguarded calls, low-level helpers and plugin membership plans keep their semantics, and the post-412 untagged refusal is unchanged. The paired release issues strong item ETags, so qualification must show every guarded editor write succeeds against it.",
         "Static review at 409d89d65fa3df52f014e669d43735337dbd9865: RateLimitingRuleConfig, CorsConfig, and PrometheusMetricsConfig are byte-identical to v1.1.0 (2835498fa6b0f270ea3e1110553fed55e2fc3c0c); KeyAuthConfig and RateLimitingConfig change only description text (hide_credentials, ferrum-edge#8113; mcp_tool_calls, ferrum-edge#8159 and ferrum-edge#8196). PLUGIN_SCHEMA_SPEC.ref moves to 409d89d65fa3df52f014e669d43735337dbd9865 (info.version 1.2.0). SubsetTrafficPolicy is unchanged. PLUGIN_SENSITIVITY (82 plugins) gains three proxy_alerts rules (channels.*.api_url, channels.*.routing_key, channels.*.api_key; ferrum-edge#7613), which Foundry already applied ahead of the pin. The four namespace route functions of src/admin/mod.rs keep the allowlist digest 54c76ecf58faa1bf0206d6c1e411e9b28094701e7afffceb5e34d952bb2c9a2b (server/proxy-path.ts), src/admin/metrics.rs is unchanged (METRICS_MODES / NO_PROXY_STATE_MODES), and src/plugins/builtin_parity.rs changes only the phase list of a2a_gateway (ferrum-edge#8131), so PLUGIN_DEFAULT_PRIORITY and the stream plugin matrix keep their values. docs/admin-api-coverage.md classifies the same 121 operations across 75 paths at OpenAPI SHA-256 95d5f304aa8a7293b45e73d4be30a03f49ebc57a452f6afc5949f0bb4287a52b.",
         "Vendored contracts are re-vendored from tag contracts-edge-1.2.0 at 119cafd9bb306fb0bad461cd97b5189134538935 in ferrum-edge/ferrum-contracts (39 scoped files). Relative to contracts-edge-1.1.0 the three vendored vocabularies and fixtures/invalid-expectations.json change: the plugin-config-sensitivity vocabulary gains the three proxy_alerts rules, the plugin catalog marks config as required while enabled for ten more plugins (ferrum-edge#7953; Foundry always sends config) and adds an a2a_gateway phase, Edge provenance moves, and the invalid expectations add rows for contracts Foundry does not vendor. The 82 built-in plugins, priorities, stream protocol matrix, provisioned-by attribution, and the service-manifest v1 schema and fixtures are unchanged. The vocabularies bind Edge v1.2.0 (409d89d65fa3df52f014e669d43735337dbd9865) and OpenAPI SHA-256 95d5f304aa8a7293b45e73d4be30a03f49ebc57a452f6afc5949f0bb4287a52b.",
-        "Every job in QUALIFICATION_JOBS must pass against edge.image (v1.2.0) before publication via release.yml Pre-publication Gates on the tagged commit: Qualification Source, Quality Gate (Node 22), Quality Gate (Node 24), Pinned Gateway Contract (including capability parity, writable and read-only), Deployment Starter, Starter Production Profile, Critical Journeys (Chromium, Firefox, WebKit), Gateway Modes (file, cp-dp, mesh, postgres, mysql, mongodb), Container Gate (linux/amd64), and Container Gate (linux/arm64). Foundry v1.1.0's qualification against Edge v1.1.0 (Release run 47794173548) does not qualify this pairing."
+        "Every job in QUALIFICATION_JOBS must pass against edge.image (v1.2.0) before publication via release.yml Pre-publication Gates on the tagged commit. Foundry v1.2.0 qualified in its Release workflow run 51162575719, attempt 1, on tag commit 29e011c0698d126ddd16027d1761dc3df9415445 (tested as itself), and on main push CI run 51160668883 (attempt 1) at the same commit, with every job green: Qualification Source, Quality Gate (Node 22), Quality Gate (Node 24), Pinned Gateway Contract (including capability parity, writable and read-only), Deployment Starter, Starter Production Profile, Critical Journeys (Chromium, Firefox, WebKit), Gateway Modes (file, cp-dp, mesh, postgres, mysql, mongodb), Container Gate (linux/amd64), and Container Gate (linux/arm64). Foundry v1.1.0's qualification against Edge v1.1.0 (Release run 47794173548) does not qualify this pairing."
       ],
       "binary_sha256": {
         "ferrum-cni-linux-aarch64": "sha256:acb54e8758244916bdcf9ee1b63239aebcf0728a18faccdb38e36b2f5bf3f6fd",
