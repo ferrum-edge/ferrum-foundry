@@ -113,7 +113,7 @@ docker run --rm -d --name ferrum-edge \
   -e FERRUM_ADMIN_BIND_ADDRESS=0.0.0.0 \
   -e FERRUM_ALLOW_INSECURE_ADMIN_HTTP=true \
   -p 127.0.0.1:9000:9000 -p 127.0.0.1:8000:8000 \
-  ferrumedge/ferrum-edge@sha256:@@EDGE_IMAGE_DIGEST@@ run -m database -v
+  ferrumedge/ferrum-edge@sha256:c9bc8fad24a31737db1e265c99f166a2ea313beea39e2bccb1d15ce374af7add run -m database -v
 ```
 
 The plaintext admin bind above is a local-development exception; Docker's port

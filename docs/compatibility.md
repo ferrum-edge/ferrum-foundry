@@ -22,10 +22,10 @@ see [History](#history).
 | --- | --- | --- |
 | Version | v1.2.0 (candidate); previous release [v1.1.0](https://github.com/ferrum-edge/ferrum-foundry/releases/tag/v1.1.0) | [Ferrum Edge v1.2.0](https://github.com/ferrum-edge/ferrum-edge/releases/tag/v1.2.0) |
 | Source commit | *release step* | `409d89d65fa3df52f014e669d43735337dbd9865`, immutable `v1.2.0` tag target |
-| Image | *release step* | `ferrumedge/ferrum-edge@sha256:@@EDGE_IMAGE_DIGEST@@` |
-| Platforms | `linux/amd64`, `linux/arm64` (*release step*) | `linux/amd64` `sha256:@@EDGE_LINUX_AMD64_MANIFEST_DIGEST@@`; `linux/arm64` `sha256:@@EDGE_LINUX_ARM64_MANIFEST_DIGEST@@` |
-| Qualification | Pending | [Edge release run @@EDGE_RELEASE_RUN@@](https://github.com/ferrum-edge/ferrum-edge/actions/runs/@@EDGE_RELEASE_RUN@@) (attempt @@EDGE_RELEASE_RUN_ATTEMPT@@); distribution evidence only |
-| Publication | *release step* | GitHub release @@EDGE_RELEASE_ID@@, published @@EDGE_PUBLISHED_AT@@ UTC |
+| Image | *release step* | `ferrumedge/ferrum-edge@sha256:c9bc8fad24a31737db1e265c99f166a2ea313beea39e2bccb1d15ce374af7add` |
+| Platforms | `linux/amd64`, `linux/arm64` (*release step*) | `linux/amd64` `sha256:4eb42efaeea0bf191a65188a17329e28149c46346e91365f9bd3bad592dda465`; `linux/arm64` `sha256:55e96198ff6f620f4b5444d4d5dbde247946f6c8fd0e24e4512a52533326eecf` |
+| Qualification | Pending | [Edge release run 51055116922](https://github.com/ferrum-edge/ferrum-edge/actions/runs/51055116922) (attempt 1); distribution evidence only |
+| Publication | *release step* | GitHub release 492974993, published 2026-12-22 14:24:44 UTC |
 
 Ferrum Edge v1.2.0 is the paired Edge release, a 1.x minor release. Foundry
 moves to it from v1.1.0 and was never paired with v1.1.1. `openapi.yaml` keeps
@@ -39,10 +39,10 @@ It retains everything Foundry adopted from v1.0.1 and v1.1.0.
 ## The CI pin
 
 Every gateway-backed gate reads `edge.image`, the published v1.2.0 default
-multi-architecture index above. Edge release `@@EDGE_RELEASE_ID@@` was
-published at @@EDGE_PUBLISHED_AT@@ UTC from tag commit `409d89d65fa3df52f014e669d43735337dbd9865`.
-Release run `@@EDGE_RELEASE_RUN@@` (attempt @@EDGE_RELEASE_RUN_ATTEMPT@@)
-completed all @@EDGE_RELEASE_JOBS@@ jobs successfully, including all platform
+multi-architecture index above. Edge release `492974993` was
+published at 2026-12-22 14:24:44 UTC from tag commit `409d89d65fa3df52f014e669d43735337dbd9865`.
+Release run `51055116922` (attempt 1)
+completed all 20 jobs successfully, including all platform
 builds, default and eBPF manifests, signing, attestation, GitHub release
 creation, anonymous image pull smoke, and release gates. Docker Hub tags
 `1.2.0` and `v1.2.0` (and GHCR `v1.2.0`) resolve to the recorded index digest
@@ -58,7 +58,7 @@ copies them), and the hosted gates run the image itself. No binary or image
 ran locally for this preparation.
 
 Anonymous GHCR pull of the v1.2.0 default image is verified by Edge release
-run `@@EDGE_RELEASE_RUN@@` (`Anonymous image pull smoke`). Published
+run `51055116922` (`Anonymous image pull smoke`). Published
 Edge configs have no revision label. Source identity rests on the immutable
 release tag and the release run's attestation gate; no local cryptographic
 verification is claimed. The `v1.2.0-ebpf` and `1.2.0-ebpf-tools` variants are
