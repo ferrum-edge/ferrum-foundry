@@ -1,5 +1,5 @@
 /* ------------------------------------------------------------------ */
-/*  Edge main's TLS-source and path classes in failed-write redaction */
+/*  Edge TLS-source, path and alert-channel rules in write redaction   */
 /* ------------------------------------------------------------------ */
 
 /**
@@ -8,9 +8,8 @@
  * `EndpointPath`. This file verifies that a failed write keeps back exactly
  * what a non-admin read withholds for each of those sensitivity classes.
  *
- * It also covers Edge main's `proxy_alerts` rules for the native PagerDuty and
- * Opsgenie channels (ferrum-edge#7613, after v1.1.0), which Foundry applies
- * ahead of the pin (`UNRELEASED_PLUGIN_SENSITIVITY`).
+ * It also covers the `proxy_alerts` rules for the native PagerDuty and Opsgenie
+ * channels (ferrum-edge#7613, first released in Ferrum Edge v1.2.0).
  */
 
 import { describe, expect, it } from "vitest";

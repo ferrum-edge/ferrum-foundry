@@ -42,20 +42,20 @@ export interface SchemaProvenance {
 export const PLUGIN_SCHEMA_SPEC = {
   repository: "ferrum-edge/ferrum-edge",
   path: "openapi.yaml",
-  /** Released source the descriptors were last re-read against (Edge v1.1.0). */
-  ref: "2835498fa6b0f270ea3e1110553fed55e2fc3c0c",
+  /** Released source the descriptors were last re-read against (Edge v1.2.0). */
+  ref: "409d89d65fa3df52f014e669d43735337dbd9865",
   /** `info.version` at that revision. */
-  version: "1.1.0",
+  version: "1.2.0",
 } as const;
 
 export const PLUGIN_SCHEMA_PROVENANCE: readonly SchemaProvenance[] = [
   {
     component: "KeyAuthConfig",
-    sha256: "9385df5fb8f1900b720cdda6ac8c5ede0382b90517921d6cf9de5604c182c818",
+    sha256: "9980af3cc79e01cbd052be834f29cfe8c45f2090383fdaf4df4ad6c7d2240ef6",
   },
   {
     component: "RateLimitingConfig",
-    sha256: "d378b0338ce52c2664bb9bc968e42adb344a08db59b46966ba5255f0498da5f4",
+    sha256: "0b48abfce5465190d04b16168a676d76fe28c99c9695d523045bcaad1c377c8f",
   },
   {
     component: "RateLimitingRuleConfig",
@@ -173,7 +173,7 @@ const KEY_AUTH: PluginGuidedSchema = {
           label: "Hide credentials from the backend",
           kind: "boolean",
           description:
-            "Remove every configured API-key header and query parameter before forwarding an authenticated request upstream, including when another mechanism wins a multi-auth chain. Disable only when a legacy backend explicitly requires the reusable credential.",
+            "Remove every configured API-key header (in every ASCII case and `_` / `-` spelling) and query parameter before forwarding an authenticated request upstream, including when another mechanism wins a multi-auth chain. Disable only when a legacy backend explicitly requires the reusable credential.",
           omissionMeans: "true",
         },
       ],

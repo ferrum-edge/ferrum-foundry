@@ -147,7 +147,7 @@ export function OperationalHealthCards({ health: h }: { health: HealthResponse }
       <HealthFields fields={Object.entries(t.rejections_by_reason ?? {}).map(([reason, count]) => [`Rejections · ${reason}`, count])} />
     </HealthSection>}
     {c && <HealthSection title="Data plane configuration" tone={c.new_traffic_blocked || c.stale ? 'red' : c.cp_connected === false || c.applied_snapshot === false ? 'yellow' : 'default'}>
-      <HealthFields fields={namedFields(c, ['stale', 'reason', 'stale_action', 'new_traffic_blocked', 'cp_connected', 'cp_authority', 'cp_disconnected_seconds', 'max_stale_seconds', 'applied_snapshot', 'snapshot_age_seconds'])} />
+      <HealthFields fields={namedFields(c, ['stale', 'reason', 'stale_action', 'new_traffic_blocked', 'cp_connected', 'cp_authority', 'cp_disconnected_seconds', 'cp_source_stale_seconds', 'max_stale_seconds', 'applied_snapshot', 'snapshot_age_seconds'])} />
       <CounterNote /><HealthFields fields={namedFields(c, ['applied_total', 'rejected_total', 'apply_failed_total', 'stale_transitions_total', 'cp_admission_refused_total'])} />
     </HealthSection>}
     {h.replay_authority && <HealthSection title="Shared replay authority" tone={h.replay_authority.shared_authorities_unavailable > 0 ? 'red' : 'default'}>

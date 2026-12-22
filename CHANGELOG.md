@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-22
+
 ### Security
 
 - Updated transitive `semver` to the fixed 6.3.2 and 7.8.6 releases and
@@ -20,6 +22,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `node:24-trixie-slim` digest.
 
 ### Changed
+
+- **Paired with Ferrum Edge v1.2.0 and `contracts-edge-1.2.0`.** The
+  compatibility record, the starter's demo gateway, the local-run command and
+  the vendored contracts move from Edge v1.1.0 to v1.2.0. Every table read from
+  Edge source was read again at the new release. The three `proxy_alerts` rules
+  below move into `PLUGIN_SENSITIVITY`; the guided `key_auth` description says
+  that a header is removed in every spelling; two schema digests change with
+  their description text; the route, priority and metrics tables keep their
+  values. The changes that matter for Foundry are in
+  [Admin API changes in v1.2.0](docs/compatibility.md#admin-api-changes-in-v120).
+
+- **The proxy and target forms refuse a path that Edge refuses.** Ferrum Edge
+  v1.2.0 answers `400` for a proxy `backend_path` or an upstream target `path`
+  with `?`, `#` or whitespace (ferrum-edge#7894). Both forms now say so next to
+  the field and do not send the request.
+
+- **The Status page shows how old a control plane's configuration source is.**
+  The data-plane configuration card shows `cp_source_stale_seconds`, which Edge
+  v1.2.0 reports while the control plane cannot read its database
+  (ferrum-edge#7904).
+
+- **Playwright 1.66.0.** `@playwright/test` moves from 1.65.1, so the browser
+  engines in the compatibility record move with it.
 
 - **Recorded the Foundry v1.1.0 publication and updated the starter default.**
   `deploy/starter/compose.yaml` now defaults `FOUNDRY_IMAGE` (both `foundry`
@@ -44,18 +69,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `docs/compatibility.md` (or waits for the next release candidate's record)
   instead of being removed by hand from the shared group pull request, as in
   #793. `scripts/supported-pairing.test.mjs` checks the grouping.
-- **Foundry withholds Edge main's native PagerDuty and Opsgenie alert
-  credentials ahead of the Edge release that classifies them (#840, #848).**
-  Ferrum Edge `main` (ferrum-edge#7613, after v1.1.0) classifies `proxy_alerts`
+- **Foundry withholds the native PagerDuty and Opsgenie alert credentials (#840,
+  #848).** Ferrum Edge v1.2.0 (ferrum-edge#7613) classifies `proxy_alerts`
   `channels.*.api_url` as an endpoint URL and `channels.*.routing_key` and
-  `channels.*.api_key` as secrets. Foundry now applies the three rules with the
-  pinned Edge v1.1.0 too: the redaction of a failed write and the conflict
-  dialog treat the three fields as Edge `main` does (a non-URL `api_url` is
-  withheld whole), and for a non-admin role a URL-shaped `api_url` placeholder
-  blocks the save instead of only warning. The rules are in the new
-  `UNRELEASED_PLUGIN_SENSITIVITY` list, which the Edge main drift check includes
-  and the pinned check does not, so both pass without moving the pin.
-  `PLUGIN_SENSITIVITY` stays the exact transcription of the pinned source.
+  `channels.*.api_key` as secrets, and Foundry applies the same rules: the
+  redaction of a failed write and the conflict dialog treat the three fields as
+  Edge does (a non-URL `api_url` is withheld whole), and for a non-admin role a
+  URL-shaped `api_url` placeholder blocks the save instead of only warning. A
+  rule Edge `main` adds before its release can be listed in the new
+  `UNRELEASED_PLUGIN_SENSITIVITY`, which the Edge main drift check includes and
+  the pinned check does not. The list is empty in this release.
+
+- **The starter demo and the development BFF answer only on their own names.**
+  Both listen on loopback and served a request whatever its `Host`. The demo
+  proxy now answers on `localhost`, `127.0.0.1` and `[::1]`, and the BFF outside
+  `NODE_ENV=production` on the loopback names, the address `FERRUM_BIND_ADDRESS`
+  names (any IP address for `0.0.0.0` or `::`), and the host of `VITE_BFF_URL`.
+  Any other `Host` gets `421`. `npm run dev`, the documented demo URLs and an
+  SSH tunnel opened on `localhost` work as before. A BFF that Vite reaches by
+  another name, such as a container name, needs `VITE_BFF_URL` set for the BFF
+  too. A running demo picks the change up with
+  `docker compose --profile demo restart demo-proxy`. The production profile and
+  the image are unchanged.
 
 ### Fixed
 
@@ -147,13 +182,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that its upstream is kept. A spec-owned proxy's spec cascade is unchanged.
 
 - **On a gateway whose namespace registry is empty, the header selects the
-  namespace the gateway serves (#827).** A `mesh` gateway answers
-  `GET /namespaces` with no rows while `/health` reports the namespace it
-  serves (`namespace.active`), so the selector was disabled on "No namespaces
-  available" and every configuration page read the empty default `ferrum`.
-  When the registry read succeeds with no rows, the header now offers and
-  selects the served namespace, subject to the session's namespace grants. It
-  reads the `/health` snapshot the capability model already loads; with no
+  namespace the gateway serves (#827).** A `mesh` gateway before Ferrum Edge
+  v1.2.0 answers `GET /namespaces` with no rows while `/health` reports the
+  namespace it serves (`namespace.active`), so the selector was disabled on "No
+  namespaces available" and every configuration page read the empty default
+  `ferrum`. When the registry read succeeds with no rows, the header now offers
+  and selects the served namespace, subject to the session's namespace grants.
+  It reads the `/health` snapshot the capability model already loads; with no
   served namespace, or a failed health read, the empty state is unchanged.
 
 - **The mobile sidebar focus test no longer races Radix's deferred focus
@@ -347,18 +382,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for fields seeded from an unmasked stored value; masked non-admin
   `[REDACTED]` fields instruct operators to enter a new value or omit the field,
   and newly added secret fields tell authors to enter a value or omit it.
-
-- **The starter demo and the development BFF answer only on their own names.**
-  Both listen on loopback and served a request whatever its `Host`. The demo
-  proxy now answers on `localhost`, `127.0.0.1` and `[::1]`, and the BFF outside
-  `NODE_ENV=production` on the loopback names, the address `FERRUM_BIND_ADDRESS`
-  names (any IP address for `0.0.0.0` or `::`), and the host of `VITE_BFF_URL`.
-  Any other `Host` gets `421`. `npm run dev`, the documented demo URLs and an
-  SSH tunnel opened on `localhost` work as before. A BFF that Vite reaches by
-  another name, such as a container name, needs `VITE_BFF_URL` set for the BFF
-  too. A running demo picks the change up with
-  `docker compose --profile demo restart demo-proxy`. The production profile and
-  the image are unchanged.
 
 - **Deployment guide nginx `@signin` example and Mesh visibility note (#788).**
   `docs/deployment.md` now matches on normalized `$uri` (`if ($uri ~ ^/api/)`)
@@ -2255,7 +2278,9 @@ First public release of Ferrum Foundry.
 - Release channels are monotonic: tags are validated and ancestry-checked before registry access, prereleases never advance stable tags, and promotion runs through a fail-closed FIFO queue (#155).
 - Scheduled live branch deletion replaced with dry-run planning plus a separately approved, exact-SHA-revalidated deletion path (#155).
 
-[Unreleased]: https://github.com/ferrum-edge/ferrum-foundry/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/ferrum-edge/ferrum-foundry/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/ferrum-edge/ferrum-foundry/compare/v1.1.0...v1.2.0
+[1.1.0]: https://github.com/ferrum-edge/ferrum-foundry/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/ferrum-edge/ferrum-foundry/compare/v0.5.6...v1.0.0
 [0.5.6]: https://github.com/ferrum-edge/ferrum-foundry/compare/v0.5.5...v0.5.6
 [0.5.5]: https://github.com/ferrum-edge/ferrum-foundry/compare/v0.5.4...v0.5.5

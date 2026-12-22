@@ -49,10 +49,11 @@ works the same way against a live Ferrum Edge gateway.
 
 ## Supported Ferrum Edge version
 
-The current published pairing is **Foundry v1.1.0 / Ferrum Edge v1.1.0**,
-pinned by digest in `docs/compatibility.json`, which records its hosted
-qualification and the published Foundry image (finalized copy at
-[`docs/release-notes/v1.1.0.compatibility.json`](docs/release-notes/v1.1.0.compatibility.json)).
+The current candidate pairing is **Foundry v1.2.0 / Ferrum Edge v1.2.0**,
+pinned by digest in `docs/compatibility.json`; hosted qualification and
+Foundry publication are pending. The latest published pairing is **Foundry
+v1.1.0 / Ferrum Edge v1.1.0**, whose finalized record is
+[`docs/release-notes/v1.1.0.compatibility.json`](docs/release-notes/v1.1.0.compatibility.json).
 Earlier 1.x records (such as
 [`v1.0.0`](docs/release-notes/v1.0.0.compatibility.json)) stay in
 `docs/release-notes/`, and pre-1.0 published pairings (most recently
@@ -61,14 +62,14 @@ are archived at commit
 [`211192e6`](https://github.com/ferrum-edge/ferrum-foundry/tree/211192e61476a21204e5ee93e089d4af1ce454ec/docs/release-notes);
 see the [pairing record](docs/compatibility.md#history).
 
-The 1.1.0 qualification envelope, unchanged from 1.0.0, covers `database` mode on SQLite (writable and
-`FERRUM_ADMIN_READ_ONLY`), PostgreSQL, MySQL, and MongoDB, plus `file`, `cp` +
-`dp`, and `mesh` gateway modes, the trusted-proxy starter and Starter
-Production Profile, Chromium, Firefox, and WebKit, and `linux/amd64` and
-`linux/arm64`. Other Ferrum Edge releases, gateway modes (`node_agent`), and
-browsers remain best-effort or not qualified.
-[Supported pairing](docs/compatibility.md) records the requirements, Node
-floors, and tested scale.
+The 1.2.0 qualification envelope, unchanged from 1.1.0, covers `database` mode
+on SQLite (writable and `FERRUM_ADMIN_READ_ONLY`), PostgreSQL, MySQL, and
+MongoDB, plus `file`, `cp` + `dp`, and `mesh` gateway modes, the trusted-proxy
+starter and Starter Production Profile, Chromium, Firefox, and WebKit, and
+`linux/amd64` and `linux/arm64`. Other Ferrum Edge releases, gateway modes
+(`node_agent`), and browsers remain best-effort or not qualified. [Supported
+pairing](docs/compatibility.md) records the requirements, Node floors, and
+tested scale.
 
 ## Contracts
 
@@ -79,7 +80,7 @@ Foundry vendors the `plugin-catalog`, `plugin-config-sensitivity`, and
 implemented service-manifest schema, all its valid/invalid fixtures and the
 canonical invalid-expectations file, under
 [`contracts/ferrum-contracts/`](contracts/ferrum-contracts/), pinned to
-`contracts-edge-1.1.0` at `d773575ae688a5c66f5a0b36949c52700d8a871c` in
+`contracts-edge-1.2.0` at `119cafd9bb306fb0bad461cd97b5189134538935` in
 [`contracts/ferrum-contracts/PIN`](contracts/ferrum-contracts/PIN). The vendored
 files, Foundry's local plugin names, sensitivity rules, and provisioning
 markers, and the pin's tie to the paired Edge release are checked by

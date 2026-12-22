@@ -212,10 +212,10 @@ namespace they started in, so a switch cannot abandon a rollback halfway.
 
 Ferrum Edge v1.0.1 ships `q=`, `ids=`, and `pagination.revision` / `if_revision`
 on proxies, consumers, upstreams, and plugin configs, plus `applies_to_proxy=`
-on `GET /plugins/config`; v1.1.0 retains them unchanged. Foundry v1.0.0 and
-v1.1.0 keep their verified `offset`/`limit`
-traversal and deliberately defers adopting those parameters to 1.x minor
-releases (see `docs/compatibility.md`):
+on `GET /plugins/config`; v1.1.0 and v1.2.0 retain them unchanged. Foundry
+v1.0.0 through v1.2.0 keep their verified `offset`/`limit` traversal and
+deliberately defer adopting those parameters to 1.x minor releases (see
+`docs/compatibility.md`):
 
 - **Server-side search (`q=`).** Search terms on list pages currently traverse
   the collection (cancellably, abandoned when the term changes); 1.x adoption

@@ -11,6 +11,7 @@ import { CollapsibleSection } from "./CollapsibleSection";
 import { TagInput } from "./TagInput";
 import { FormValidationSummary } from "./FormValidationSummary";
 import { useCollapsibleFormValidation } from "@/lib/collapsedFormValidation";
+import { backendPathError } from "@/lib/backendPath";
 import { BACKEND_TLS_OPERATOR_SCOPE_NOTE } from "@/lib/backendTlsReferences";
 import {
   isValidPort,
@@ -564,6 +565,8 @@ export function ProxyForm({
     ) {
       errs.backend_port = PORT_RANGE_ERROR;
     }
+    const pathError = fields.backendPath ? backendPathError(backendPath) : undefined;
+    if (pathError) errs.backend_path = pathError;
     const requireNumber = (key: string, value: NumberDraft | undefined, label: string) => {
       const error = missingNumberError(value, label);
       if (error) errs[key] = error;
@@ -820,6 +823,7 @@ export function ProxyForm({
                 value={backendPath}
                 onChange={(e) => setBackendPath(e.target.value)}
                 placeholder="/v2"
+                error={errors.backend_path}
               />
             )}
           </div>
