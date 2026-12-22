@@ -8,6 +8,7 @@ import Fastify, { type FastifyInstance, type FastifyServerOptions } from 'fastif
 import { CSP_NONCE_PLACEHOLDER } from '../shared/csp-nonce.js';
 import { authPlugin } from './auth.js';
 import { loadConfig } from './config.js';
+import { developmentHostCheck } from './dev-host.js';
 import proxyPlugin from './proxy.js';
 import { requestIsApiRoute, servesSpaShell } from './proxy-path.js';
 import diagnosticsPlugin, { diagnosticsRequestLogging, isDiagnosticsRequest } from './routes/diagnostics.js';
@@ -109,6 +110,19 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
       : false,
     referrerPolicy: { policy: 'no-referrer' },
   });
+
+  // Before authentication and every route. In production the identity proxy in
+  // front of the BFF decides which names it serves.
+  if (!isProduction) {
+    const answersFor = developmentHostCheck(config.bindAddress, process.env.VITE_BFF_URL);
+    fastify.addHook('onRequest', async (request, reply) => {
+      if (answersFor(request.headers.host)) return;
+      return reply.status(421).header('cache-control', 'no-store').send({
+        error: 'The development BFF does not answer for this Host. Open it on localhost, '
+          + 'or set VITE_BFF_URL to the origin it is reached on',
+      });
+    });
+  }
 
   fastify.addHook('onSend', async (request, reply, payload) => {
     reply.header(

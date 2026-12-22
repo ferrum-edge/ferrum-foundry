@@ -802,6 +802,24 @@ test("both proxies keep diagnostic lookup targets out of their access logs and r
   }
 });
 
+test("the demo proxy answers only on the loopback names", async () => {
+  const demo = await readFile(new URL("nginx/foundry.demo.conf", STARTER), "utf8");
+  const servers = demo.split(/^server \{$/m).slice(1).map((block) => block.slice(0, block.indexOf("\n}")));
+  const published = servers.filter((block) => /^\s*listen 8080\b/m.test(block));
+  assert.equal(published.length, 2);
+  const [fallback, main] = published;
+  // Every other Host falls to the default server, which only refuses.
+  assert.match(fallback, /^\s*listen 8080 default_server;$/m);
+  assert.match(fallback, /^\s*return 421 /m);
+  assert.doesNotMatch(fallback, /\blocation\b|proxy_pass/);
+  assert.ok(fallback.includes("access_log /var/log/nginx/access.log foundry_redacted;"));
+  assert.match(main, /^\s*listen 8080;$/m);
+  assert.deepEqual(
+    [...main.matchAll(/^\s*server_name\s+(.+);$/gm)].map((match) => match[1].split(/\s+/)),
+    [["localhost", "127.0.0.1", "[::1]"]],
+  );
+});
+
 test("an unmapped identity is denied by the shared policy's default", async () => {
   const policy = await readFile(new URL("nginx/identity/policy.conf", STARTER), "utf8");
   assert.match(policy, MAP_AUTH_GROUPS_FERRUM_ROLE_DEFAULT_PATTERN);

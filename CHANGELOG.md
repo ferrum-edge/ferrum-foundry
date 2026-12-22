@@ -340,6 +340,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `[REDACTED]` fields instruct operators to enter a new value or omit the field,
   and newly added secret fields tell authors to enter a value or omit it.
 
+- **The starter demo and the development BFF answer only on their own names.**
+  Both listen on loopback and served a request whatever its `Host`. The demo
+  proxy now answers on `localhost`, `127.0.0.1` and `[::1]`, and the BFF outside
+  `NODE_ENV=production` on the loopback names, the address `FERRUM_BIND_ADDRESS`
+  names (any IP address for `0.0.0.0` or `::`), and the host of `VITE_BFF_URL`.
+  Any other `Host` gets `421`. `npm run dev`, the documented demo URLs and an
+  SSH tunnel opened on `localhost` work as before. A BFF that Vite reaches by
+  another name, such as a container name, needs `VITE_BFF_URL` set for the BFF
+  too. A running demo picks the change up with
+  `docker compose --profile demo restart demo-proxy`. The production profile and
+  the image are unchanged.
+
 - **Deployment guide nginx `@signin` example and Mesh visibility note (#788).**
   `docs/deployment.md` now matches on normalized `$uri` (`if ($uri ~ ^/api/)`)
   in the `@signin` example and accurately notes that namespace-scoped sessions

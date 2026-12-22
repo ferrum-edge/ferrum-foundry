@@ -117,6 +117,11 @@ refused request leaves the identity unchanged. It is for a first run and for
 CI, on loopback only: never publish it on another interface or put it behind a
 public address.
 
+The demo answers only on `localhost`, `127.0.0.1` and `[::1]`, with any port,
+so an SSH tunnel opened as `http://localhost:<port>` works. Any other `Host` gets
+`421`. The identity stub trusts pages on the demo's own origin, so do not add
+another name to `server_name` in `nginx/foundry.demo.conf`.
+
 Browsers keep cookies per host name, not per port. Two demo stacks opened on the
 same host name (for example `127.0.0.1` with different `FOUNDRY_DEMO_PORT`
 values) share one `ferrum_demo_identity` cookie: signing in, switching identity
