@@ -1208,6 +1208,7 @@ describe("repository alignment", () => {
             "# Ferrum Foundry v9.8.7",
             "[a](../compatibility.md#not-qualified) [b](v9.8.7.compatibility.json)",
             "[c](https://example.com/x) [d](#docker) [e](mailto:x@example.com)",
+            "[f](<../security.md>) [g](<https://example.com/y>) [h](<#docker>)",
           ].join("\n"),
         );
         const { status, stderr } = spawnSync("python3", ["-"], {
@@ -1234,6 +1235,10 @@ describe("repository alignment", () => {
         );
         assert.ok(
           notes.includes("[c](https://example.com/x) [d](#docker) [e](mailto:x@example.com)"),
+          notes,
+        );
+        assert.ok(
+          notes.includes(`[f](<${docs}/security.md>) [g](<https://example.com/y>) [h](<#docker>)`),
           notes,
         );
       } finally {

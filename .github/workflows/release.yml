@@ -545,8 +545,8 @@ jobs:
           # page, so point it at the same file at the tag.
           blob = f"https://github.com/{repository}/blob/{tag}/"
           drafted = re.sub(
-              r"\]\((?![A-Za-z][A-Za-z0-9+.-]*:|[#/])([^)\s]+)",
-              lambda link: "](" + blob + normpath(f"docs/release-notes/{link[1]}"),
+              r"\]\((<?)(?![A-Za-z][A-Za-z0-9+.-]*:|[#/<])([^)>\s]+)",
+              lambda link: "](" + link[1] + blob + normpath(f"docs/release-notes/{link[2]}"),
               drafted,
           )
           notes = f"""## Ferrum Foundry {tag}
