@@ -36,6 +36,25 @@ describe('authenticated operator health', () => {
     expect(ok?.className).toContain('text-warning');
   });
 
+  it('warns while the connected control plane cannot read its own source', async () => {
+    // Edge keeps status, ready and cp_connected healthy until max_stale_seconds.
+    const dpConfig = { ...adverseHealth.dp_config!, stale: false, reason: 'ok', new_traffic_blocked: false,
+      cp_connected: true, cp_authority: 'connected' as const, cp_disconnected_seconds: 0, cp_source_stale_seconds: 0 };
+    const withConfig = (change: Partial<typeof dpConfig>): HealthResponse =>
+      ({ ...detailedHealth, mode: 'dp', dp_config: { ...dpConfig, ...change } });
+    const finding = 'Data plane configuration authority';
+    expect(healthFindings(withConfig({}))).toEqual([]);
+    // Gateways before v1.2.0 do not send the field.
+    expect(healthFindings(withConfig({ cp_source_stale_seconds: undefined }))).toEqual([]);
+    expect(healthFindings(withConfig({ cp_source_stale_seconds: 1 }))).toEqual([finding]);
+    expect(healthFindings(withConfig({ reason: 'cp_source_unavailable' }))).toEqual([finding]);
+
+    stubFetch(() => Response.json(withConfig({ reason: 'cp_source_unavailable', cp_source_stale_seconds: 60 })));
+    await harness.render(<StatusPage />);
+    await settle(() => expect(harness.host.textContent).toContain('Operational diagnostics need attention'));
+    expect(region('Data plane configuration')?.className).toContain('border-warning');
+  });
+
   it('keeps omitted sections absent and distinguishes null/unknown from zero', async () => {
     stubFetch(() => Response.json({ ...detailedHealth, logging: { stdout: null, stderr: null },
       database: { status: 'connected', pool: { size: 2 } }, kafka_logging: [], ai_transcript_audit: [] }));
