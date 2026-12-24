@@ -229,8 +229,9 @@ changes on surfaces Foundry tracks are:
 - **Mesh gateways list their namespace.** `GET /namespaces` on a `mesh` gateway
   returns the namespace it serves (ferrum-edge#7936). The header selector uses
   the list; its fallback for an empty list stays for older gateways.
-- **Shared Redis key prefixes.** A token bounded to a namespace may introduce a
-  `redis_key_prefix` only when it is that namespace or starts with it and `:`
+- **Shared Redis key prefixes.** An operator bounded to a namespace may
+  introduce a `redis_key_prefix` only when it is that namespace or starts with it
+  and `:`; the rule does not apply to an admin
   (ferrum-edge#7976). Foundry shows Edge's refusal.
 - **`config` is required in the schema for ten more plugins**
   (ferrum-edge#7953). Foundry always sends `config`.

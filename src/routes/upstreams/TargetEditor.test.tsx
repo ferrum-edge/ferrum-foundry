@@ -276,6 +276,30 @@ describe("upstream target route integration", () => {
     expect(current).toEqual(initial);
   });
 
+  it("does not send a target list that still holds a path Edge refuses", async () => {
+    current = {
+      ...initial,
+      targets: [{ ...target("bad-backend"), path: "/v1?tenant=a" }, target("good-backend")],
+    };
+    await mount();
+    await settle(() => expect(panel().textContent).toContain("Update Upstream"));
+    await fill(inputByLabel(panel(), "Name"), "Renamed upstream");
+    await click("Update Upstream", panel());
+    await settle(() => expect(panel().textContent).toContain("Fix the path of bad-backend:8080"));
+    await selectTab("Targets (2)");
+    await click("Add Target", panel());
+    await fill(inputByLabel(panel(), "Host"), "third-backend");
+    await click("Add Target", panel());
+    await settle(() => expect(document.body.textContent).toContain("Use the Configuration tab"));
+    expect(inputByLabel(panel(), "Host").value).toBe("third-backend");
+    expect(writes).toHaveLength(0);
+    // Removing the target at fault leaves a list Edge accepts.
+    await click("Cancel", panel());
+    await act(async () => rowActions()[1].click());
+    await settle(() => expect(current?.targets).toHaveLength(1));
+    expect(current?.targets[0].host).toBe("good-backend");
+  });
+
   it("keeps settings and target drafts and the detail cache when a fresh read has no validator", async () => {
     const router = await mount();
     await settle(() => expect(panel().textContent).toContain("Update Upstream"));
