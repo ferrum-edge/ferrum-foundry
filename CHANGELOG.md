@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   database (`cp_source_unavailable` in `dp_config`, Edge v1.2.0 and later).
   Before, the page stayed green, because Edge keeps its overall status `ok`
   until `max_stale_seconds` is reached.
+- Relative links in the release notes point at the tagged files on the GitHub
+  release page. Before, they led to pages that do not exist.
 
 ## [1.2.0] - 2026-12-22
 
