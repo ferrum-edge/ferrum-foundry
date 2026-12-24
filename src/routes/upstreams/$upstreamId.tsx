@@ -28,6 +28,7 @@ import { committedWriteMessage, getApiErrorMessage, getCommittedWrite } from "@/
 import { MaskedSecretRefusal } from "@/components/shared/MaskedSecretRefusal";
 import { refuseMaskedResourceWrite } from "@/api/maskedSecretSites";
 import * as upstreamsApi from "@/api/upstreams";
+import { targetPathsError } from "@/lib/backendPath";
 import { STALE_EDITOR_MESSAGE } from "@/lib/editorIdentity";
 import { useEditorIdentity, type EditorSession } from "@/hooks/useEditorIdentity";
 import { reseedAfterCommit, useEditBaseline } from "@/hooks/useEditBaseline";
@@ -311,6 +312,13 @@ function UpstreamEditor({ session }: { session: EditorSession }) {
       onSaved: (accepted: Upstream | null, observed: Upstream | null) => void,
     ) => {
       if (!upstream || !capability.allowed || refuseWhileSaving()) return;
+      // This tab saves one change at a time, so two bad paths can only be
+      // fixed together in the configuration form.
+      const pathsError = targetPathsError(newTargets);
+      if (pathsError) {
+        toast("error", `${pathsError} Use the Configuration tab to change several targets in one save.`);
+        return;
+      }
       let accepted: Upstream;
       setSaveError(null);
       try {

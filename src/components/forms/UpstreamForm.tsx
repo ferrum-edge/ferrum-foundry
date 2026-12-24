@@ -14,6 +14,7 @@ import { FormValidationSummary } from "./FormValidationSummary";
 import { TargetForm } from "./TargetForm";
 import { useCollapsibleFormValidation } from "@/lib/collapsedFormValidation";
 import { BACKEND_TLS_OPERATOR_SCOPE_NOTE } from "@/lib/backendTlsReferences";
+import { targetPathsError } from "@/lib/backendPath";
 import { targetActionLabels } from "@/lib/upstreamTargets";
 import {
   subsetLabelsDraft,
@@ -592,6 +593,9 @@ export function UpstreamForm({
       errs.targets = PENDING_TARGET_EDIT_ERROR;
     } else if (targets.length === 0 && !sdEnabled) {
       errs.targets = "At least one target is required (unless service discovery is enabled)";
+    } else {
+      const pathsError = targetPathsError(targets);
+      if (pathsError) errs.targets = pathsError;
     }
     if (algorithm === "consistent_hashing" && !hashOn.trim()) {
       errs.hash_on = "Hash key is required for consistent hashing";
