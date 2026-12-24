@@ -224,7 +224,8 @@ changes on surfaces Foundry tracks are:
   (ferrum-edge#7912). Foundry's restore flow already reads the field.
 - **Data-plane configuration age.** `dp_config` in `GET /health` adds
   `cp_source_stale_seconds` and the reason `cp_source_unavailable`
-  (ferrum-edge#7904). The Status page shows both.
+  (ferrum-edge#7904). The Status page shows both, and warns while the control
+  plane cannot read its source.
 - **Mesh gateways list their namespace.** `GET /namespaces` on a `mesh` gateway
   returns the namespace it serves (ferrum-edge#7936). The header selector uses
   the list; its fallback for an empty list stays for older gateways.

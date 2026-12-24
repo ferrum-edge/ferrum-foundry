@@ -1,5 +1,5 @@
 import type { HealthResponse } from '@/api/types';
-import type { LoggingSink, KafkaSink } from '@/api/health';
+import type { DpConfigHealth, LoggingSink, KafkaSink } from '@/api/health';
 import { CounterNote, HealthFields, HealthSection, namedFields } from './HealthSection';
 import { formatDateTime, humanizeKey } from '@/lib/format';
 
@@ -7,6 +7,16 @@ const LOG_COUNTERS = ['accepted_records_total', 'saturation_dropped_records_tota
 const KAFKA_COUNTERS = ['admitted_total', 'delivered_total', 'delivery_failed_total', 'queue_rejected_total', 'ferrum_dropped_total', 'entry_oversize_total', 'byte_budget_exhausted_total', 'flush_failures_total', 'flush_timeouts_total', 'shutdown_incomplete_total'] as const;
 const logLoss = (s: LoggingSink) => LOG_COUNTERS.slice(1).some((k) => s[k] > 0);
 const kafkaLoss = (s: KafkaSink) => KAFKA_COUNTERS.slice(2).some((k) => s[k] > 0);
+
+/**
+ * A data plane that serves its last configuration but gets no newer one: it has
+ * lost its control plane, or that control plane cannot read its own source.
+ * Edge keeps the coarse verdict OK until `max_stale_seconds` is reached.
+ * Gateways before v1.2.0 send no `cp_source_stale_seconds`.
+ */
+const dpConfigWarns = (c: DpConfigHealth) =>
+  c.applied_snapshot === false || c.cp_connected === false ||
+  c.reason === 'cp_source_unavailable' || (c.cp_source_stale_seconds ?? 0) > 0;
 
 /** Supplements (never replaces) the gateway's coarse process/readiness verdict. */
 export function healthFindings(h: HealthResponse): string[] {
@@ -32,7 +42,7 @@ export function healthFindings(h: HealthResponse): string[] {
   if (d && (d.readiness_failing > 0 || d.stale > 0 || d.restarting > 0 || d.crash_looping > 0 || d.withdrawn > 0 || d.never_succeeded > 0)) findings.push('Service discovery lifecycle');
   const t = h.cp_dp_trust;
   if (t && (t.degraded || t.stale || t.admission_blocked || t.readiness_blocked)) findings.push('CP/DP verification trust');
-  if (h.dp_config && (h.dp_config.stale || h.dp_config.new_traffic_blocked || h.dp_config.applied_snapshot === false || h.dp_config.cp_connected === false)) findings.push('Data plane configuration authority');
+  if (h.dp_config && (h.dp_config.stale || h.dp_config.new_traffic_blocked || dpConfigWarns(h.dp_config))) findings.push('Data plane configuration authority');
   if (h.replay_authority && h.replay_authority.shared_authorities_unavailable > 0) findings.push('Shared replay authority unavailable');
   const m = h.mesh;
   if (m?.config_stream && (m.config_stream.state !== 'connected' || m.config_stream.consecutive_failures > 0 || m.config_stream.fallback_active)) findings.push('Mesh configuration stream');
@@ -146,7 +156,7 @@ export function OperationalHealthCards({ health: h }: { health: HealthResponse }
       <CounterNote /><HealthFields fields={namedFields(t, ['recoveries_total', 'attempts_total', 'acceptances_total', 'rejections_total'])} />
       <HealthFields fields={Object.entries(t.rejections_by_reason ?? {}).map(([reason, count]) => [`Rejections · ${reason}`, count])} />
     </HealthSection>}
-    {c && <HealthSection title="Data plane configuration" tone={c.new_traffic_blocked || c.stale ? 'red' : c.cp_connected === false || c.applied_snapshot === false ? 'yellow' : 'default'}>
+    {c && <HealthSection title="Data plane configuration" tone={c.new_traffic_blocked || c.stale ? 'red' : dpConfigWarns(c) ? 'yellow' : 'default'}>
       <HealthFields fields={namedFields(c, ['stale', 'reason', 'stale_action', 'new_traffic_blocked', 'cp_connected', 'cp_authority', 'cp_disconnected_seconds', 'cp_source_stale_seconds', 'max_stale_seconds', 'applied_snapshot', 'snapshot_age_seconds'])} />
       <CounterNote /><HealthFields fields={namedFields(c, ['applied_total', 'rejected_total', 'apply_failed_total', 'stale_transitions_total', 'cp_admission_refused_total'])} />
     </HealthSection>}

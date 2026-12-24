@@ -527,6 +527,7 @@ jobs:
           import os
           import re
           from pathlib import Path
+          from posixpath import normpath
 
           tag = os.environ["RELEASE_TAG"]
           digest = os.environ["RELEASE_DIGEST"]
@@ -540,6 +541,14 @@ jobs:
           drafted = Path(f"docs/release-notes/{tag}.md").read_text(encoding="utf-8").strip()
           if drafted.startswith("# "):
               drafted = drafted.split("\n", 1)[1].strip() if "\n" in drafted else ""
+          # A relative link works in docs/release-notes/ but not on the release
+          # page, so point it at the same file at the tag.
+          blob = f"https://github.com/{repository}/blob/{tag}/"
+          drafted = re.sub(
+              r"\]\((?![A-Za-z][A-Za-z0-9+.-]*:|[#/])([^)\s]+)",
+              lambda link: "](" + blob + normpath(f"docs/release-notes/{link[1]}"),
+              drafted,
+          )
           notes = f"""## Ferrum Foundry {tag}
 
           {drafted}

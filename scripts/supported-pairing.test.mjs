@@ -182,6 +182,8 @@ const RANGE_PREFIX_PATTERN = /^[\^~]/;
 const BROWSER_ROW_PATTERN = /^\|\s*Browser\s*\|.*$/m;
 const PLAYWRIGHT_PACKAGE_PATTERN = /playwright/;
 const DEPENDABOT_ENTRY_PATTERN = /^ {2}- package-ecosystem: "([^"]+)"$/;
+const RELEASE_NOTES_SCRIPT_PATTERN = /\n {10}python3 - <<'PY'\n([\s\S]*?)\n {10}PY\n/;
+const RUN_BLOCK_INDENT_PATTERN = /^ {10}/gm;
 const DEPENDABOT_SECTION_PATTERN = /^ {4}([a-z-]+):\s*$/;
 const DEPENDABOT_GROUP_PATTERN = /^ {6}([a-z0-9-]+):\s*$/;
 const DEPENDABOT_GROUP_KEY_PATTERN = /^ {8}([a-z-]+):\s*$/;
@@ -1190,6 +1192,53 @@ describe("repository alignment", () => {
       assert.match(manifest, IDENTITY_DIGEST_OUTPUT_PATTERN);
       assert.match(release, RELEASE_DIGEST_NEEDS_DOCKER_MANIFEST_PATTERN);
       assert.match(release, FERRUMEDGE_FERRUM_FOUNDRY_DIGEST_PATTERN);
+    });
+
+    it("points the notes' relative links at the tagged files", () => {
+      // They work in docs/release-notes/ but not on the GitHub release page.
+      const script = release
+        .match(RELEASE_NOTES_SCRIPT_PATTERN)[1]
+        .replace(RUN_BLOCK_INDENT_PATTERN, "");
+      const root = mkdtempSync(join(tmpdir(), "foundry-release-notes-"));
+      try {
+        mkdirSync(join(root, "docs/release-notes"), { recursive: true });
+        writeFileSync(
+          join(root, "docs/release-notes/v9.8.7.md"),
+          [
+            "# Ferrum Foundry v9.8.7",
+            "[a](../compatibility.md#not-qualified) [b](v9.8.7.compatibility.json)",
+            "[c](https://example.com/x) [d](#docker) [e](mailto:x@example.com)",
+          ].join("\n"),
+        );
+        const { status, stderr } = spawnSync("python3", ["-"], {
+          cwd: root,
+          encoding: "utf8",
+          env: {
+            ...process.env,
+            RELEASE_TAG: "v9.8.7",
+            RELEASE_DIGEST: `sha256:${"a".repeat(64)}`,
+            IMAGE_REPOSITORY: "ghcr.io/ferrum-edge/ferrum-foundry",
+            SOURCE_REPOSITORY: "ferrum-edge/ferrum-foundry",
+            GITHUB_SHA: "b".repeat(40),
+          },
+          input: script,
+        });
+        assert.equal(status, 0, stderr);
+        const notes = readFileSync(join(root, "notes.md"), "utf8");
+        const docs = "https://github.com/ferrum-edge/ferrum-foundry/blob/v9.8.7/docs";
+        assert.ok(
+          notes.includes(
+            `[a](${docs}/compatibility.md#not-qualified) [b](${docs}/release-notes/v9.8.7.compatibility.json)`,
+          ),
+          notes,
+        );
+        assert.ok(
+          notes.includes("[c](https://example.com/x) [d](#docker) [e](mailto:x@example.com)"),
+          notes,
+        );
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
     });
 
     it("persists the first run's planned digests for a later attempt to name", () => {
