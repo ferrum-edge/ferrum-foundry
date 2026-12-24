@@ -29,8 +29,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   database (`cp_source_unavailable` in `dp_config`, Edge v1.2.0 and later).
   Before, the page stayed green, because Edge keeps its overall status `ok`
   until `max_stale_seconds` is reached.
-- Relative links in the release notes point at the tagged files on the GitHub
-  release page. Before, they led to pages that do not exist.
+- Relative links in the release notes, the `](<...>)` form included, point at the
+  tagged files on the GitHub release page. Before, they led to pages that do not
+  exist.
+- Saving an upstream checks the path of every target, not only of the target
+  being edited, and names each one Edge would refuse. Before, a path with `?`,
+  `#` or whitespace stored before Edge v1.2.0 made any other change to the
+  upstream fail with a `400`.
+- The v1.2.0 upgrade notes: deleting a proxy that an API spec owns still deletes
+  its upstream, the starter's new files are merged and not copied over local
+  settings, a demotion needs new group claims from the identity provider, and a
+  direct restore on standalone MongoDB also needs `confirm=true`.
+- The compatibility guide and record say that the `redis_key_prefix` rule binds
+  namespace-bounded operators, not admins.
 
 ## [1.2.0] - 2026-12-22
 
