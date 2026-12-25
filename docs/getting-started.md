@@ -359,10 +359,15 @@ starts no gateway and no backend: you supply both, and an OIDC provider.
    Foundry or your browser, so its host name must resolve and its port must be
    open from where the gateway runs.
 4. **Create the resources of steps 5 to 7** in the UI, under **Upstreams**,
-   **Proxies**, **Plugins**, and **Consumers**, with your values:
+   **Proxies**, **Plugins**, and **Consumers**, with your values. The
+   upstream, proxy, and plugin forms do not ask for the ids that the demo
+   commands set; Ferrum Edge generates them. So after you create the upstream, copy its id from the
+   **Upstreams** page into **Upstream ID** on the proxy form, and for the
+   `key_auth` plugin choose scope **Proxy** and select the proxy you created.
 
    | Demo value | Yours |
    | --- | --- |
+   | Ids such as `starter-upstream` and `starter-route` | The ids Ferrum Edge generates |
    | Upstream target `demo-backend`, port `8081` | Your backend's host and port |
    | Proxy `backend_host` and `backend_port` | The same host and port |
    | `backend_scheme` `http` | `https` if your backend serves TLS; keep certificate verification on |
@@ -380,20 +385,25 @@ starts no gateway and no backend: you supply both, and an OIDC provider.
    ```bash
    export DATA_PLANE=https://gateway.example.com   # your data-plane origin
    export ROUTE=/your-listen-path/known-path       # listen path + backend path
-   read -rs API_KEY                                # paste the consumer's key
+   read -rs API_KEY                                # paste the consumer's key, then Enter
 
    # Anonymous: must be 401.
    curl -s -o /dev/null -w '%{http_code}\n' "$DATA_PLANE$ROUTE"
 
    # Authenticated: must be your backend's own answer.
-   curl -si -H "X-API-Key: $API_KEY" "$DATA_PLANE$ROUTE"
+   # The header goes through standard input, so the key is not in curl's arguments.
+   printf 'X-API-Key: %s\n' "$API_KEY" | curl -si -H @- "$DATA_PLANE$ROUTE"
+
+   unset API_KEY
    ```
 
    The second response must match what the backend answered directly. A `401`
    on the first request alone does not prove that the backend is reachable.
 
-Step 9 applies to your gateway too, except that Ferrum Edge records no audit
-rows unless mutation audit is turned on.
+To see the audit rows, open **Audit Log** in the browser session you signed in
+with. Step 9's `curl` command works only on the demo, because the production
+proxy requires a signed-in session. Ferrum Edge records no audit rows unless
+mutation audit is turned on.
 
 ## If something did not work
 
