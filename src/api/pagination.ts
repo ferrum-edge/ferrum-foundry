@@ -104,6 +104,7 @@ export async function collectBoundedPages<T>(
   for (;;) {
     options.signal?.throwIfAborted();
     const page = await fetchPage(offset, pageSize, options.signal);
+    options.signal?.throwIfAborted();
     // A body without the envelope (a bare array, say) is malformed, not a
     // complete collection.
     const pagination = page?.pagination;

@@ -559,6 +559,31 @@ export function ProxyForm({
   const clearError = (key: string) =>
     setErrors(({ [key]: _cleared, ...rest }) => rest);
 
+  // An error stays with its draft while its field is switched off or not used by
+  // the scheme, and counts again once the field is back.
+  const errorApplies = (key: string): boolean => {
+    if (key === "listen_path") return fields.listenPath;
+    if (key === "backend_path") return fields.backendPath;
+    if (key === "allowed_methods") return fields.routing && restrictMethods;
+    if (key === "read_timeout" || key === "write_timeout") return fields.ioTimeouts;
+    if (key === "udp_idle_timeout") return fields.udpSession;
+    if (key.startsWith("backend_tls_")) return fields.backendTls;
+    if (key.startsWith("cb_")) {
+      return fields.circuitBreaker && cbEnabled &&
+        (key !== "cb_failure_status_codes" || fields.circuitBreakerStatusCodes);
+    }
+    if (key.startsWith("retry_")) {
+      if (!fields.retry || !retryEnabled) return false;
+      if (key === "retry_status_codes") return fields.retryHttpMatchers;
+      if (key === "retry_fixed_delay") return backoffType === "fixed";
+      if (key.startsWith("retry_exp_")) return backoffType !== "fixed";
+    }
+    return true;
+  };
+  const applicableErrors = Object.fromEntries(
+    Object.entries(errors).filter(([key]) => errorApplies(key)),
+  );
+
   // Once Save has refused a status-code list, its error follows the text until
   // that text is valid, so the summary counts it for exactly as long.
   const recheckStatusCodes = (key: string, text: string) =>
@@ -1449,7 +1474,7 @@ export function ProxyForm({
 
       {/* ── Actions ── */}
       <div className="flex flex-col items-end gap-3 pt-6">
-        <FormValidationSummary count={countValidationErrors(errors)} />
+        <FormValidationSummary count={countValidationErrors(applicableErrors)} />
         <div className="flex items-center justify-end gap-3 w-full">
         <Button
           type="button"
