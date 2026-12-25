@@ -1,7 +1,7 @@
 import { act } from 'react';
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from '@tanstack/react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createHarness, click, fill, page, settle, stubFetch } from '@/test/__tests__/harness';
+import { button, createHarness, click, fill, page, settle, stubFetch } from '@/test/__tests__/harness';
 import { detailedHealth } from '@/test/__tests__/healthFixtures';
 import { CapabilityProvider } from '@/stores/capabilities';
 import type { GatewayRole } from '@/lib/capabilities';
@@ -333,5 +333,22 @@ describe('API Specs page opened from a proxy link', () => {
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
     expect(harness.client.getQueryState(lookupKey)?.error ?? null).toBeNull();
     expect(text()).not.toContain('unavailable');
+  });
+
+  it('keeps Replace and Delete disabled until a cached match is refreshed', async () => {
+    harness.client.setQueryData(lookupKey, [bound], { updatedAt: Date.now() - 60_000 });
+    inventory = { 'tenant-a': [{ ...bound, proxy_id: 'elsewhere' }] };
+    pendingA = true;
+    await mountAt(link);
+    await settle(() => expect(listReads()).toHaveLength(1));
+    expect(text()).toContain('API tenant-a');
+    expect(button('Replace').disabled).toBe(true);
+    expect(button('Delete spec API tenant-a').disabled).toBe(true);
+    pendingA = false;
+    await act(async () => finishA(Response.json({ items: [], total: 0, limit: 2, offset: 0, next_offset: null })));
+    await settle(() => expect(text()).toContain('proxy: elsewhere'));
+    expect(text()).toContain('is not bound to proxy shared');
+    await settle(() => expect(button('Replace').disabled).toBe(false));
+    expect(button('Delete spec API tenant-a').disabled).toBe(false);
   });
 });

@@ -179,15 +179,18 @@ function ApiSpecsWorkspace({ initialSpec, linkedProxy }: { initialSpec: string; 
   const total = linkResolves
     ? linkedSpecs.length
     : searching ? searchPage.total : (pageQuery.data?.total ?? 0);
+  // A cached match under a refresh stays visible, but the spec may have moved to
+  // another proxy: nothing is replaced or deleted until the lookup settles.
+  const linkUnsettled = linkResolves && !linkSettled;
   // While a cached answer without the spec is being refreshed, nothing is known.
-  const linkRefreshing = linkResolves && !linkSettled && linkedSpecs.length === 0;
+  const linkRefreshing = linkUnsettled && linkedSpecs.length === 0;
   const collectionQuery: ReadQuery = linkRefreshing
     ? {
         data: undefined, isError: false, isLoading: true, isFetching: true,
         dataUpdatedAt: 0, error: null, refetch: linkQuery.refetch,
       }
     : linkResolves ? linkQuery : searching ? allQuery : pageQuery;
-  const collectionAvailable = resolveReadState(collectionQuery) === 'loaded';
+  const collectionAvailable = !linkUnsettled && resolveReadState(collectionQuery) === 'loaded';
 
   // Each opening is a new session, even when the same spec is reopened.
   const closeImport = () => {
@@ -422,7 +425,7 @@ function ApiSpecsWorkspace({ initialSpec, linkedProxy }: { initialSpec: string; 
                 <Button
                   variant="secondary"
                   size="sm"
-                  disabled={!canWrite.allowed}
+                  disabled={!canWrite.allowed || linkUnsettled}
                   onClick={() => void openReplace(spec)}
                 >
                   Replace
@@ -430,7 +433,7 @@ function ApiSpecsWorkspace({ initialSpec, linkedProxy }: { initialSpec: string; 
                 <Button
                   variant="ghost"
                   size="sm"
-                  disabled={!canWrite.allowed}
+                  disabled={!canWrite.allowed || linkUnsettled}
                   onClick={() => setDeleteTarget(spec)}
                   aria-label={`Delete spec ${spec.title ?? spec.id}`}
                   title="Delete spec"
