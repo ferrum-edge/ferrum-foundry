@@ -340,11 +340,13 @@ describe("ProxyForm status-code lists (#870)", () => {
   const lists = [
     {
       section: "Circuit Breaker",
+      enable: "Enable circuit breaker",
       label: "Failure Status Codes",
       codes: (data: ProxyCreate) => data.circuit_breaker?.failure_status_codes,
     },
     {
       section: "Retry",
+      enable: "Enable retry",
       label: "Retryable Status Codes",
       codes: (data: ProxyCreate) => data.retry?.retryable_status_codes,
     },
@@ -356,7 +358,7 @@ describe("ProxyForm status-code lists (#870)", () => {
       );
     });
 
-  describe.each(lists)("$label", ({ section, label, codes }) => {
+  describe.each(lists)("$label", ({ section, enable, label, codes }) => {
     it.each([
       ["502, 5O4, 500", "5O4", "502, 504, 500", [503, 502, 504, 500]],
       ["502, 600, 502", "600", "502, 502", [503, 502]],
@@ -428,6 +430,32 @@ describe("ProxyForm status-code lists (#870)", () => {
       expect(host.textContent).toContain("Fix 1 validation error above");
       await fill(field, "504");
       expect(host.textContent).not.toContain("validation error");
+    });
+
+    it.each([
+      {
+        how: "its policy is switched off",
+        hide: () => act(async () => inputByLabel(host, enable).click()),
+        restore: () => act(async () => inputByLabel(host, enable).click()),
+      },
+      {
+        how: "the scheme has no HTTP matchers",
+        hide: () => selectOption("Backend Scheme", "TCP (raw stream)"),
+        restore: () => selectOption("Backend Scheme", "HTTP (REST / gRPC / WebSocket)"),
+      },
+    ])("does not count the error while $how, and keeps the text", async ({ hide, restore }) => {
+      await renderForm(policyProxy);
+      await toggleSection(section);
+      await fill(inputByLabel(host, label), "5O4");
+      await save();
+      expect(host.textContent).toContain("Fix 1 validation error above");
+      await hide();
+      expect(inputByLabelOrNull(host, label)).toBeNull();
+      expect(host.textContent).not.toContain("validation error");
+      await restore();
+      expect(inputByLabel(host, label).value).toBe("5O4");
+      expect(inputByLabel(host, label).getAttribute("aria-invalid")).toBe("true");
+      expect(host.textContent).toContain("Fix 1 validation error above");
     });
 
     it("sends valid codes typed but not yet added", async () => {
