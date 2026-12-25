@@ -14,13 +14,6 @@ const RATE_LIMIT_EXCEEDED_TOTAL_PATTERN =
 /*  Types                                                              */
 /* ------------------------------------------------------------------ */
 
-interface ProxyRequestRow {
-  proxyId: string;
-  method: string;
-  statusCode: string;
-  count: number;
-}
-
 /**
  * A histogram percentile. Past the largest finite bucket a histogram only
  * knows a lower bound, so `atLeast` marks a value that is really "more than".
@@ -30,11 +23,16 @@ interface Percentile {
   atLeast: boolean;
 }
 
+interface ProxyRequests {
+  total: number;
+  byStatus: Map<string, number>;
+  /** The largest single series, and where it is in the text: the order of proxies with equal totals. */
+  largest: number;
+  largestAt: number;
+}
+
 interface ProxyLatency {
-  proxyId: string;
-  kind: "request" | "backend" | "overhead";
-  count: number;
-  sum: number;
+  avgMs: number | null;
   p50: Percentile | null;
   p99: Percentile | null;
 }
@@ -43,78 +41,65 @@ interface ProxyLatency {
 /*  Parser                                                             */
 /* ------------------------------------------------------------------ */
 
-function parseRequestRows(text: string): ProxyRequestRow[] {
-  const rows: ProxyRequestRow[] = [];
-  const re =
-    /^ferrum_requests_total\{proxy_id="([^"]*)",method="([^"]*)",status_code="(\d+)"[^}]*\}\s+(\d+)/gm;
-  let match: RegExpExecArray | null;
-  while ((match = re.exec(text)) !== null) {
-    rows.push({
-      proxyId: match[1],
-      method: match[2],
-      statusCode: match[3],
-      count: Number(match[4]),
-    });
+const REQUESTS_PATTERN =
+  /^ferrum_requests_total\{proxy_id="([^"]*)",method="[^"]*",status_code="(\d+)"[^}]*\}\s+(\d+)/gm;
+
+function parseRequests(text: string): Map<string, ProxyRequests> {
+  const byProxy = new Map<string, ProxyRequests>();
+  for (const match of text.matchAll(REQUESTS_PATTERN)) {
+    const [, proxyId, statusCode] = match;
+    const count = Number(match[3]);
+    let requests = byProxy.get(proxyId);
+    if (!requests) {
+      requests = { total: 0, byStatus: new Map(), largest: -1, largestAt: 0 };
+      byProxy.set(proxyId, requests);
+    }
+    requests.total += count;
+    requests.byStatus.set(statusCode, (requests.byStatus.get(statusCode) ?? 0) + count);
+    if (count > requests.largest) {
+      requests.largest = count;
+      requests.largestAt = match.index;
+    }
   }
-  return rows.sort((a, b) => b.count - a.count);
+  return byProxy;
 }
 
-function parseLatencyRows(text: string): ProxyLatency[] {
-  const kinds = [
-    { key: "ferrum_request_duration_ms", label: "request" as const },
-    { key: "ferrum_backend_duration_ms", label: "backend" as const },
-    { key: "ferrum_edge_overhead_ms", label: "overhead" as const },
-  ];
+// Only request latency is shown. The backend and overhead histograms stay in
+// the raw text and are not parsed.
+const LATENCY_SUM_PATTERN =
+  /^ferrum_request_duration_ms_sum\{proxy_id="([^"]*)"[^}]*\}\s+([\d.]+)/gm;
+const LATENCY_COUNT_PATTERN =
+  /^ferrum_request_duration_ms_count\{proxy_id="([^"]*)"[^}]*\}\s+(\d+)/gm;
+const LATENCY_BUCKET_PATTERN =
+  /^ferrum_request_duration_ms_bucket\{proxy_id="([^"]*)"[^}]*,le="([^"]*)"[^}]*\}\s+(\d+)/gm;
 
-  const rows: ProxyLatency[] = [];
+function parseRequestLatency(text: string): Map<string, ProxyLatency> {
+  const sums = new Map<string, number>();
+  const counts = new Map<string, number>();
+  const buckets = new Map<string, { le: number; count: number }[]>();
 
-  for (const { key, label } of kinds) {
-    // sum lines
-    const sumRe = new RegExp(
-      `^${key}_sum\\{proxy_id="([^"]*)"[^}]*\\}\\s+([\\d.]+)`,
-      "gm",
-    );
-    const countRe = new RegExp(
-      `^${key}_count\\{proxy_id="([^"]*)"[^}]*\\}\\s+(\\d+)`,
-      "gm",
-    );
-    const bucketRe = new RegExp(
-      `^${key}_bucket\\{proxy_id="([^"]*)"[^}]*,le="([^"]*)"[^}]*\\}\\s+(\\d+)`,
-      "gm",
-    );
-
-    const sums = new Map<string, number>();
-    const counts = new Map<string, number>();
-    const buckets = new Map<string, { le: number; count: number }[]>();
-
-    let m: RegExpExecArray | null;
-    while ((m = sumRe.exec(text)) !== null) sums.set(m[1], Number(m[2]));
-    while ((m = countRe.exec(text)) !== null) counts.set(m[1], Number(m[2]));
-    while ((m = bucketRe.exec(text)) !== null) {
-      const pid = m[1];
-      if (!buckets.has(pid)) buckets.set(pid, []);
-      if (m[2] !== "+Inf") {
-        buckets.get(pid)!.push({ le: Number(m[2]), count: Number(m[3]) });
-      }
-    }
-
-    for (const [proxyId, sum] of sums) {
-      const count = counts.get(proxyId) ?? 0;
-      const b = buckets.get(proxyId) ?? [];
-      b.sort((a, c) => a.le - c.le);
-
-      rows.push({
-        proxyId,
-        kind: label,
-        count,
-        sum,
-        p50: percentileFromBuckets(b, count, 0.5),
-        p99: percentileFromBuckets(b, count, 0.99),
-      });
-    }
+  for (const m of text.matchAll(LATENCY_SUM_PATTERN)) sums.set(m[1], Number(m[2]));
+  for (const m of text.matchAll(LATENCY_COUNT_PATTERN)) counts.set(m[1], Number(m[2]));
+  for (const m of text.matchAll(LATENCY_BUCKET_PATTERN)) {
+    if (m[2] === "+Inf") continue;
+    const bucket = { le: Number(m[2]), count: Number(m[3]) };
+    const known = buckets.get(m[1]);
+    if (known) known.push(bucket);
+    else buckets.set(m[1], [bucket]);
   }
 
-  return rows;
+  const latency = new Map<string, ProxyLatency>();
+  for (const [proxyId, sum] of sums) {
+    const count = counts.get(proxyId) ?? 0;
+    const b = buckets.get(proxyId) ?? [];
+    b.sort((a, c) => a.le - c.le);
+    latency.set(proxyId, {
+      avgMs: count > 0 ? sum / count : null,
+      p50: percentileFromBuckets(b, count, 0.5),
+      p99: percentileFromBuckets(b, count, 0.99),
+    });
+  }
+  return latency;
 }
 
 function percentileFromBuckets(
@@ -173,45 +158,29 @@ interface ProxySummary {
   p99Ms: Percentile | null;
 }
 
-function aggregateProxySummaries(
-  requests: ProxyRequestRow[],
-  latencies: ProxyLatency[],
-): ProxySummary[] {
-  const byProxy = new Map<string, ProxyRequestRow[]>();
-  for (const r of requests) {
-    if (!byProxy.has(r.proxyId)) byProxy.set(r.proxyId, []);
-    byProxy.get(r.proxyId)!.push(r);
-  }
+function summarizeProxies(text: string): ProxySummary[] {
+  const requests = parseRequests(text);
+  if (requests.size === 0) return [];
+  const latency = parseRequestLatency(text);
 
-  const latencyByProxy = new Map<string, ProxyLatency>();
-  for (const l of latencies) {
-    if (l.kind === "request") latencyByProxy.set(l.proxyId, l);
-  }
-
-  const summaries: ProxySummary[] = [];
-  for (const [proxyId, rows] of byProxy) {
-    const totalRequests = rows.reduce((s, r) => s + r.count, 0);
-    const statusMap = new Map<string, number>();
-    for (const r of rows) {
-      statusMap.set(r.statusCode, (statusMap.get(r.statusCode) ?? 0) + r.count);
-    }
-    const byStatus = Array.from(statusMap.entries())
-      .map(([code, count]) => ({ code, count }))
-      .sort((a, b) => a.code.localeCompare(b.code));
-
-    const lat = latencyByProxy.get(proxyId);
-
-    summaries.push({
-      proxyId,
-      totalRequests,
-      byStatus,
-      avgLatencyMs: lat && lat.count > 0 ? lat.sum / lat.count : null,
-      p50Ms: lat?.p50 ?? null,
-      p99Ms: lat?.p99 ?? null,
+  return Array.from(requests.entries())
+    .sort(
+      ([, a], [, b]) =>
+        b.total - a.total || b.largest - a.largest || a.largestAt - b.largestAt,
+    )
+    .map(([proxyId, { total, byStatus }]) => {
+      const lat = latency.get(proxyId);
+      return {
+        proxyId,
+        totalRequests: total,
+        byStatus: Array.from(byStatus.entries())
+          .map(([code, count]) => ({ code, count }))
+          .sort((a, b) => a.code.localeCompare(b.code)),
+        avgLatencyMs: lat?.avgMs ?? null,
+        p50Ms: lat?.p50 ?? null,
+        p99Ms: lat?.p99 ?? null,
+      };
     });
-  }
-
-  return summaries.sort((a, b) => b.totalRequests - a.totalRequests);
 }
 
 /* ================================================================== */
@@ -221,13 +190,8 @@ function aggregateProxySummaries(
 export function PrometheusStatsPanel({ text }: { text: string }) {
   const [showRaw, setShowRaw] = useState(false);
 
-  const requests = useMemo(() => parseRequestRows(text), [text]);
-  const latencies = useMemo(() => parseLatencyRows(text), [text]);
   const rateLimitTotal = useMemo(() => parseRateLimitTotal(text), [text]);
-  const summaries = useMemo(
-    () => aggregateProxySummaries(requests, latencies),
-    [requests, latencies],
-  );
+  const summaries = useMemo(() => summarizeProxies(text), [text]);
 
   if (summaries.length === 0 && !text.trim()) {
     return (
