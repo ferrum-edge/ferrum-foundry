@@ -318,6 +318,107 @@ describe("ProxyForm numeric drafts (#402)", () => {
   });
 });
 
+describe("ProxyForm status-code lists (#870)", () => {
+  const policyProxy: Proxy = {
+    ...httpProxy,
+    circuit_breaker: {
+      failure_threshold: 5,
+      success_threshold: 3,
+      timeout_seconds: 30,
+      failure_status_codes: [503],
+      half_open_max_requests: 1,
+      trip_on_connection_errors: true,
+    },
+    retry: {
+      max_retries: 3,
+      retryable_status_codes: [503],
+      retryable_methods: ["GET"],
+      backoff: { fixed: { delay_ms: 100 } },
+      retry_on_connect_failure: true,
+    },
+  };
+  const lists = [
+    {
+      section: "Circuit Breaker",
+      label: "Failure Status Codes",
+      codes: (data: ProxyCreate) => data.circuit_breaker?.failure_status_codes,
+    },
+    {
+      section: "Retry",
+      label: "Retryable Status Codes",
+      codes: (data: ProxyCreate) => data.retry?.retryable_status_codes,
+    },
+  ];
+  const enter = (field: HTMLInputElement) =>
+    act(async () => {
+      field.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+      );
+    });
+
+  describe.each(lists)("$label", ({ section, label, codes }) => {
+    it.each([
+      ["502, 5O4, 500", "5O4", "502, 504, 500", [503, 502, 504, 500]],
+      ["502, 600, 502", "600", "502, 502", [503, 502]],
+      ["502, 50.4", "50.4", "502", [503, 502]],
+    ])("holds the save on %j until it is corrected", async (pasted, bad, fixed, expected) => {
+      await renderForm(policyProxy);
+      await toggleSection(section);
+      const field = inputByLabel(host, label);
+      await fill(field, pasted);
+      await enter(field);
+      expect(field.value).toBe(pasted);
+      await save();
+      expect(submit).not.toHaveBeenCalled();
+      expect(field.getAttribute("aria-invalid")).toBe("true");
+      expect(host.textContent).toContain(`"${bad}" is not an HTTP status code (100-599)`);
+
+      await fill(field, fixed);
+      await enter(field);
+      expect(field.value).toBe("");
+      await save();
+      expect(codes(submitted())).toEqual(expected);
+    });
+
+    it("holds the save, and reopens the section, on bad text left in a collapsed section", async () => {
+      await renderForm(policyProxy);
+      await toggleSection(section);
+      await fill(inputByLabel(host, label), "5O4");
+      await toggleSection(section);
+      expect(inputByLabelOrNull(host, label)).toBeNull();
+      await save();
+      expect(submit).not.toHaveBeenCalled();
+      expect(inputByLabel(host, label).value).toBe("5O4");
+      expect(inputByLabel(host, label).getAttribute("aria-invalid")).toBe("true");
+    });
+
+    it("sends valid codes typed but not yet added", async () => {
+      await renderForm(policyProxy);
+      await toggleSection(section);
+      await fill(inputByLabel(host, label), "504, 503, 504");
+      await save();
+      expect(codes(submitted())).toEqual([503, 504]);
+    });
+  });
+
+  it("refuses circuit-breaker and retry numbers outside Edge's limits", async () => {
+    await renderForm(policyProxy);
+    await toggleSection("Circuit Breaker");
+    await toggleSection("Retry");
+    await fill(inputByLabel(host, "Failure Threshold"), "0");
+    await fill(inputByLabel(host, "Max Retries"), "101");
+    await save();
+    expect(submit).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("Failure threshold must be a whole number from 1 to 10000");
+    expect(host.textContent).toContain("Max retries must be a whole number from 0 to 100");
+    await fill(inputByLabel(host, "Failure Threshold"), "1");
+    await fill(inputByLabel(host, "Max Retries"), "100");
+    await save();
+    expect(submitted().circuit_breaker?.failure_threshold).toBe(1);
+    expect(submitted().retry?.max_retries).toBe(100);
+  });
+});
+
 describe("ProxyForm method restriction", () => {
   it("refuses an empty restriction inline instead of sending allowed_methods: []", async () => {
     await renderForm({ ...httpProxy, allowed_methods: [] as unknown as Proxy["allowed_methods"] });

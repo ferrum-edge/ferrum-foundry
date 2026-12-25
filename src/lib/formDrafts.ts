@@ -141,6 +141,18 @@ export function parseStatusCodeList(text: string): StatusCodeListResult {
   return { ok: true, codes };
 }
 
+/**
+ * A status-code list for submit: the codes already added, then those still in
+ * the field's text. validate() has rejected text that does not parse, so
+ * reaching some here is a validation bug and throws rather than dropping it.
+ */
+export function statusCodesWithDraft(codes: number[], text: string): number[] {
+  const typed = parseStatusCodeList(text);
+  if (!typed.ok) throw new Error("Status codes are invalid after validation");
+  if (typed.codes.length === 0) return codes;
+  return [...codes, ...new Set(typed.codes.filter((code) => !codes.includes(code)))];
+}
+
 /** Editing state for a comma-separated status-code field. */
 export interface StatusCodeListDraft {
   /** The text the field was seeded with. */
