@@ -33,9 +33,9 @@ function withProxyId(data: ProxyCreate, id?: string): ProxyCreate {
 }
 
 /**
- * `GET /proxies` accepts only `offset` and `limit`. There is no `search`,
- * `name`, or reference filter on the admin API, so a search still has to be
- * answered by traversing the collection — see `docs/data-loading.md`.
+ * Foundry sends only `offset` and `limit`. It does not use the gateway's
+ * `q`, `ids` or `if_revision` parameters yet, so a search is answered by
+ * traversing the collection — see `docs/data-loading.md`.
  */
 export async function list(
   scope: NamespaceScope,

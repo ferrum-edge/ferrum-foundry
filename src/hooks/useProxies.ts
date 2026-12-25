@@ -60,7 +60,7 @@ export function useProxies(params: PaginationParams = {}, enabled = true) {
 /**
  * The complete proxy collection.
  *
- * `GET /proxies` has no search parameter, so a search term still has to be
+ * Foundry does not use the gateway's `q` search yet, so a search term is
  * answered by traversing the collection (`docs/data-loading.md`). The
  * traversal now receives the Query's `signal`, so a namespace switch, a new
  * search term, or leaving the page abandons the remaining pages instead of
@@ -122,7 +122,7 @@ export interface ProxyCatalog {
  * One `GET /proxies?limit=250` answers almost every namespace outright — if
  * the reported total fits in that page, the catalog *is* complete after a
  * single request. Only when it does not does the picker need a choice, and
- * the admin API offers no search parameter to make that choice cheap, so the
+ * Foundry does not use the gateway's `q` search yet to make it cheap, so the
  * expensive option is made explicit rather than taken silently: the picker
  * offers to search the whole collection and `expanded` starts the traversal,
  * which stays cancellable.

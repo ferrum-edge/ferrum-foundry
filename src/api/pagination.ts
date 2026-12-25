@@ -15,13 +15,12 @@ export const NAMESPACE_PAGE_SIZE = 1_000;
  * How many records an ordinary list view will traverse before it stops and
  * says so.
  *
- * `GET /proxies`, `GET /upstreams`, and `GET /plugins/config` accept only
- * `offset` and `limit` — the admin API has no search, filter, or reference
- * query (see `docs/data-loading.md`). A view that needs a derived number over
- * a whole collection therefore has no bounded contract to ask for it, and the
- * only honest options are "traverse it" or "say you did not". This budget
- * picks the point where a summary column switches from the first to the
- * second. It is not a cap on correctness-critical reads: a view whose answer
+ * Foundry reads these collections with `offset` and `limit` only; the paired
+ * gateway's search, id and revision parameters are not used yet (see
+ * `docs/data-loading.md`). For a view that needs a derived number over a whole
+ * collection, the only honest options are therefore "traverse it" or "say you
+ * did not". This budget picks the point where a summary column switches from
+ * the first to the second. It is not a cap on correctness-critical reads: a view whose answer
  * is an authorization conclusion traverses the collection completely or
  * reports unknown, never a partial graph.
  */
