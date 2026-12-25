@@ -35,9 +35,9 @@ export interface CollectOptions<T> {
   budget?: number;
   /**
    * When the first page reports a total above `budget`, stop there and return
-   * no items (`complete: false`, with the reported total). For a caller that
-   * discards every row of an incomplete result. The first page is still
-   * validated like any other.
+   * no items (`complete: false`, with the reported total), even if that page
+   * holds the whole collection. For a caller that discards every row of an
+   * incomplete result. The first page is still validated like any other.
    */
   skipOverBudget?: boolean;
   /** Abort in-flight and pending pages; the returned promise rejects. */
@@ -137,20 +137,20 @@ export async function collectBoundedPages<T>(
     }
     items.push(...page.data);
 
-    if (items.length >= expectedTotal) {
-      if (items.length !== expectedTotal) {
-        throw new Error("Gateway returned more resources than its pagination total");
-      }
-      return { items, total: expectedTotal, complete: true };
+    if (items.length > expectedTotal) {
+      throw new Error("Gateway returned more resources than its pagination total");
     }
-
-    if (page.data.length === 0) {
+    if (page.data.length === 0 && items.length < expectedTotal) {
       throw new Error("Gateway pagination stopped advancing before completion");
     }
 
     // The total never changes during a traversal, so only page one gets here.
     if (options.skipOverBudget && expectedTotal > budget) {
       return { items: [], total: expectedTotal, complete: false };
+    }
+
+    if (items.length === expectedTotal) {
+      return { items, total: expectedTotal, complete: true };
     }
 
     if (items.length >= budget) {

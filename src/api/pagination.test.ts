@@ -133,6 +133,14 @@ describe("collectBoundedPages", () => {
     },
   );
 
+  it("skips a collection over the budget even when one page holds all of it", async () => {
+    const fetchPage = gateway(150);
+    await expect(
+      collectBoundedPages(fetchPage, { pageSize: 250, budget: 100, skipOverBudget: true }),
+    ).resolves.toEqual({ items: [], total: 150, complete: false });
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+  });
+
   it("skips on the reported total even when the first page is short", async () => {
     const fetchPage = vi.fn(async (offset: number, limit: number) => ({
       data: [offset],
