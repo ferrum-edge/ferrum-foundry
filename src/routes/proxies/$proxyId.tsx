@@ -111,8 +111,8 @@ function ProxyEditor({ session }: { session: EditorSession }) {
   /* ---------- Deferred policy reads ---------- */
   //
   // The effective-policy answer is an authorization conclusion, so it needs the
-  // *complete* plugin and consumer collections — there is no bounded
-  // reference query on the admin API to ask instead (`docs/data-loading.md`).
+  // *complete* plugin and consumer collections. Foundry does not use Edge's
+  // bounded `applies_to_proxy` query yet (`docs/data-loading.md`).
   // What is avoidable is paying for them before the operator asks the
   // question: opening an editor to change a timeout used to traverse both
   // collections. They now start when their tab is first opened and stay
