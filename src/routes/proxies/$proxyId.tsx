@@ -4,7 +4,7 @@ import { ResourceLabels } from "@/components/shared/ResourceLabels";
 /*  Ferrum Foundry – Proxy detail / edit page                          */
 /* ------------------------------------------------------------------ */
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { GeneratedResourceNotice, PluginDetailLink } from "@/components/shared/GeneratedResource";
 import { isAddressableResourceId } from "@/lib/resourceId";
@@ -19,6 +19,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { GRID_HEADER_CLASS, GRID_ROW_CLASS, ResourceGrid } from "@/components/ui/ResourceGrid";
 import { PageHeader } from "@/components/shared/PageHeader";
+import { LocalPagination } from "@/components/shared/LocalPagination";
 import { TrashIcon } from "@/components/ui/icons";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { SkeletonCard } from "@/components/ui/Skeleton";
@@ -40,6 +41,7 @@ import { reseedAfterCommit, useEditBaseline } from "@/hooks/useEditBaseline";
 import { isStaleResourceError, type StaleResourceDetail } from "@/api/conditionalWrite";
 import { StaleWriteDialog } from "@/components/shared/StaleWriteDialog";
 import { useDraftReload } from "@/hooks/useDraftReload";
+import { useLocalPage } from "@/hooks/useLocalPage";
 import { useCapabilities } from "@/stores/capabilities";
 import { WriteAction } from "@/components/shared/CapabilityGate";
 import type { Proxy, ProxyCreate, PluginConfig } from "@/api/types";
@@ -197,9 +199,15 @@ function ProxyEditor({ session }: { session: EditorSession }) {
       .filter((plugin) => !plugin.enabled || !attached.has(plugin.id))
       .map((plugin) => ({ plugin, attached: attached.has(plugin.id) }));
   }, [proxy, targetingQuery.data]);
-  const visibleConsumers = policy?.consumers.filter(
-    (result) => result.decision === "allowed" || result.decision === "conditional",
-  ) ?? [];
+  const visibleConsumers = useMemo(
+    () => policy?.consumers.filter(
+      (result) => result.decision === "allowed" || result.decision === "conditional",
+    ) ?? [],
+    [policy],
+  );
+  // Every consumer is evaluated; only one page of the matches is mounted.
+  const consumerPage = useLocalPage(visibleConsumers, policy !== undefined);
+  const consumerResultsRef = useRef<HTMLDivElement>(null);
 
   /* ---------- Handlers ---------- */
 
@@ -568,6 +576,7 @@ function ProxyEditor({ session }: { session: EditorSession }) {
                 <ResourceGrid
                   label="Authorized consumers"
                   minWidth="40rem"
+                  regionRef={consumerResultsRef}
                   emptyState={visibleConsumers.length === 0 && (
                     <p className="px-5 py-6 text-sm text-text-muted">
                       No stored consumer is conclusively or conditionally matched.
@@ -579,8 +588,12 @@ function ProxyEditor({ session }: { session: EditorSession }) {
                     <span>Decision</span>
                     <span>Evidence</span>
                   </div>
-                  <div className="max-h-[400px] overflow-y-auto divide-y divide-border/50">
-                    {visibleConsumers.map((result) => (
+                  {/* Keyed on the page, so each one opens at its first row. */}
+                  <div
+                    key={consumerPage.controls.offset}
+                    className="max-h-[400px] overflow-y-auto divide-y divide-border/50"
+                  >
+                    {consumerPage.rows.map((result) => (
                       <Link
                         key={result.consumer.id}
                         to="/consumers/$consumerId"
@@ -600,6 +613,11 @@ function ProxyEditor({ session }: { session: EditorSession }) {
                     ))}
                   </div>
                 </ResourceGrid>
+                <LocalPagination
+                  label="Authorized consumers"
+                  regionRef={consumerResultsRef}
+                  {...consumerPage.controls}
+                />
               </div>
             )}
           </ReadState>

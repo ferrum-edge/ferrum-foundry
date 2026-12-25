@@ -39,6 +39,31 @@ export function missingNumberError(value: NumberDraft | undefined, label: string
   return value === "" ? `${label} is required` : undefined;
 }
 
+/**
+ * The error for a required whole-number field that is empty, fractional or
+ * outside `min`-`max`. An absent value is omitted on submit, so it is valid.
+ */
+export function wholeNumberRangeError(
+  value: NumberDraft | null | undefined,
+  label: string,
+  min: number,
+  max: number,
+): string | undefined {
+  if (value == null) return undefined;
+  if (value === "") return missingNumberError(value, label);
+  return Number.isInteger(value) && value >= min && value <= max
+    ? undefined
+    : `${label} must be a whole number from ${min} to ${max}`;
+}
+
+/**
+ * The weights Ferrum Edge v1.2.0 accepts for an upstream target and for a
+ * discovered target's default (`openapi.yaml` `UpstreamTarget.weight` and
+ * `ServiceDiscoveryConfig.default_weight`).
+ */
+export const TARGET_WEIGHT_MIN = 1;
+export const TARGET_WEIGHT_MAX = 65535;
+
 /** The message for a port draft outside the TCP/UDP range. */
 export const PORT_RANGE_ERROR = "Valid port required (1-65535)";
 
@@ -114,6 +139,18 @@ export function parseStatusCodeList(text: string): StatusCodeListResult {
     codes.push(code);
   }
   return { ok: true, codes };
+}
+
+/**
+ * A status-code list for submit: the codes already added, then those still in
+ * the field's text. validate() has rejected text that does not parse, so
+ * reaching some here is a validation bug and throws rather than dropping it.
+ */
+export function statusCodesWithDraft(codes: number[], text: string): number[] {
+  const typed = parseStatusCodeList(text);
+  if (!typed.ok) throw new Error("Status codes are invalid after validation");
+  if (typed.codes.length === 0) return codes;
+  return [...codes, ...new Set(typed.codes.filter((code) => !codes.includes(code)))];
 }
 
 /** Editing state for a comma-separated status-code field. */

@@ -12,6 +12,9 @@ import {
   numberDraftFromInput,
   numberDraftText,
   PORT_RANGE_ERROR,
+  TARGET_WEIGHT_MAX,
+  TARGET_WEIGHT_MIN,
+  wholeNumberRangeError,
   type NumberDraft,
 } from "@/lib/formDrafts";
 import type { UpstreamTarget } from "@/api/types";
@@ -48,8 +51,13 @@ export function TargetForm({ initialData, onSubmit, onCancel }: TargetFormProps)
     const errs: Record<string, string> = {};
     if (!host.trim()) errs.host = "Host is required";
     if (!isValidPort(port)) errs.port = PORT_RANGE_ERROR;
-    if (weight === "") errs.weight = "Weight is required";
-    else if (weight < 0) errs.weight = "Weight must be >= 0";
+    const weightError = wholeNumberRangeError(
+      weight,
+      "Weight",
+      TARGET_WEIGHT_MIN,
+      TARGET_WEIGHT_MAX,
+    );
+    if (weightError) errs.weight = weightError;
     const pathError = backendPathError(path.trim());
     if (pathError) errs.path = pathError;
     setErrors(errs);

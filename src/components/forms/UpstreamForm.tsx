@@ -30,6 +30,9 @@ import {
   resolveNumberDrafts,
   resolveStatusCodeListDraft,
   statusCodeListDraft,
+  TARGET_WEIGHT_MAX,
+  TARGET_WEIGHT_MIN,
+  wholeNumberRangeError,
   type NumberDraft,
   type StatusCodeListDraft,
   type WithNumberDrafts,
@@ -631,9 +634,11 @@ export function UpstreamForm({
         "Poll interval",
       );
       if (pollError) errs.sd_poll_interval_seconds = pollError;
-      const weightError = missingNumberError(
+      const weightError = wholeNumberRangeError(
         sdConfig.default_weight as NumberDraft | undefined,
         "Default weight",
+        TARGET_WEIGHT_MIN,
+        TARGET_WEIGHT_MAX,
       );
       if (weightError) errs.sd_default_weight = weightError;
       // Every provider requires a service name; Edge refuses an empty one.

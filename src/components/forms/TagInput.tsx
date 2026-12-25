@@ -2,8 +2,9 @@
 /*  Ferrum Foundry – free-text tag list input                          */
 /* ------------------------------------------------------------------ */
 
-import { useId, useState, type KeyboardEvent } from "react";
+import { useId, useState, type ChangeEvent, type KeyboardEvent } from "react";
 import { Badge, type BadgeProps } from "@/components/ui/Badge";
+import { parseCommaList, type StatusCodeListResult } from "@/lib/formDrafts";
 
 export interface TagInputProps {
   label?: string;
@@ -11,8 +12,19 @@ export interface TagInputProps {
   onChange: (values: (string | number)[]) => void;
   placeholder?: string;
   helpText?: string;
-  /** Keep only entries that parse as numbers, stored as numbers. */
-  parseAsNumber?: boolean;
+  /**
+   * Read the typed text as numbers. Text it refuses adds nothing and stays in
+   * the field with the error, so a mistyped entry is never dropped.
+   */
+  parseNumbers?: (text: string) => StatusCodeListResult;
+  /**
+   * The text not added yet, for a form that must check it before saving. Pass
+   * both; without them the field keeps its own text.
+   */
+  draft?: string;
+  onDraftChange?: (draft: string) => void;
+  /** The form's own error for this field. */
+  error?: string;
   variant?: BadgeProps["variant"];
 }
 
@@ -27,34 +39,62 @@ export function TagInput({
   onChange,
   placeholder = "Type and press Enter",
   helpText,
-  parseAsNumber = false,
+  parseNumbers,
+  draft,
+  onDraftChange,
+  error,
   variant = "default",
 }: TagInputProps) {
-  const [input, setInput] = useState("");
+  const [ownDraft, setOwnDraft] = useState("");
+  const [draftError, setDraftError] = useState<string>();
+  const input = draft ?? ownDraft;
+  const shownError = draftError ?? error;
   const inputId = useId();
   const helpId = useId();
 
-  const addTags = (raw: string) => {
-    const parts = raw
-      .split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const newValues = parts
-      .map((p) => (parseAsNumber ? Number(p) : p))
-      .filter((v) => {
-        if (parseAsNumber && isNaN(v as number)) return false;
-        return !values.includes(v);
-      });
+  const setInput = (text: string) => {
+    setDraftError(undefined);
+    setOwnDraft(text);
+    onDraftChange?.(text);
+  };
+
+  /** Add what is typed. False when it was refused, which leaves it in the field. */
+  const commitInput = (): boolean => {
+    let entries: (string | number)[];
+    if (parseNumbers) {
+      const parsed = parseNumbers(input);
+      if (!parsed.ok) {
+        setDraftError(parsed.error);
+        return false;
+      }
+      entries = parsed.codes;
+    } else {
+      entries = parseCommaList(input);
+    }
+    const newValues = [...new Set(entries)].filter((v) => !values.includes(v));
     if (newValues.length > 0) {
       onChange([...values, ...newValues]);
+    }
+    setInput("");
+    return true;
+  };
+
+  const handleChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const text = e.target.value;
+    setInput(text);
+    // A comma is typed only after text that was refused: keep saying why.
+    if (parseNumbers && (e.nativeEvent as InputEvent).data === ",") {
+      const parsed = parseNumbers(text);
+      if (!parsed.ok) setDraftError(parsed.error);
     }
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter" || e.key === ",") {
-      e.preventDefault();
-      addTags(input);
-      setInput("");
+      // A comma after refused text goes into the field. Swallowing it would
+      // join that text to the next entry: `0,502` would become `0502`.
+      const added = commitInput();
+      if (added || e.key === "Enter") e.preventDefault();
     }
     if (e.key === "Backspace" && input === "" && values.length > 0) {
       onChange(values.slice(0, -1));
@@ -62,10 +102,7 @@ export function TagInput({
   };
 
   const handleBlur = () => {
-    if (input.trim()) {
-      addTags(input);
-      setInput("");
-    }
+    if (input.trim()) commitInput();
   };
 
   const removeTag = (index: number) => {
@@ -79,7 +116,13 @@ export function TagInput({
           {label}
         </label>
       )}
-      <div className="flex flex-wrap gap-1.5 bg-bg-input border border-border rounded-lg px-3 py-2 focus-within:border-orange focus-within:ring-1 focus-within:ring-orange/30 transition-colors duration-150">
+      <div
+        className={`flex flex-wrap gap-1.5 bg-bg-input border rounded-lg px-3 py-2 focus-within:ring-1 transition-colors duration-150 ${
+          shownError
+            ? "border-danger focus-within:border-danger focus-within:ring-danger/30"
+            : "border-border focus-within:border-orange focus-within:ring-orange/30"
+        }`}
+      >
         {values.map((v, i) => (
           <Badge key={`${v}-${i}`} variant={variant}>
             <span className="flex items-center gap-1">
@@ -101,15 +144,20 @@ export function TagInput({
           id={inputId}
           type="text"
           value={input}
-          onChange={(e) => setInput(e.target.value)}
+          onChange={handleChange}
           onKeyDown={handleKeyDown}
           onBlur={handleBlur}
           placeholder={values.length === 0 ? placeholder : ""}
-          aria-describedby={helpText ? helpId : undefined}
+          aria-invalid={shownError ? true : undefined}
+          aria-describedby={shownError || helpText ? helpId : undefined}
           className="bg-transparent text-text-primary text-sm outline-none flex-1 min-w-[80px] placeholder:text-text-muted"
         />
       </div>
-      {helpText && <p id={helpId} className="text-text-muted text-xs">{helpText}</p>}
+      {shownError ? (
+        <p id={helpId} className="text-danger text-xs">{shownError}</p>
+      ) : (
+        helpText && <p id={helpId} className="text-text-muted text-xs">{helpText}</p>
+      )}
     </div>
   );
 }

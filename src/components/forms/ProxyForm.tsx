@@ -10,7 +10,7 @@ import { Select } from "@/components/ui/Select";
 import { CollapsibleSection } from "./CollapsibleSection";
 import { TagInput } from "./TagInput";
 import { FormValidationSummary } from "./FormValidationSummary";
-import { useCollapsibleFormValidation } from "@/lib/collapsedFormValidation";
+import { countValidationErrors, useCollapsibleFormValidation } from "@/lib/collapsedFormValidation";
 import { backendPathError } from "@/lib/backendPath";
 import { BACKEND_TLS_OPERATOR_SCOPE_NOTE } from "@/lib/backendTlsReferences";
 import {
@@ -18,8 +18,11 @@ import {
   missingNumberError,
   numberDraftFromInput,
   numberDraftText,
+  parseStatusCodeList,
   PORT_RANGE_ERROR,
   resolveNumberDrafts,
+  statusCodesWithDraft,
+  wholeNumberRangeError,
   type NumberDraft,
   type WithNumberDrafts,
 } from "@/lib/formDrafts";
@@ -56,24 +59,35 @@ const PROXY_COLLAPSIBLE_SECTIONS = [
       "cb_success_threshold",
       "cb_timeout_seconds",
       "cb_half_open_max_requests",
+      "cb_failure_status_codes",
     ],
   },
   {
     id: "retry",
-    errorKeys: ["retry_max_retries", "retry_fixed_delay", "retry_exp_base", "retry_exp_max"],
+    errorKeys: [
+      "retry_max_retries",
+      "retry_status_codes",
+      "retry_fixed_delay",
+      "retry_exp_base",
+      "retry_exp_max",
+    ],
   },
   { id: "connection-pool", errorKeys: [] },
   { id: "protocol", errorKeys: ["listen_port", "udp_idle_timeout"] },
 ] as const;
 
 // Required numeric fields hold `""` while cleared so the input never snaps
-// to `0`; validate() rejects an empty value before anything is sent.
+// to `0`; validate() rejects an empty value before anything is sent. The
+// limits are those of Ferrum Edge v1.2.0's `openapi.yaml` (`CircuitBreakerConfig`,
+// `RetryConfig`, `BackoffStrategy`).
 const CB_NUMBER_FIELDS = [
-  ["failure_threshold", "Failure threshold"],
-  ["success_threshold", "Success threshold"],
-  ["timeout_seconds", "Timeout"],
-  ["half_open_max_requests", "Half-open max requests"],
+  ["failure_threshold", "Failure threshold", 1, 10_000],
+  ["success_threshold", "Success threshold", 1, 10_000],
+  ["timeout_seconds", "Timeout", 1, 86_400],
+  ["half_open_max_requests", "Half-open max requests", 1, 10_000],
 ] as const;
+const MAX_RETRIES_MAX = 100;
+const BACKOFF_DELAY_MAX_MS = 300_000;
 const CB_NUMBER_KEYS = CB_NUMBER_FIELDS.map(([key]) => key);
 type CircuitBreakerDraft = WithNumberDrafts<
   CircuitBreakerConfig,
@@ -464,10 +478,14 @@ export function ProxyForm({
   const [cb, setCb] = useState<CircuitBreakerDraft>(
     initialData?.circuit_breaker ?? defaultCircuitBreaker(),
   );
+  // Status-code text not added as a tag yet. The form holds it so Save checks
+  // it, and so a collapsed section does not lose it.
+  const [cbCodesDraft, setCbCodesDraft] = useState("");
 
   /* ---------- Retry ---------- */
   const [retryEnabled, setRetryEnabled] = useState(!!initialData?.retry);
   const [retry, setRetry] = useState<RetryConfigDraft>(initialData?.retry ?? defaultRetryConfig());
+  const [retryCodesDraft, setRetryCodesDraft] = useState("");
   const [backoffType, setBackoffType] = useState<BackoffType>(
     initialData?.retry ? getBackoffType(initialData.retry.backoff) : "fixed",
   );
@@ -541,6 +559,16 @@ export function ProxyForm({
   const clearError = (key: string) =>
     setErrors(({ [key]: _cleared, ...rest }) => rest);
 
+  // Once Save has refused a status-code list, its error follows the text until
+  // that text is valid, so the summary counts it for exactly as long.
+  const recheckStatusCodes = (key: string, text: string) =>
+    setErrors((previous) => {
+      if (!(key in previous)) return previous;
+      const { [key]: _previous, ...rest } = previous;
+      const typed = parseStatusCodeList(text);
+      return typed.ok ? rest : { ...rest, [key]: typed.error };
+    });
+
   const validate = (): boolean => {
     const errs: Record<string, string> = {};
     if (fields.listenPath && !listenPath.trim() && hosts.length === 0) {
@@ -571,21 +599,41 @@ export function ProxyForm({
       const error = missingNumberError(value, label);
       if (error) errs[key] = error;
     };
+    const requireInRange = (
+      key: string,
+      value: NumberDraft | undefined,
+      label: string,
+      min: number,
+      max: number,
+    ) => {
+      const error = wholeNumberRangeError(value, label, min, max);
+      if (error) errs[key] = error;
+    };
+    const requireStatusCodes = (key: string, draft: string) => {
+      const typed = parseStatusCodeList(draft);
+      if (!typed.ok) errs[key] = typed.error;
+    };
     requireNumber("connect_timeout", connectTimeout, "Connect timeout");
     if (fields.ioTimeouts) {
       requireNumber("read_timeout", readTimeout, "Read timeout");
       requireNumber("write_timeout", writeTimeout, "Write timeout");
     }
     if (fields.circuitBreaker && cbEnabled) {
-      for (const [key, label] of CB_NUMBER_FIELDS) requireNumber(`cb_${key}`, cb[key], label);
+      for (const [key, label, min, max] of CB_NUMBER_FIELDS) {
+        requireInRange(`cb_${key}`, cb[key], label, min, max);
+      }
+      if (fields.circuitBreakerStatusCodes) {
+        requireStatusCodes("cb_failure_status_codes", cbCodesDraft);
+      }
     }
     if (fields.retry && retryEnabled) {
-      requireNumber("retry_max_retries", retry.max_retries, "Max retries");
+      requireInRange("retry_max_retries", retry.max_retries, "Max retries", 0, MAX_RETRIES_MAX);
+      if (fields.retryHttpMatchers) requireStatusCodes("retry_status_codes", retryCodesDraft);
       if (backoffType === "fixed") {
-        requireNumber("retry_fixed_delay", fixedDelay, "Delay");
+        requireInRange("retry_fixed_delay", fixedDelay, "Delay", 0, BACKOFF_DELAY_MAX_MS);
       } else {
-        requireNumber("retry_exp_base", expBase, "Base delay");
-        requireNumber("retry_exp_max", expMax, "Max delay");
+        requireInRange("retry_exp_base", expBase, "Base delay", 0, BACKOFF_DELAY_MAX_MS);
+        requireInRange("retry_exp_max", expMax, "Max delay", 0, BACKOFF_DELAY_MAX_MS);
       }
     }
     if (fields.udpSession) requireNumber("udp_idle_timeout", udpIdleTimeout, "UDP idle timeout");
@@ -623,7 +671,12 @@ export function ProxyForm({
     // it is sent, and the whole object replaces the stored one on update.
     const buildCircuitBreaker = (): CircuitBreakerConfigInput => {
       const { failure_status_codes, ...breaker } = resolveNumberDrafts(cb, CB_NUMBER_KEYS);
-      return fields.circuitBreakerStatusCodes ? { ...breaker, failure_status_codes } : breaker;
+      return fields.circuitBreakerStatusCodes
+        ? {
+            ...breaker,
+            failure_status_codes: statusCodesWithDraft(failure_status_codes, cbCodesDraft),
+          }
+        : breaker;
     };
     const buildRetry = (): RetryConfigInput => {
       const { retryable_status_codes, retryable_methods, ...rest } = resolveNumberDrafts(
@@ -632,7 +685,11 @@ export function ProxyForm({
       );
       const policy = { ...rest, backoff: buildBackoff() };
       return fields.retryHttpMatchers
-        ? { ...policy, retryable_status_codes, retryable_methods }
+        ? {
+            ...policy,
+            retryable_status_codes: statusCodesWithDraft(retryable_status_codes, retryCodesDraft),
+            retryable_methods,
+          }
         : policy;
     };
 
@@ -1101,7 +1158,13 @@ export function ProxyForm({
                   values={cb.failure_status_codes}
                   onChange={(v) => setCb({ ...cb, failure_status_codes: v as number[] })}
                   placeholder="500, 502, 503"
-                  parseAsNumber
+                  parseNumbers={parseStatusCodeList}
+                  draft={cbCodesDraft}
+                  onDraftChange={(text) => {
+                    setCbCodesDraft(text);
+                    recheckStatusCodes("cb_failure_status_codes", text);
+                  }}
+                  error={errors.cb_failure_status_codes}
                 />
               )}
               <Input
@@ -1151,7 +1214,13 @@ export function ProxyForm({
                     values={retry.retryable_status_codes}
                     onChange={(v) => setRetry({ ...retry, retryable_status_codes: v as number[] })}
                     placeholder="502, 503, 504"
-                    parseAsNumber
+                    parseNumbers={parseStatusCodeList}
+                    draft={retryCodesDraft}
+                    onDraftChange={(text) => {
+                      setRetryCodesDraft(text);
+                      recheckStatusCodes("retry_status_codes", text);
+                    }}
+                    error={errors.retry_status_codes}
                   />
                   <MethodCheckboxGroup
                     label="Retryable Methods"
@@ -1380,9 +1449,7 @@ export function ProxyForm({
 
       {/* ── Actions ── */}
       <div className="flex flex-col items-end gap-3 pt-6">
-        {collapsible.showSummary && (
-          <FormValidationSummary count={collapsible.errorCount} />
-        )}
+        <FormValidationSummary count={countValidationErrors(errors)} />
         <div className="flex items-center justify-end gap-3 w-full">
         <Button
           type="button"
