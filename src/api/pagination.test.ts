@@ -193,6 +193,27 @@ describe("collectBoundedPages", () => {
     expect(fetchPage).toHaveBeenCalledTimes(2);
   });
 
+  it("rejects an over-budget first page that arrives after the caller aborts", async () => {
+    const controller = new AbortController();
+    const fetchPage = vi.fn(async (offset: number, limit: number) => {
+      controller.abort();
+      return {
+        data: Array.from({ length: limit }, (_, index) => offset + index),
+        pagination: { offset, limit, total: 1_000 },
+      };
+    });
+
+    await expect(
+      collectBoundedPages(fetchPage, {
+        pageSize: 10,
+        budget: 100,
+        skipOverBudget: true,
+        signal: controller.signal,
+      }),
+    ).rejects.toThrow();
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+  });
+
   it("passes the signal down so an in-flight page can be cancelled too", async () => {
     const controller = new AbortController();
     const seen: (AbortSignal | undefined)[] = [];
