@@ -103,6 +103,19 @@ export interface PluginConfigFormProps {
   onSeeded?: (seed: PluginFormSeed | null) => void;
 }
 
+/** A JSON draft read once. A valid `null` or non-object stays distinct from text that does not parse. */
+type JsonDraft =
+  | { readonly valid: true; readonly value: unknown }
+  | { readonly valid: false };
+
+function parseJsonDraft(text: string): JsonDraft {
+  try {
+    return { valid: true, value: JSON.parse(text) as unknown };
+  } catch {
+    return { valid: false };
+  }
+}
+
 const NO_PLACEHOLDERS: PlaceholderSites = { blocking: [], sources: [], reserved: [], other: [] };
 
 const ADMIN_PLACEHOLDER_NOTE =
@@ -203,11 +216,14 @@ function PluginConfigFormFields({
   const [priorityOverride, setPriorityOverride] = useState<number | "">(
     initialData?.priority_override ?? "",
   );
-  const initialPluginForConfig = initialData?.plugin_name ?? defaults?.pluginName ?? "";
-  const initialConfigJson = initialData
-    ? JSON.stringify(initialData.config, null, 2)
-    : formatPluginConfigDefault(initialPluginForConfig);
-  const [configJson, setConfigJson] = useState(initialConfigJson);
+  const [configJson, setConfigJson] = useState(() =>
+    initialData
+      ? JSON.stringify(initialData.config, null, 2)
+      : formatPluginConfigDefault(defaults?.pluginName ?? ""),
+  );
+  // Every reader below shares this one parse of the draft, and none may
+  // change it: an edit writes new text.
+  const configDraft = useMemo(() => parseJsonDraft(configJson), [configJson]);
   // Track whether the user has manually edited the config textarea
   const [userEditedConfig, setUserEditedConfig] = useState(false);
   // Guided editing is opt-out, not opt-in: an operator who wants JSON gets it
@@ -223,7 +239,7 @@ function PluginConfigFormFields({
 
   /* ---------- Trigger (optional per-instance execution predicate) --- */
   const [triggerEnabled, setTriggerEnabled] = useState(!!initialData?.trigger);
-  const [triggerJson, setTriggerJson] = useState(
+  const [triggerJson, setTriggerJson] = useState(() =>
     initialData?.trigger
       ? JSON.stringify(initialData.trigger, null, 2)
       : JSON.stringify(
@@ -231,6 +247,11 @@ function PluginConfigFormFields({
           null,
           2,
         ),
+  );
+  // `null` while the trigger is off: its text is then neither read nor sent.
+  const triggerDraft = useMemo(
+    () => (triggerEnabled ? parseJsonDraft(triggerJson) : null),
+    [triggerEnabled, triggerJson],
   );
 
   /* ---------- Validation ---------- */
@@ -246,14 +267,10 @@ function PluginConfigFormFields({
     if (priorityOverride !== "" && (Number(priorityOverride) < 0 || Number(priorityOverride) > 10000)) {
       errs.priority_override = "Must be between 0 and 10000";
     }
-    let parsedConfig: unknown;
-    try {
-      parsedConfig = JSON.parse(configJson);
-    } catch {
+    if (!configDraft.valid) {
       errs.config = "Invalid JSON";
-    }
-    if (!errs.config && pluginName === "oidc_relying_party" && enabled) {
-      const secretProblem = oidcEncryptionSecretProblem(parsedConfig);
+    } else if (pluginName === "oidc_relying_party" && enabled) {
+      const secretProblem = oidcEncryptionSecretProblem(configDraft.value);
       if (secretProblem) errs.config = secretProblem;
     }
     // Guided validation is assistance before submission; the gateway is still
@@ -275,14 +292,14 @@ function PluginConfigFormFields({
           "which Ferrum Edge refuses from your role. Enter a real value for each (or clear " +
           "a hidden secret where offered) before this can be saved.";
     }
-    if (triggerEnabled) {
-      try {
-        const parsed = JSON.parse(triggerJson) as PluginTrigger;
+    if (triggerDraft) {
+      if (!triggerDraft.valid) {
+        errs.trigger = "Invalid JSON";
+      } else {
+        const parsed = triggerDraft.value as PluginTrigger | null;
         if (!parsed || typeof parsed !== "object" || !parsed.when) {
           errs.trigger = 'Trigger must be an object with a "when" predicate node';
         }
-      } catch {
-        errs.trigger = "Invalid JSON";
       }
       // A trigger operand masked by the read (Edge main withholds header,
       // query and cookie values from non-admin roles) cannot be written back.
@@ -309,21 +326,21 @@ function PluginConfigFormFields({
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (readOnly) return;
-    if (!validate()) return;
+    // validate() has refused a draft that does not parse.
+    if (!validate() || !configDraft.valid) return;
 
-    let parsedConfig = JSON.parse(configJson) as Record<string, unknown>;
-    if (pluginName === "mcp_gateway") {
-      parsedConfig = sanitizeMcpGatewayConfigForSubmit(parsedConfig);
-    }
+    const config = pluginName === "mcp_gateway"
+      ? sanitizeMcpGatewayConfigForSubmit(configDraft.value)
+      : (configDraft.value as Record<string, unknown>);
 
     const data: PluginConfigCreate = {
       plugin_name: pluginName,
       scope,
-      config: parsedConfig,
+      config,
       enabled,
       ...(scope === "proxy" && proxyId && { proxy_id: proxyId }),
       ...(priorityOverride !== "" && { priority_override: Number(priorityOverride) }),
-      trigger: triggerEnabled ? (JSON.parse(triggerJson) as PluginTrigger) : null,
+      trigger: triggerDraft?.valid ? (triggerDraft.value as PluginTrigger) : null,
     };
 
     await onSubmit(data, scope === "proxy_group" ? proxyGroupIds : undefined);
@@ -361,18 +378,13 @@ function PluginConfigFormFields({
   /* ---------- Guided configuration ---------- */
   const guidedSchema = pluginName ? getGuidedSchema(pluginName) : undefined;
   const parsedConfig = useMemo<JsonObject | null>(() => {
-    try {
-      const value = JSON.parse(configJson) as unknown;
-      // `null` is a valid config for plugins whose schema admits it; the
-      // guided view edits it as the empty object it stands for.
-      if (value === null) return {};
-      return value && typeof value === "object" && !Array.isArray(value)
-        ? (value as JsonObject)
-        : null;
-    } catch {
-      return null;
-    }
-  }, [configJson]);
+    if (!configDraft.valid) return null;
+    const { value } = configDraft;
+    // `null` is a valid config for plugins whose schema admits it; the
+    // guided view edits it as the empty object it stands for.
+    if (value === null) return {};
+    return typeof value === "object" && !Array.isArray(value) ? (value as JsonObject) : null;
+  }, [configDraft]);
   // A configuration the descriptors cannot represent is a supported outcome,
   // not a failure: the editor says why and keeps the raw JSON surface.
   const guidedUnsupported = useMemo(() => {
@@ -396,24 +408,25 @@ function PluginConfigFormFields({
   // secret, from the full-replacement save. A URL-shaped placeholder anywhere
   // else is only pointed out, since Edge stores it as written.
   const placeholderSites = useMemo(() => {
+    if (!configDraft.valid) return NO_PLACEHOLDERS;
     try {
-      return pluginConfigPlaceholderSites(pluginName, JSON.parse(configJson) as unknown, role);
+      return pluginConfigPlaceholderSites(pluginName, configDraft.value, role);
     } catch {
       return NO_PLACEHOLDERS;
     }
-  }, [configJson, pluginName, role]);
+  }, [configDraft, pluginName, role]);
   const blockingSites = placeholderSites.blocking;
   // The trigger's header, query and cookie operands, which Edge main masks
   // for a non-admin role. Only re-entered: an `exact` or `prefix` entry left
   // out is not a predicate Edge accepts. Turning the trigger off removes it.
   const triggerPlaceholderSites = useMemo(() => {
-    if (!triggerEnabled) return NO_PLACEHOLDERS;
+    if (!triggerDraft?.valid) return NO_PLACEHOLDERS;
     try {
-      return pluginTriggerPlaceholderSites(JSON.parse(triggerJson) as unknown, role);
+      return pluginTriggerPlaceholderSites(triggerDraft.value, role);
     } catch {
       return NO_PLACEHOLDERS;
     }
-  }, [triggerEnabled, triggerJson, role]);
+  }, [triggerDraft, role]);
   const triggerBlockingSites = triggerPlaceholderSites.blocking;
   const sourceSites = placeholderSites.sources;
   const reservedSites = placeholderSites.reserved;
@@ -423,14 +436,8 @@ function PluginConfigFormFields({
 
   // PUT is a full replace, so omitting the field deletes the stored secret.
   const clearMaskedSite = (pointer: string) => {
-    if (readOnly) return;
-    let current: unknown;
-    try {
-      current = JSON.parse(configJson) as unknown;
-    } catch {
-      return;
-    }
-    const next = removeAtPointer(current, pointer.slice(PLUGIN_CONFIG_POINTER.length)) ?? {};
+    if (readOnly || !configDraft.valid) return;
+    const next = removeAtPointer(configDraft.value, pointer.slice(PLUGIN_CONFIG_POINTER.length)) ?? {};
     setConfigJson(JSON.stringify(next, null, 2));
     setUserEditedConfig(true);
     // The guided fields keep their own draft; remount them on the result.
@@ -440,7 +447,7 @@ function PluginConfigFormFields({
 
   const numVal = (v: number | ""): string => (v === "" ? "" : String(v));
 
-  const currentDefault = formatPluginConfigDefault(pluginName);
+  const currentDefault = useMemo(() => formatPluginConfigDefault(pluginName), [pluginName]);
   const configMatchesDefault = configJson === currentDefault;
 
   const resetConfigToPluginDefault = () => {
@@ -453,14 +460,9 @@ function PluginConfigFormFields({
     setErrors(({ config: _config, ...remainingErrors }) => remainingErrors);
   };
 
-  const parsedMcpGatewayConfig = useMemo(() => {
-    if (pluginName !== "mcp_gateway") return null;
-    try {
-      return JSON.parse(configJson) as Record<string, unknown>;
-    } catch {
-      return null;
-    }
-  }, [configJson, pluginName]);
+  const parsedMcpGatewayConfig = pluginName === "mcp_gateway" && configDraft.valid
+    ? (configDraft.value as Record<string, unknown> | null)
+    : null;
 
   const mcpGatewayMode = parsedMcpGatewayConfig
     ? readMcpGatewayMode(parsedMcpGatewayConfig)
@@ -760,12 +762,12 @@ function PluginConfigFormFields({
             </p>
           )}
 
-          {guidedActive && guidedSchema && (
+          {guidedActive && guidedSchema && parsedConfig && (
             <>
               <PluginGuidedConfig
                 key={`${pluginName}:${guidedGeneration}`}
                 schema={guidedSchema}
-                configJson={configJson}
+                config={parsedConfig}
                 readOnly={readOnly}
                 role={role}
                 onChange={(next) => {
