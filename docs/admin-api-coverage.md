@@ -2,11 +2,11 @@
 
 Which Ferrum Edge admin API operations Foundry uses, which its BFF forwards
 without using, and which it refuses. The table covers every operation (path and
-method) in Edge's `openapi.yaml` at the pinned release, Ferrum Edge v1.2.0
+method) in Edge's `openapi.yaml` at the pinned release, Ferrum Edge v1.4.0
 (`edge.source_commit` in [`compatibility.json`](compatibility.json)): 75 paths,
 121 operations. See [Supported pairing](compatibility.md) for the pin itself.
 
-<!-- admin-api-coverage source_commit=409d89d65fa3df52f014e669d43735337dbd9865 spec_sha256=95d5f304aa8a7293b45e73d4be30a03f49ebc57a452f6afc5949f0bb4287a52b paths=75 operations=121 -->
+<!-- admin-api-coverage source_commit=51db83be5d135b3d0351914a5555d52622a98865 spec_sha256=c45256e3a74d1bd97105ac03a9005ef12f11eb46bf0ffb2946052477ff818823 paths=75 operations=121 -->
 
 ## How to read it
 

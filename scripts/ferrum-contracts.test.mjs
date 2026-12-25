@@ -84,6 +84,9 @@ const CONTRACTS_TAG_EDGE_VERSIONS = {
   // Foundry moved from v1.1.0 straight to v1.2.0 and never vendored
   // contracts-edge-1.1.1.
   "contracts-edge-1.2.0": ["v1.2.0"],
+  // Foundry moved from v1.2.0 straight to v1.4.0 and never vendored
+  // contracts-edge-1.2.1 or contracts-edge-1.3.0.
+  "contracts-edge-1.4.0": ["v1.4.0"],
 };
 
 function describeSetDrift(actual, expected, label) {
@@ -207,8 +210,8 @@ test("the PIN parser refuses every line that does not match its position", () =>
 });
 
 test("the published manifest pin retains owner status and complete canonical integrity", () => {
-  assert.equal(pin.tag, "contracts-edge-1.2.0");
-  assert.equal(pin.commit, "119cafd9bb306fb0bad461cd97b5189134538935");
+  assert.equal(pin.tag, "contracts-edge-1.4.0");
+  assert.equal(pin.commit, "PENDING-CONTRACTS-1.4.0-COMMIT");
   const schema = JSON.parse(readFileSync(
     new URL("schemas/service-manifest/v1.schema.json", contractRoot), "utf8",
   ));
@@ -223,13 +226,13 @@ test("the published manifest pin retains owner status and complete canonical int
   assert.equal(pinnedFiles().get("schemas/service-manifest/v1.schema.json"),
     "09c5a5010b2ea07e52b48540a873c9983fc0947d121c58d5d69fbd06c7b13dfe");
   assert.equal(pinnedFiles().get("vocabularies/plugin-catalog.json"),
-    "02e1f26dcfbf0b98da56e8e06648b095040703762ca226c7b646ec1b4e4f4c26");
+    "d5fbc6349a6736cb523b975542f6d25cc4e66a48f010e8a2cbc06acbeca501c2");
   assert.equal(pinnedFiles().get("vocabularies/plugin-config-sensitivity.json"),
-    "08f56c2a68a9837bd98b92a7365265b1d7541010b5dcd9a4b99f60829d6e23c0");
+    "5af9e8236790f74b66dba717a38133cfd64d808246e01c4e5e2147c7fbfc360f");
   assert.equal(pinnedFiles().get("schemas/vocabulary-plugin-config-sensitivity/v1.schema.json"),
     "b8dc744a1f460a2e84ae37021649089c88f51a4c595f6ee8fd526fe5f4aa1d81");
   assert.equal(pinnedFiles().get("vocabularies/provisioned-by.json"),
-    "bdf5635f5be2450b431da8bccc0069e970cfdcb81f0f8bc27f29b98952969b90");
+    "625f6f23b4c15e7816acb42c8efb7148e8b9e7f93b0b51820b02ed35f0d5485a");
   assert.equal(pinnedFiles().get("fixtures/invalid-expectations.json"),
     "1c33c89ccfe5000a7ce9a016e5cc6383b29c8719865a7dc12d70d9298bdbc69c");
 });

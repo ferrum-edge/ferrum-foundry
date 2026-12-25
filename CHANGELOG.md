@@ -7,8 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-25
+
+All Ferrum products are released as 1.4.0 together, so there is no Foundry
+1.3.0.
+
 ### Changed
 
+- **Paired with Ferrum Edge v1.4.0 and `contracts-edge-1.4.0`.** The
+  compatibility record, the starter's demo gateway, the local-run command and
+  the vendored contracts move from Edge v1.2.0 to v1.4.0. Every table read from
+  Edge source was read again at the new release, and none of them changes. The
+  changes of Edge v1.2.1, v1.3.0 and v1.4.0 that matter for Foundry are in
+  [Admin API changes in v1.4.0](docs/compatibility.md#admin-api-changes-in-v140).
 - **Recorded the Foundry v1.2.0 publication and updated the starter default.**
   `deploy/starter/compose.yaml` now defaults `FOUNDRY_IMAGE` (both `foundry`
   and `demo-backend`) to the published v1.2.0 multi-arch index
@@ -43,6 +54,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A restore that Edge refuses lists what is wrong with the backup. Before, the
+  message said only that the validation failed. The first 10 errors are shown,
+  with the number of the others.
 - The Status page warns when a data plane's control plane cannot read its own
   database (`cp_source_unavailable` in `dp_config`, Edge v1.2.0 and later).
   Before, the page stayed green, because Edge keeps its overall status `ok`
@@ -2345,7 +2359,8 @@ First public release of Ferrum Foundry.
 - Release channels are monotonic: tags are validated and ancestry-checked before registry access, prereleases never advance stable tags, and promotion runs through a fail-closed FIFO queue (#155).
 - Scheduled live branch deletion replaced with dry-run planning plus a separately approved, exact-SHA-revalidated deletion path (#155).
 
-[Unreleased]: https://github.com/ferrum-edge/ferrum-foundry/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/ferrum-edge/ferrum-foundry/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/ferrum-edge/ferrum-foundry/compare/v1.2.0...v1.4.0
 [1.2.0]: https://github.com/ferrum-edge/ferrum-foundry/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/ferrum-edge/ferrum-foundry/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/ferrum-edge/ferrum-foundry/compare/v0.5.6...v1.0.0

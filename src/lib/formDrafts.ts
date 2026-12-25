@@ -57,7 +57,7 @@ export function wholeNumberRangeError(
 }
 
 /**
- * The weights Ferrum Edge v1.2.0 accepts for an upstream target and for a
+ * The weights Ferrum Edge v1.4.0 accepts for an upstream target and for a
  * discovered target's default (`openapi.yaml` `UpstreamTarget.weight` and
  * `ServiceDiscoveryConfig.default_weight`).
  */

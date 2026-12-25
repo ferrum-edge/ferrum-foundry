@@ -78,7 +78,7 @@ const PROXY_COLLAPSIBLE_SECTIONS = [
 
 // Required numeric fields hold `""` while cleared so the input never snaps
 // to `0`; validate() rejects an empty value before anything is sent. The
-// limits are those of Ferrum Edge v1.2.0's `openapi.yaml` (`CircuitBreakerConfig`,
+// limits are those of Ferrum Edge v1.4.0's `openapi.yaml` (`CircuitBreakerConfig`,
 // `RetryConfig`, `BackoffStrategy`).
 const CB_NUMBER_FIELDS = [
   ["failure_threshold", "Failure threshold", 1, 10_000],

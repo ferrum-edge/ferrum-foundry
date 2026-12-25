@@ -6,7 +6,7 @@ and which gateway features Foundry has yet to adopt.
 
 ## What the gateway offers and what Foundry requests
 
-The paired Ferrum Edge v1.2.0 accepts these query parameters on
+The paired Ferrum Edge v1.4.0 accepts these query parameters on
 `GET /proxies`, `GET /upstreams`, `GET /consumers`, and `GET /plugins/config`:
 
 | Parameter | What the gateway does | Foundry |
@@ -259,8 +259,8 @@ namespace they started in, so a switch cannot abandon a rollback halfway.
 
 Ferrum Edge v1.0.1 ships `q=`, `ids=`, and `pagination.revision` / `if_revision`
 on proxies, consumers, upstreams, and plugin configs, plus `applies_to_proxy=`
-on `GET /plugins/config`; v1.1.0 and v1.2.0 retain them unchanged. Foundry
-v1.0.0 through v1.2.0 keep their verified `offset`/`limit` traversal and
+on `GET /plugins/config`; every later release through v1.4.0 retains them unchanged. Foundry
+v1.0.0 through v1.4.0 keep their verified `offset`/`limit` traversal and
 deliberately defer adopting those parameters to 1.x minor releases (see
 `docs/compatibility.md`):
 
