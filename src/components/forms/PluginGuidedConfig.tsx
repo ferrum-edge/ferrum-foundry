@@ -44,8 +44,13 @@ function readOriginalFieldValue(root: JsonObject, path: string, key: string): un
 
 export interface PluginGuidedConfigProps {
   schema: PluginGuidedSchema;
-  /** The configuration as JSON. Guided edits are written back through this. */
-  configJson: string;
+  /**
+   * The configuration as parsed when this view opened; never modified. Later
+   * values are ignored, since they are this view's own edits. A caller that
+   * changes the configuration another way remounts the view.
+   */
+  config: JsonObject;
+  /** Every guided edit, as the whole configuration's JSON. */
   onChange: (nextConfigJson: string) => void;
   onIssuesChange: (issues: FieldIssue[]) => void;
   readOnly?: boolean;
@@ -65,38 +70,27 @@ export interface PluginGuidedConfigProps {
  */
 export function PluginGuidedConfig({
   schema,
-  configJson,
+  config,
   onChange,
   onIssuesChange,
   readOnly = false,
   role,
 }: PluginGuidedConfigProps) {
-  const parsed = useMemo<JsonObject>(() => {
-    try {
-      const value = JSON.parse(configJson) as unknown;
-      return value && typeof value === "object" && !Array.isArray(value)
-        ? (value as JsonObject)
-        : {};
-    } catch {
-      return {};
-    }
-  }, [configJson]);
-
   // The configuration as it was when this view opened. Unmodelled keys are
   // carried from here, so a guided edit can never strip one.
-  const originalRef = useRef<JsonObject>(parsed);
-  const [values, setValues] = useState<GuidedValues>(() =>
-    readGuidedConfig(schema, parsed),
-  );
+  const originalRef = useRef<JsonObject>(config);
+  // The field values and the configuration they write, so an edit is written
+  // once and the result both validated and serialized.
+  const [draft, setDraft] = useState<{ values: GuidedValues; written: JsonObject }>(() => {
+    const seeded = readGuidedConfig(schema, config);
+    return { values: seeded, written: writeGuidedConfig(schema, config, seeded, seeded) };
+  });
+  const { values } = draft;
   const seededRef = useRef<GuidedValues>(values);
 
-  const currentConfig = useMemo(
-    () => writeGuidedConfig(schema, originalRef.current, values, seededRef.current),
-    [schema, values],
-  );
   const issues = useMemo(
-    () => validateGuidedConfig(schema, values, currentConfig, seededRef.current),
-    [schema, values, currentConfig],
+    () => validateGuidedConfig(schema, draft.values, draft.written, seededRef.current),
+    [schema, draft],
   );
 
   const reportRef = useRef(onIssuesChange);
@@ -108,14 +102,9 @@ export function PluginGuidedConfig({
   const update = (path: string, next: FieldState) => {
     if (readOnly) return;
     const nextValues = { ...values, [path]: next };
-    setValues(nextValues);
-    onChange(
-      JSON.stringify(
-        writeGuidedConfig(schema, originalRef.current, nextValues, seededRef.current),
-        null,
-        2,
-      ),
-    );
+    const written = writeGuidedConfig(schema, originalRef.current, nextValues, seededRef.current);
+    setDraft({ values: nextValues, written });
+    onChange(JSON.stringify(written, null, 2));
   };
 
   const issueFor = (path: string) => issues.find((issue) => issue.path === path)?.message;

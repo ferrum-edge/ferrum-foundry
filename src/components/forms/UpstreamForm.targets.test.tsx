@@ -211,6 +211,40 @@ describe("TargetForm inside the upstream payload editor", () => {
     }
   });
 
+  it("holds the save until the discovery default weight is 1 to 65535 (#863)", async () => {
+    await mount({
+      ...initial,
+      service_discovery: {
+        provider: "dns_sd", dns_sd: { service_name: "orders", poll_interval_seconds: 30 }, default_weight: 0,
+      },
+    });
+    await save();
+    expect(submit).not.toHaveBeenCalled();
+    // The save opened the section, with the stored value still in the field.
+    expect(inputByLabel(ui.host, "Default Weight").value).toBe("0");
+    for (const value of ["0.5", "65536"]) {
+      await fill(inputByLabel(ui.host, "Default Weight"), value);
+      await save();
+      expect(submit, value).not.toHaveBeenCalled();
+      expect(inputByLabel(ui.host, "Default Weight").getAttribute("aria-invalid")).toBe("true");
+      expect(ui.host.textContent).toContain("Default weight must be a whole number from 1 to 65535");
+    }
+    for (const value of ["1", "65535"]) {
+      await fill(inputByLabel(ui.host, "Default Weight"), value);
+      await save();
+    }
+    expect(submit.mock.calls.map(([data]) => data.service_discovery?.default_weight)).toEqual([1, 65535]);
+  });
+
+  it("sends an untouched stored target weight exactly as it was read (#863)", async () => {
+    const targets = [{ host: "backend", port: 8080, weight: 0 }, { host: "backup", port: 8080, weight: 2 }];
+    await mount({ ...initial, targets });
+    expect(ui.host.textContent).toContain("weight 0");
+    await fill(inputByLabel(ui.host, "Name"), "Renamed");
+    await save();
+    expect(submit.mock.calls[0][0].targets).toEqual(targets);
+  });
+
   it("keeps an open target draft on its own target when another row is removed (#448)", async () => {
     const hosts = ["a", "b", "c", "d"];
     await mount({ ...initial, targets: hosts.map((host) => ({ host, port: 80, weight: 1 })) });

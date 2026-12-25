@@ -574,3 +574,100 @@ describe("guided configuration", () => {
     expect(checkbox.getAttribute("aria-describedby")?.split(" ")).toContain(alert!.id);
   });
 });
+
+describe("one parse per draft (#872)", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  // Keys in an order no serializer would choose, and one the view does not model.
+  const config = {
+    sync_mode: "local",
+    an_unmodelled_key: { z: 1, a: [2, null] },
+    limits: [{ scope: "default", requests_per_second: 400 }],
+    expose_headers: true,
+  };
+
+  async function fillTextarea(label: string, value: string) {
+    const field = host.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${label}"]`)!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(field, value);
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    return field;
+  }
+
+  function checkboxByLabel(label: string): HTMLInputElement {
+    return [...host.querySelectorAll("label")]
+      .find((entry) => entry.textContent?.trim() === label)!
+      .querySelector<HTMLInputElement>("input")!;
+  }
+
+  it("parses a raw draft once and nothing more on unrelated changes or save", async () => {
+    await renderForm("mcp_gateway", { mode: "aggregate_router" });
+    const parse = vi.spyOn(JSON, "parse");
+    // Indented as no serializer here does, so a clone's round trip never matches it.
+    const text = JSON.stringify({ mode: "aggregate_router", servers: { a: { url: "https://a.test" } } }, null, 4);
+    await fillTextarea("Plugin config JSON", text);
+    expect(parse.mock.calls.filter(([source]) => source === text)).toHaveLength(1);
+    parse.mockClear();
+    await act(async () => checkboxByLabel("Enabled").click());
+    await submit();
+    expect(parse.mock.calls.filter(([source]) => source === text)).toHaveLength(0);
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ enabled: false, config: JSON.parse(text) }),
+      undefined,
+    );
+  });
+
+  it("serializes a guided edit once, and only that edit", async () => {
+    await renderForm("rate_limiting", config);
+    const stringify = vi.spyOn(JSON, "stringify");
+    const configWrites = () => stringify.mock.calls.filter(
+      // Draft text is the indented form; a compact round trip is only a clone.
+      ([value, , indent]) =>
+        indent === 2 && typeof value === "object" && value !== null && "an_unmodelled_key" in value,
+    );
+    await act(async () => checkboxByLabel("Enabled").click());
+    expect(configWrites()).toHaveLength(0);
+    await type("Requests per second", "500");
+    expect(configWrites()).toHaveLength(1);
+  });
+
+  it("keeps text that does not parse exactly as typed, with its error", async () => {
+    await renderForm("key_auth", { key_location: "header:X-API-Key" });
+    await clickButton("Edit as JSON");
+    const broken = '{ "key_location":  "header:X-API-Key", ';
+    const field = await fillTextarea("Plugin config JSON", broken);
+    await submit();
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(field.value).toBe(broken);
+    expect(configJsonField().getAttribute("aria-invalid")).toBe("true");
+    expect(host.querySelector("#plugin-config-error")?.textContent).toBe("Invalid JSON");
+  });
+
+  it.each([
+    ["null", null],
+    ["[1]", [1]],
+  ])("submits a valid non-object draft %s as written", async (text, expected) => {
+    await renderForm("request_size_limiting", { max_bytes: 4096 });
+    await fillTextarea("Plugin config JSON", text);
+    await submit();
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ config: expected }), undefined);
+  });
+
+  it("keeps the text, its unknown keys and their order across editor switches and a guided edit", async () => {
+    await renderForm("rate_limiting", config);
+    await clickButton("Edit as JSON");
+    const compact = JSON.stringify(config);
+    await fillTextarea("Plugin config JSON", compact);
+    await clickButton("Guided fields");
+    await clickButton("Edit as JSON");
+    expect(configJsonField().value).toBe(compact);
+
+    await clickButton("Guided fields");
+    await type("Requests per second", "500");
+    await clickButton("Edit as JSON");
+    expect(configJsonField().value).toBe(
+      JSON.stringify({ ...config, limits: [{ scope: "default", requests_per_second: 500 }] }, null, 2),
+    );
+  });
+});

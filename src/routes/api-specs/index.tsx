@@ -4,7 +4,7 @@ import { useSearch } from '@tanstack/react-router';
 /* ------------------------------------------------------------------ */
 
 import { ReadState } from '@/components/shared/ReadState';
-import { resolveReadState } from '@/lib/readState';
+import { resolveReadState, type ReadQuery } from '@/lib/readState';
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
@@ -21,6 +21,7 @@ import { committedWriteMessage, getApiErrorMessage, getCommittedWrite } from "@/
 import {
   useApiSpecs,
   useAllApiSpecs,
+  useApiSpecsByProxy,
   useImportApiSpec,
   useUpdateApiSpec,
   useDeleteApiSpec,
@@ -80,17 +81,49 @@ export default function ApiSpecsPage() {
   const { scope } = useNamespace();
   const routeSearch = useSearch({ strict: false }) as Record<string, unknown>;
   const initialSpec = typeof routeSearch.spec === 'string' ? routeSearch.spec : '';
-  return <ApiSpecsWorkspace key={JSON.stringify([scope.namespace, initialSpec])} initialSpec={initialSpec} />;
+  const linkedProxy = typeof routeSearch.proxy === 'string' ? routeSearch.proxy : '';
+  return (
+    <ApiSpecsWorkspace
+      key={JSON.stringify([scope.namespace, initialSpec, linkedProxy])}
+      initialSpec={initialSpec}
+      linkedProxy={linkedProxy}
+    />
+  );
 }
 
-function ApiSpecsWorkspace({ initialSpec }: { initialSpec: string }) {
+function ApiSpecsWorkspace({ initialSpec, linkedProxy }: { initialSpec: string; linkedProxy: string }) {
   const { toast } = useToast();
   const { scope } = useNamespace();
   const [search, setSearch] = useState(initialSpec);
   const pagination = usePaginationParams();
   const searching = search.trim().length > 0;
   const pageQuery = useApiSpecs(pagination.paginationParams, !searching);
-  const allQuery = useAllApiSpecs(searching);
+  // A proxy's link names both the spec and its proxy, so one filtered read
+  // answers it. Editing the search box makes it an ordinary text search.
+  const linked = initialSpec.trim() !== "" && linkedProxy !== "";
+  const [linkOpen, setLinkOpen] = useState(linked);
+  const linkQuery = useApiSpecsByProxy(linkedProxy, linkOpen);
+  const linkedSpecs = linkQuery.data?.filter((spec) => spec.id === initialSpec) ?? [];
+  const linkSettled = linkQuery.fetchStatus === "idle";
+  const linkInconsistent = linkQuery.error instanceof apiSpecsApi.ApiSpecBindingInconsistentError;
+  // The proxy does not hold that spec (it was deleted, replaced or moved), or
+  // the gateway listed several for it: search the whole list by id instead of
+  // concluding anything about the spec from this proxy. Only a finished read
+  // says so, never cached data under a refresh or a failed one.
+  const linkMissed =
+    linked && linkSettled && (linkInconsistent || (linkQuery.isSuccess && linkedSpecs.length === 0));
+  const linkMissedAt = linkMissed
+    ? (linkInconsistent ? linkQuery.errorUpdatedAt : linkQuery.dataUpdatedAt)
+    : undefined;
+  const linkUnmatched = linkOpen && linkMissed;
+  const linkResolves = linkOpen && !linkMissed;
+  // The list must be read after the lookup it answers for, or it could still
+  // show a spec the lookup has just found gone. Editing the search keeps it.
+  const [editedListAfter, setEditedListAfter] = useState<number>();
+  const allQuery = useAllApiSpecs(
+    searching && !linkResolves,
+    linkOpen ? linkMissedAt : editedListAfter,
+  );
   const importSpec = useImportApiSpec();
   const updateSpec = useUpdateApiSpec();
   const deleteSpec = useDeleteApiSpec();
@@ -140,10 +173,24 @@ function ApiSpecsWorkspace({ initialSpec }: { initialSpec: string }) {
       ),
     [allQuery.data, pagination.limit, pagination.offset, search],
   );
-  const specs = searching ? searchPage.items : (pageQuery.data?.items ?? []);
-  const total = searching ? searchPage.total : (pageQuery.data?.total ?? 0);
-  const collectionQuery = searching ? allQuery : pageQuery;
-  const collectionAvailable = resolveReadState(collectionQuery) === 'loaded';
+  const specs = linkResolves
+    ? linkedSpecs
+    : searching ? searchPage.items : (pageQuery.data?.items ?? []);
+  const total = linkResolves
+    ? linkedSpecs.length
+    : searching ? searchPage.total : (pageQuery.data?.total ?? 0);
+  // A cached match under a refresh stays visible, but the spec may have moved to
+  // another proxy: nothing is replaced or deleted until the lookup settles.
+  const linkUnsettled = linkResolves && !linkSettled;
+  // While a cached answer without the spec is being refreshed, nothing is known.
+  const linkRefreshing = linkUnsettled && linkedSpecs.length === 0;
+  const collectionQuery: ReadQuery = linkRefreshing
+    ? {
+        data: undefined, isError: false, isLoading: true, isFetching: true,
+        dataUpdatedAt: 0, error: null, refetch: linkQuery.refetch,
+      }
+    : linkResolves ? linkQuery : searching ? allQuery : pageQuery;
+  const collectionAvailable = !linkUnsettled && resolveReadState(collectionQuery) === 'loaded';
 
   // Each opening is a new session, even when the same spec is reopened.
   const closeImport = () => {
@@ -312,11 +359,25 @@ function ApiSpecsWorkspace({ initialSpec }: { initialSpec: string }) {
         value={search}
         onChange={(value) => {
           setSearch(value);
+          if (linkOpen) {
+            setEditedListAfter(linkMissedAt);
+            setLinkOpen(false);
+          }
           pagination.setParams({ offset: 0, limit: pagination.limit });
         }}
         placeholder="Search by title, ID, proxy, or tag..."
         className="max-w-md"
       />
+
+      {linkUnmatched && !linkInconsistent && (
+        <p role="status" className="text-sm text-warning break-all">
+          Spec {initialSpec} is not bound to proxy {linkedProxy} in this namespace.
+          {linkQuery.data?.[0]
+            ? ` That proxy is bound to spec ${linkQuery.data[0].id}.`
+            : " That proxy has no bound spec."}{" "}
+          The list below is a search of every spec for this ID.
+        </p>
+      )}
 
       <ReadState queries={[collectionQuery]} label="API specs" optionalFeature>
         <Card padding="none" className="overflow-hidden">
@@ -364,7 +425,7 @@ function ApiSpecsWorkspace({ initialSpec }: { initialSpec: string }) {
                 <Button
                   variant="secondary"
                   size="sm"
-                  disabled={!canWrite.allowed}
+                  disabled={!canWrite.allowed || linkUnsettled}
                   onClick={() => void openReplace(spec)}
                 >
                   Replace
@@ -372,7 +433,7 @@ function ApiSpecsWorkspace({ initialSpec }: { initialSpec: string }) {
                 <Button
                   variant="ghost"
                   size="sm"
-                  disabled={!canWrite.allowed}
+                  disabled={!canWrite.allowed || linkUnsettled}
                   onClick={() => setDeleteTarget(spec)}
                   aria-label={`Delete spec ${spec.title ?? spec.id}`}
                   title="Delete spec"
@@ -388,7 +449,7 @@ function ApiSpecsWorkspace({ initialSpec }: { initialSpec: string }) {
 
         {total > 0 && (
           <PaginationControls
-            offset={pagination.offset}
+            offset={linkResolves ? 0 : pagination.offset}
             limit={pagination.limit}
             total={total}
             onChange={pagination.setParams}

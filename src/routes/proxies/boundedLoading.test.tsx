@@ -245,10 +245,8 @@ describe("bounded loading on ordinary navigation", () => {
     // 3,000 upstreams would have been 12 sequential pages under the old load.
     expect(catalogPages + rowReads).toBeLessThan(Math.ceil(UPSTREAM_COUNT / 250));
 
-    // The plugin summary stops at its budget instead of traversing 2,500.
-    const pluginPages = countOf(GET_API_PROXY_PLUGINS_CONFIG_PATTERN);
-    expect(pluginPages).toBeLessThanOrEqual(Math.ceil(SUMMARY_SCAN_BUDGET / 250));
-    expect(pluginPages * 250).toBeLessThan(PLUGIN_COUNT);
+    // The first plugin page reports 2,500, over the budget: no other is read.
+    expect(countOf(GET_API_PROXY_PLUGINS_CONFIG_PATTERN)).toBe(1);
   });
 
   it("reports an over-budget plugin count as unavailable, never as a smaller number", async () => {

@@ -1,23 +1,34 @@
 # Data loading and collection budgets
 
 Ordinary navigation must not download a whole namespace. This page covers what
-the admin API offers, how Foundry uses it, the measured request budgets, and
-what still needs upstream work.
+the paired gateway offers, what Foundry requests, the measured request budgets,
+and which gateway features Foundry has yet to adopt.
 
-## The constraint
+## What the gateway offers and what Foundry requests
 
-`GET /proxies`, `GET /upstreams`, `GET /consumers`, and `GET /plugins/config`
-accept only **`offset` and `limit`**. Ferrum Edge's `openapi.yaml` declares no
-`search`, `name`, `label`, or reference (`id in (…)`) parameter on them, and no
-bulk-resolve endpoint. The one filter is `proxy_id` on `GET /plugins/config`
-(Ferrum Edge v0.9.7, ferrum-edge#5726): an exact match, paginated over the
-matches, with `pagination.total` counting only the matches.
+The paired Ferrum Edge v1.2.0 accepts these query parameters on
+`GET /proxies`, `GET /upstreams`, `GET /consumers`, and `GET /plugins/config`:
 
-So when a view needs an answer the gateway will not compute ("which proxies
-match this text", "how many plugins run on this proxy"), Foundry either
-traverses the collection or says the answer is unavailable. It never invents
-query parameters, and it never presents a partial traversal as a complete
-answer.
+| Parameter | What the gateway does | Foundry |
+| --- | --- | --- |
+| `offset`, `limit` | Returns one page. `limit` defaults to 100 and is capped at 1,000 | Used for every list |
+| `q` | Searches a fixed set of fields per collection | Not requested |
+| `ids` | Resolves up to 100 ids in one request | Not requested |
+| `if_revision` | Answers `409` when the collection no longer has the `pagination.revision` of an earlier page | Not requested |
+| `proxy_id` (plugin configurations only) | Exact match, paginated over the matches; `pagination.total` counts only them | Used for one proxy's own configurations |
+| `applies_to_proxy` (plugin configurations only) | Lists the configurations in effect on one proxy | Not requested |
+
+Two other lists differ. `GET /namespaces` accepts only `offset` and `limit`.
+`GET /api-specs` caps a page at 200 and has its own filters, of which Foundry
+uses `proxy_id`.
+
+Not requesting `q`, `ids`, `if_revision`, and `applies_to_proxy` is Foundry's
+choice for now, not a gap in the gateway; see
+[the adoption plan](#post-100-adoption-of-edge-v101-list-capabilities). Until
+then, when a view needs an answer over a whole collection ("which proxies match
+this text", "how many plugins run on this proxy"), Foundry either traverses the
+collection or says the answer is unavailable. It never presents a partial
+traversal as a complete answer.
 
 ## Rules
 
@@ -50,22 +61,34 @@ answer.
    back one row and repeats the boundary record while another is skipped), so
    it fails the read instead of being deduplicated. Offset reads cannot prove
    more than that: the mirror interleaving (a delete before the cursor plus a
-   later-sorting insert) skips a record without repeating one, and is not
-   detectable until the gateway exposes a collection revision (see below).
+   later-sorting insert) skips a record without repeating one. On proxies,
+   upstreams, consumers, and plugin configurations the gateway's
+   `if_revision` detects it, but Foundry does not send that parameter yet
+   (see [below](#post-100-adoption-of-edge-v101-list-capabilities)). The
+   namespace registry and API-spec lists have no revision.
 
 ## Budgets
 
-`SUMMARY_SCAN_BUDGET` (2,000 records, `src/api/pagination.ts`) is where a
-*summary* column stops traversing and reports unavailable. It is not a cap on
-reads that must be complete.
+`SUMMARY_SCAN_BUDGET` (2,000 records, `src/api/pagination.ts`) is the largest
+collection a *summary* column reads. The first page reports the collection's
+total:
 
-`ALL_PAGE_SIZE` (250) is the page size for traversals and for the single
-catalog page a picker or reference resolver starts from.
+- **Above 2,000**, no other page is fetched, the rows of the first page are
+  not used, and the column shows `n/a`.
+- **At 2,000 or fewer**, pages are fetched until every record has arrived, and
+  the column shows the count.
+
+It is not a cap on reads that must be complete.
+
+`ALL_PAGE_SIZE` (250) is the page size for most traversals and for the single
+catalog page a picker or reference resolver starts from. The namespace list
+uses `NAMESPACE_PAGE_SIZE` (1,000) instead; see
+[Namespace selector](#namespace-selector).
 
 ## Measured
 
 `src/api/dataLoadingBudget.test.ts` drives the real `src/api/*` modules
-against a synthetic gateway that supports only `offset`/`limit`, at 500 records
+against a synthetic gateway that serves only `offset`/`limit`, at 500 records
 per collection (the supported envelope) and at 50,000 (the stress target), and
 fails if a budget is exceeded.
 
@@ -76,7 +99,7 @@ At **50,000 records per collection**:
 | Proxy list, first page (rows reference upstreams in the catalog page) | 2 | 68.7 KB |
 | Proxy list, deep page (every visible row references an upstream outside it) | 22 | 73.6 KB |
 | Open one proxy editor | 1 | 612 B |
-| Bounded plugin summary for the list column | 8 | 482 KB |
+| Bounded plugin summary for the list column | 1 | 59.8 KB |
 | *For comparison:* loading the whole upstream collection | **200** | **11.5 MB** |
 
 At **500 records per collection**: proxy list 2 requests, proxy editor 1,
@@ -96,14 +119,16 @@ the measured requests, bytes and in-process BFF request times are in
 ### Proxy list page
 
 - One `GET /proxies?offset&limit` for the visible page. A search term still
-  traverses; see [Still blocked](#still-blocked-on-ferrum-edge).
+  traverses; see
+  [the adoption plan](#post-100-adoption-of-edge-v101-list-capabilities).
 - Upstream names come from `useUpstreamReferences`. If the namespace's
   upstreams fit in one `GET /upstreams?limit=250`, that single request answers
   every row. Otherwise it reads one `GET /upstreams/{id}` per visible
   reference. A failed reference read shows the configured id with the name
   marked unavailable, and does not open the global error dialog.
-- The effective plugin count uses `listBoundedConfigs`. Over budget, the
-  column shows `n/a` with the reason in its tooltip, never a number from a
+- The effective plugin count uses `listBoundedConfigs`. When the first page
+  reports more than 2,000 plugin configurations, that is the only request, and
+  the column shows `n/a` with the reason in its tooltip, never a number from a
   partial traversal.
 
 ### Proxy detail page
@@ -190,6 +215,28 @@ page are resolved one id at a time, so they are labelled correctly, and a
 selection whose proxy no longer exists is labelled as such and can still be
 removed.
 
+### API Specs page
+
+The page fetches one page of specs; a search term traverses the list. A
+proxy's **Bound API specs** link carries both the spec id and the proxy id
+(`?spec=…&proxy=…`), so the page answers it with one
+`GET /api-specs?proxy_id=<id>` and shows the spec if its id matches. If that
+proxy now has no spec, or a different one, the page says so and searches the
+whole list for the spec id, which finds a spec that moved to another proxy. It
+decides this only from a finished lookup, and reads the list after it instead of
+reusing an older one. It also searches the list when the gateway returns several
+specs for the proxy. A failed lookup is shown as failed. Editing the search box
+starts an ordinary search.
+
+### Namespace selector
+
+`GET /namespaces` is read to completion in pages of 1,000 names, the most the
+gateway and the BFF return at once. For a namespace-scoped session the BFF
+scans the registry from the start for each page it is asked for, because it
+filters names to the session's grants before it paginates. Up to 1,000 granted
+names therefore cost one scan. Nothing is cached in the BFF after a scan
+finishes.
+
 ### TLS managed stores and ACME
 
 Managed TLS records and the ACME certificates, orders, and accounts panels each
@@ -199,8 +246,8 @@ polls every 15 seconds only while an order on that page can still change.
 
 ## Cancellation
 
-`listAll`, `list`, and `listBoundedConfigs` take an `AbortSignal`, and the
-Query hooks pass the one TanStack Query provides. A namespace switch abandons
+Traversals (`listAll`, `listBoundedConfigs`, the namespace list) take an
+`AbortSignal`, and the Query hooks pass the one TanStack Query provides. A namespace switch abandons
 the traversal running for the previous namespace: its remaining pages are never
 requested and nothing partial is cached.
 
@@ -238,6 +285,8 @@ deliberately defer adopting those parameters to 1.x minor releases (see
 | --- | --- |
 | Budget, incompleteness, cancellation, fail-closed checks | `src/api/pagination.test.ts` |
 | Request counts at 500 and 50,000 records | `src/api/dataLoadingBudget.test.ts` |
+| Namespace list request counts, consistency checks, cancellation | `src/api/namespaces.test.ts`, `src/hooks/useNamespaces.test.ts`, `server/proxy-registry.test.ts` |
+| A proxy's spec link is one filtered read; an unmatched link searches the list | `src/routes/proxies/ProxyApiSpecs.test.tsx` |
 | List and detail pages issue bounded requests; over-budget counts report unavailable | `src/routes/proxies/boundedLoading.test.tsx` |
 | One proxy's configurations come from the filtered set; an unfiltered answer is refused | `src/api/plugins.proxyFilter.test.ts`, `src/routes/proxies/boundedLoading.test.tsx` |
 | TLS and ACME collections request one server page and advance by server offset | `src/routes/tls/TlsWorkflows.test.tsx`, `src/hooks/useTls.test.tsx` |

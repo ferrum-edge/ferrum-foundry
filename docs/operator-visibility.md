@@ -50,7 +50,10 @@ The proxy detail page's Bound API specs card therefore works in two steps:
 - `apiSpecs.listByProxy(scope, proxyId)` reads metadata from
   `GET /api-specs?proxy_id=...`, checks there is at most one binding, and keeps
   the spec `id` separate from `proxy_id`. The card links to
-  `/api-specs?spec=<spec-id>`, which opens the searchable spec list at that ID.
+  `/api-specs?spec=<spec-id>&proxy=<proxy-id>`. The API Specs page then looks up
+  that proxy's binding with one filtered read and shows the spec if its ID
+  matches (see [data loading](data-loading.md#api-specs-page)). A plain
+  `/api-specs?spec=<spec-id>` is an ordinary search of every spec for that ID.
 - **View bound document** calls the by-proxy endpoint through
   `apiSpecs.getDocumentByProxy`, requesting YAML. Known non-admin roles see why
   they cannot open the raw document. A missing binding is reported separately

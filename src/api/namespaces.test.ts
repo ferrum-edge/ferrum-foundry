@@ -238,7 +238,7 @@ describe("namespace API requests", () => {
       new Response(
         JSON.stringify({
           data: ["ferrum", "production", "staging"],
-          pagination: { offset: 0, limit: 250, total: 3 },
+          pagination: { offset: 0, limit: 1000, total: 3 },
         }),
         { status: 200, headers: { "content-type": "application/json" } },
       );
@@ -246,7 +246,7 @@ describe("namespace API requests", () => {
     await expect(list(scope)).resolves.toEqual(["ferrum", "production", "staging"]);
     expect(captured[0].method).toBe("GET");
     expect(captured[0].url).toContain(
-      "/api/proxy/namespaces?offset=0&limit=250",
+      "/api/proxy/namespaces?offset=0&limit=1000",
     );
   });
 
@@ -259,11 +259,11 @@ describe("namespace API requests", () => {
           call === 1
             ? {
                 data: ["ferrum", "production"],
-                pagination: { offset: 0, limit: 250, total: 3 },
+                pagination: { offset: 0, limit: 1000, total: 3 },
               }
             : {
                 data: ["staging"],
-                pagination: { offset: 2, limit: 250, total: 3 },
+                pagination: { offset: 2, limit: 1000, total: 3 },
               },
         ),
         { status: 200, headers: { "content-type": "application/json" } },
@@ -272,7 +272,7 @@ describe("namespace API requests", () => {
 
     await expect(list(scope)).resolves.toEqual(["ferrum", "production", "staging"]);
     expect(captured).toHaveLength(2);
-    expect(captured[1].url).toContain("offset=2&limit=250");
+    expect(captured[1].url).toContain("offset=2&limit=1000");
   });
 
   it("list() rejects a namespace repeated across pages under an unchanged total", async () => {
@@ -282,14 +282,60 @@ describe("namespace API requests", () => {
       return new Response(
         JSON.stringify(
           call === 1
-            ? { data: ["ferrum", "production"], pagination: { offset: 0, limit: 250, total: 3 } }
-            : { data: ["production"], pagination: { offset: 2, limit: 250, total: 3 } },
+            ? { data: ["ferrum", "production"], pagination: { offset: 0, limit: 1000, total: 3 } }
+            : { data: ["production"], pagination: { offset: 2, limit: 1000, total: 3 } },
         ),
         { status: 200, headers: { "content-type": "application/json" } },
       );
     };
 
     await expect(list(scope)).rejects.toThrow("repeated resource");
+  });
+
+  it.each([
+    [251, 1],
+    [600, 1],
+    [1_000, 1],
+    [1_001, 2],
+  ])("list() reads %i names in %i request(s)", async (total, requests) => {
+    const names = Array.from({ length: total }, (_, i) => `ns-${String(i).padStart(4, "0")}`);
+    nextResponse = () => {
+      const query = new URL(captured.at(-1)!.url).searchParams;
+      const offset = Number(query.get("offset"));
+      const limit = Number(query.get("limit"));
+      return Response.json({
+        data: names.slice(offset, offset + limit),
+        pagination: { offset, limit, total },
+      });
+    };
+
+    await expect(list(scope)).resolves.toEqual(names);
+    expect(captured).toHaveLength(requests);
+  });
+
+  it("list() rejects a total that changes between pages", async () => {
+    nextResponse = () =>
+      Response.json(
+        captured.length === 1
+          ? { data: ["ferrum"], pagination: { offset: 0, limit: 1000, total: 2 } }
+          : { data: ["production"], pagination: { offset: 1, limit: 1000, total: 3 } },
+      );
+
+    await expect(list(scope)).rejects.toThrow("changed pagination total");
+  });
+
+  it("list() requests no further page once its signal aborts", async () => {
+    const controller = new AbortController();
+    nextResponse = () => {
+      controller.abort();
+      return Response.json({
+        data: ["ferrum"],
+        pagination: { offset: 0, limit: 1000, total: 2 },
+      });
+    };
+
+    await expect(list(scope, controller.signal)).rejects.toThrow();
+    expect(captured).toHaveLength(1);
   });
 
   it("list() refuses a bare array response as malformed", async () => {

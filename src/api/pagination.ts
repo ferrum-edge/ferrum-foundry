@@ -3,16 +3,24 @@ import type { PaginatedResponse } from "./types";
 export const ALL_PAGE_SIZE = 250;
 
 /**
+ * Page size of the namespace registry list: the most names Edge and the BFF
+ * return in one page. For a namespace-scoped session the BFF scans the
+ * registry from the start for every page it is asked for
+ * (`server/namespace-registry.ts`), so smaller pages repeat that scan. Rows
+ * here are bare names, so a full page stays small.
+ */
+export const NAMESPACE_PAGE_SIZE = 1_000;
+
+/**
  * How many records an ordinary list view will traverse before it stops and
  * says so.
  *
- * `GET /proxies`, `GET /upstreams`, and `GET /plugins/config` accept only
- * `offset` and `limit` — the admin API has no search, filter, or reference
- * query (see `docs/data-loading.md`). A view that needs a derived number over
- * a whole collection therefore has no bounded contract to ask for it, and the
- * only honest options are "traverse it" or "say you did not". This budget
- * picks the point where a summary column switches from the first to the
- * second. It is not a cap on correctness-critical reads: a view whose answer
+ * Foundry reads these collections with `offset` and `limit` only; the paired
+ * gateway's search, id and revision parameters are not used yet (see
+ * `docs/data-loading.md`). For a view that needs a derived number over a whole
+ * collection, the only honest options are therefore "traverse it" or "say you
+ * did not". This budget picks the point where a summary column switches from
+ * the first to the second. It is not a cap on correctness-critical reads: a view whose answer
  * is an authorization conclusion traverses the collection completely or
  * reports unknown, never a partial graph.
  */
@@ -25,6 +33,13 @@ export interface CollectOptions<T> {
    * rather than returned as if it were the whole collection.
    */
   budget?: number;
+  /**
+   * When the first page reports a total above `budget`, stop there and return
+   * no items (`complete: false`, with the reported total), even if that page
+   * holds the whole collection. For a caller that discards every row of an
+   * incomplete result. The first page is still validated like any other.
+   */
+  skipOverBudget?: boolean;
   /** Abort in-flight and pending pages; the returned promise rejects. */
   signal?: AbortSignal;
   /**
@@ -89,6 +104,7 @@ export async function collectBoundedPages<T>(
   for (;;) {
     options.signal?.throwIfAborted();
     const page = await fetchPage(offset, pageSize, options.signal);
+    options.signal?.throwIfAborted();
     // A body without the envelope (a bare array, say) is malformed, not a
     // complete collection.
     const pagination = page?.pagination;
@@ -122,19 +138,24 @@ export async function collectBoundedPages<T>(
     }
     items.push(...page.data);
 
-    if (items.length >= expectedTotal) {
-      if (items.length !== expectedTotal) {
-        throw new Error("Gateway returned more resources than its pagination total");
-      }
+    if (items.length > expectedTotal) {
+      throw new Error("Gateway returned more resources than its pagination total");
+    }
+    if (page.data.length === 0 && items.length < expectedTotal) {
+      throw new Error("Gateway pagination stopped advancing before completion");
+    }
+
+    // The total never changes during a traversal, so only page one gets here.
+    if (options.skipOverBudget && expectedTotal > budget) {
+      return { items: [], total: expectedTotal, complete: false };
+    }
+
+    if (items.length === expectedTotal) {
       return { items, total: expectedTotal, complete: true };
     }
 
     if (items.length >= budget) {
       return { items, total: expectedTotal, complete: false };
-    }
-
-    if (page.data.length === 0) {
-      throw new Error("Gateway pagination stopped advancing before completion");
     }
 
     offset += page.data.length;

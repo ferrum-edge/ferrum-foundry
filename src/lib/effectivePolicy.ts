@@ -342,6 +342,75 @@ function hasEntries(config: Record<string, unknown>, key: string): boolean {
   return Array.isArray(value) && value.length > 0;
 }
 
+/** The lists of one access_control configuration, arranged for one lookup per Consumer. */
+interface AclLists {
+  readonly deniedConsumers: ReadonlySet<string>;
+  /** Each denied group with its first position, since the first one configured is reported. */
+  readonly deniedGroups: ReadonlyMap<string, number>;
+  readonly allowedConsumers: ReadonlySet<string>;
+  readonly allowedGroups: ReadonlySet<string>;
+  readonly allowsExternal: boolean;
+}
+
+const aclListsCache = new WeakMap<Record<string, unknown>, AclLists>();
+
+/**
+ * The lists of `config`, read once per configuration object. Every proxy and
+ * Consumer evaluated against one plugin collection shares them; the collection
+ * is treated as immutable, as for {@link pluginAttachmentIndex}.
+ */
+function aclLists(config: Record<string, unknown>): AclLists {
+  const cached = aclListsCache.get(config);
+  if (cached) return cached;
+
+  const deniedGroups = new Map<string, number>();
+  stringList(config, "disallowed_groups").forEach((group, position) => {
+    if (!deniedGroups.has(group)) deniedGroups.set(group, position);
+  });
+  const built: AclLists = {
+    deniedConsumers: new Set(stringList(config, "disallowed_consumers")),
+    deniedGroups,
+    allowedConsumers: new Set(stringList(config, "allowed_consumers")),
+    allowedGroups: new Set(stringList(config, "allowed_groups")),
+    allowsExternal: hasEntries(config, "allowed_external_identities"),
+  };
+  aclListsCache.set(config, built);
+  return built;
+}
+
+/** The denied group `groups` holds that the configuration lists first. */
+function firstDeniedGroup(
+  groups: readonly string[],
+  deniedGroups: ReadonlyMap<string, number>,
+): string | undefined {
+  let first: string | undefined;
+  let firstPosition = Infinity;
+  for (const group of groups) {
+    const position = deniedGroups.get(group);
+    if (position !== undefined && position < firstPosition) {
+      first = group;
+      firstPosition = position;
+    }
+  }
+  return first;
+}
+
+/** The effective access_control plugins of one proxy, in chain order. */
+interface PreparedAcls {
+  readonly untriggered: readonly { readonly id: string; readonly lists: AclLists }[];
+  /** Whether any has a trigger, which leaves its part to the request. */
+  readonly conditional: boolean;
+}
+
+function prepareAcls(plugins: EffectivePlugin[]): PreparedAcls {
+  return {
+    untriggered: plugins
+      .filter((plugin) => plugin.trigger == null)
+      .map((plugin) => ({ id: plugin.id, lists: aclLists(plugin.config ?? {}) })),
+    conditional: plugins.some((plugin) => plugin.trigger != null),
+  };
+}
+
 /**
  * The access_control decision for a mapped Consumer, as Ferrum Edge v0.9.21
  * `authorize_identity` makes it: `disallowed_consumers`, then
@@ -353,58 +422,50 @@ function hasEntries(config: Record<string, unknown>, key: string): boolean {
  */
 function aclDecision(
   consumer: Consumer,
-  plugins: EffectivePlugin[],
+  { untriggered, conditional }: PreparedAcls,
 ): { denied: boolean; conditional: boolean; reasons: string[] } {
   const reasons: string[] = [];
-  const groups = new Set(consumer.acl_groups ?? []);
-  const conditionalPlugins = plugins.filter((plugin) => plugin.trigger != null);
+  const groups = consumer.acl_groups ?? [];
 
-  for (const plugin of plugins.filter((candidate) => candidate.trigger == null)) {
-    const config = plugin.config ?? {};
-    const deniedConsumers = stringList(config, "disallowed_consumers");
-    const deniedGroups = stringList(config, "disallowed_groups");
-    const allowedConsumers = stringList(config, "allowed_consumers");
-    const allowedGroups = stringList(config, "allowed_groups");
-    const allowsExternal = hasEntries(config, "allowed_external_identities");
-
-    if (deniedConsumers.includes(consumer.username)) {
+  for (const { id, lists } of untriggered) {
+    if (lists.deniedConsumers.has(consumer.username)) {
       return {
         denied: true,
-        conditional: conditionalPlugins.length > 0,
-        reasons: [`${plugin.id} explicitly denies consumer ${consumer.username}`],
+        conditional,
+        reasons: [`${id} explicitly denies consumer ${consumer.username}`],
       };
     }
-    const deniedGroup = deniedGroups.find((group) => groups.has(group));
+    const deniedGroup = firstDeniedGroup(groups, lists.deniedGroups);
     if (deniedGroup) {
       return {
         denied: true,
-        conditional: conditionalPlugins.length > 0,
-        reasons: [`${plugin.id} denies ACL group ${deniedGroup}`],
+        conditional,
+        reasons: [`${id} denies ACL group ${deniedGroup}`],
       };
     }
 
-    if (allowedConsumers.length > 0 || allowedGroups.length > 0 || allowsExternal) {
-      const usernameAllowed = allowedConsumers.includes(consumer.username);
-      const groupAllowed = allowedGroups.some((group) => groups.has(group));
-      if (!usernameAllowed && !groupAllowed) {
+    const { allowedConsumers, allowedGroups, allowsExternal } = lists;
+    if (allowedConsumers.size > 0 || allowedGroups.size > 0 || allowsExternal) {
+      const usernameAllowed = allowedConsumers.has(consumer.username);
+      if (!usernameAllowed && !groups.some((group) => allowedGroups.has(group))) {
         return {
           denied: true,
-          conditional: conditionalPlugins.length > 0,
+          conditional,
           reasons: [
-            allowedConsumers.length === 0 && allowedGroups.length === 0
-              ? `${plugin.id} allows only external identities (allowed_external_identities), so it refuses every Consumer`
-              : `${plugin.id} has an allow-list that does not match this consumer`,
+            allowedConsumers.size === 0 && allowedGroups.size === 0
+              ? `${id} allows only external identities (allowed_external_identities), so it refuses every Consumer`
+              : `${id} has an allow-list that does not match this consumer`,
           ],
         };
       }
-      reasons.push(`${plugin.id} allow-list matches`);
+      reasons.push(`${id} allow-list matches`);
     }
   }
 
-  if (conditionalPlugins.length > 0) {
+  if (conditional) {
     reasons.push("Request-dependent access-control trigger requires runtime evaluation");
   }
-  return { denied: false, conditional: conditionalPlugins.length > 0, reasons };
+  return { denied: false, conditional, reasons };
 }
 
 function hasCredential(consumer: Consumer, type: BuiltInCredentialType): boolean {
@@ -464,75 +525,98 @@ function streamAuthReason(authPlugins: EffectivePlugin[]): string | undefined {
   );
 }
 
+/**
+ * The access decision of one proxy as a function of the Consumer. Everything
+ * that does not depend on the Consumer is worked out here, once, so a policy
+ * evaluated for a whole collection does not repeat it per Consumer.
+ */
+function consumerAccessResolver(
+  proxy: Proxy,
+  effectivePlugins: EffectivePlugin[],
+): (consumer: Consumer) => ConsumerAccessResult {
+  const authPlugins = effectivePlugins.filter(isAuthPlugin);
+  if (authPlugins.length === 0) {
+    const { decision, reasons } = unidentifiedAccess(effectivePlugins);
+    return (consumer) => ({ consumer, decision, reasons: [...reasons] });
+  }
+
+  const acls = prepareAcls(effectivePlugins.filter(isAccessControl));
+  const local = authPlugins.flatMap((plugin) => {
+    const credential = LOCAL_AUTH_CREDENTIALS[plugin.plugin_name];
+    return credential ? [{ plugin, credential }] : [];
+  });
+  const external = authPlugins.filter((plugin) =>
+    EXTERNAL_AUTH_PLUGINS.has(plugin.plugin_name),
+  );
+  const externalNames = external.map((p) => p.plugin_name).join(", ");
+  const hasUnobservable = authPlugins.some((plugin) =>
+    UNOBSERVABLE_LOCAL_AUTH.has(plugin.plugin_name),
+  );
+  const hasTriggered = authPlugins.some((plugin) => plugin.trigger != null);
+  const first = authPlugins[0];
+  const orderReason = singleModeOrderReason(proxy, authPlugins);
+  const orderReasonWhenFirstMatches = singleModeOrderReason(proxy, authPlugins, true);
+
+  return (consumer) => {
+    const acl = aclDecision(consumer, acls);
+    if (acl.denied) {
+      return { consumer, decision: "denied", reasons: acl.reasons };
+    }
+
+    const matchingLocal = local
+      .filter(({ credential }) => hasCredential(consumer, credential))
+      .map(({ plugin }) => plugin);
+    const unknownLocal = matchingLocal.length === 0 && hasUnobservable;
+    const orderDependent =
+      first !== undefined && first.trigger == null && matchingLocal.includes(first)
+        ? orderReasonWhenFirstMatches
+        : orderReason;
+
+    if (matchingLocal.length === 0 && external.length === 0 && !unknownLocal) {
+      return {
+        consumer,
+        decision: "denied",
+        reasons: ["Consumer has no credential for an effective authentication plugin"],
+      };
+    }
+
+    if (unknownLocal || external.length > 0 || hasTriggered || acl.conditional || orderDependent) {
+      const reasons = [...acl.reasons];
+      if (unknownLocal) reasons.push(BASIC_AUTH_UNKNOWN_REASON);
+      if (external.length > 0) {
+        reasons.push(
+          `External identity mapping must be evaluated at request time (${externalNames})`,
+        );
+      }
+      if (hasTriggered) {
+        reasons.push("One or more authentication plugins have request-dependent triggers");
+      }
+      if (orderDependent) reasons.push(orderDependent);
+      if (matchingLocal.length > 0) {
+        reasons.push(
+          `Consumer has a matching local credential (${matchingLocal.map((p) => p.plugin_name).join(", ")})`,
+        );
+      }
+      return { consumer, decision: "conditional", reasons };
+    }
+
+    return {
+      consumer,
+      decision: "allowed",
+      reasons: [
+        ...acl.reasons,
+        `Matching credential for ${matchingLocal.map((plugin) => plugin.plugin_name).join(", ")}`,
+      ],
+    };
+  };
+}
+
 export function resolveConsumerAccess(
   proxy: Proxy,
   effectivePlugins: EffectivePlugin[],
   consumer: Consumer,
 ): ConsumerAccessResult {
-  const authPlugins = effectivePlugins.filter(isAuthPlugin);
-  if (authPlugins.length === 0) {
-    return { consumer, ...unidentifiedAccess(effectivePlugins) };
-  }
-
-  const acl = aclDecision(consumer, effectivePlugins.filter(isAccessControl));
-  if (acl.denied) {
-    return { consumer, decision: "denied", reasons: acl.reasons };
-  }
-
-  const matchingLocal = authPlugins.filter((plugin) => {
-    const credential = LOCAL_AUTH_CREDENTIALS[plugin.plugin_name];
-    return credential ? hasCredential(consumer, credential) : false;
-  });
-  const external = authPlugins.filter((plugin) =>
-    EXTERNAL_AUTH_PLUGINS.has(plugin.plugin_name),
-  );
-  const unknownLocal = matchingLocal.length === 0 && authPlugins.some((plugin) =>
-    UNOBSERVABLE_LOCAL_AUTH.has(plugin.plugin_name),
-  );
-  const triggered = authPlugins.filter((plugin) => plugin.trigger != null);
-  const first = authPlugins[0];
-  const orderDependent = singleModeOrderReason(
-    proxy,
-    authPlugins,
-    first !== undefined && first.trigger == null && matchingLocal.includes(first),
-  );
-
-  if (matchingLocal.length === 0 && external.length === 0 && !unknownLocal) {
-    return {
-      consumer,
-      decision: "denied",
-      reasons: ["Consumer has no credential for an effective authentication plugin"],
-    };
-  }
-
-  if (unknownLocal || external.length > 0 || triggered.length > 0 || acl.conditional || orderDependent) {
-    const reasons = [...acl.reasons];
-    if (unknownLocal) reasons.push(BASIC_AUTH_UNKNOWN_REASON);
-    if (external.length > 0) {
-      reasons.push(
-        `External identity mapping must be evaluated at request time (${external.map((p) => p.plugin_name).join(", ")})`,
-      );
-    }
-    if (triggered.length > 0) {
-      reasons.push("One or more authentication plugins have request-dependent triggers");
-    }
-    if (orderDependent) reasons.push(orderDependent);
-    if (matchingLocal.length > 0) {
-      reasons.push(
-        `Consumer has a matching local credential (${matchingLocal.map((p) => p.plugin_name).join(", ")})`,
-      );
-    }
-    return { consumer, decision: "conditional", reasons };
-  }
-
-  return {
-    consumer,
-    decision: "allowed",
-    reasons: [
-      ...acl.reasons,
-      `Matching credential for ${matchingLocal.map((plugin) => plugin.plugin_name).join(", ")}`,
-    ],
-  };
+  return consumerAccessResolver(proxy, effectivePlugins)(consumer);
 }
 
 export function analyzeProxyPolicy(
@@ -577,9 +661,7 @@ export function analyzeProxyPolicy(
     authPlugins,
     accessControlPlugins,
     configurationProblems,
-    consumers: consumers.map((consumer) =>
-      resolveConsumerAccess(proxy, effectivePlugins, consumer),
-    ),
+    consumers: consumers.map(consumerAccessResolver(proxy, effectivePlugins)),
     conditional: reasons.length > 0,
     reasons,
     evaluatedAt,

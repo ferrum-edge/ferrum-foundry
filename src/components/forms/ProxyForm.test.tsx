@@ -3,7 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mergeFormUpdatePayload } from "@/api/proxies";
 import type { Proxy, ProxyCreate } from "@/api/types";
-import { clearText, inputByLabel, inputByLabelOrNull, typeText } from "@/test/fields";
+import { clearText, inputByLabel, inputByLabelOrNull, pressKeys, typeText } from "@/test/fields";
 import { fill, selectOption } from "@/test/__tests__/harness";
 import { ProxyForm } from "./ProxyForm";
 
@@ -315,6 +315,173 @@ describe("ProxyForm numeric drafts (#402)", () => {
     const data = submitted();
     expect(data.circuit_breaker?.failure_threshold).toBe(7);
     expect(data.retry).toMatchObject({ max_retries: 0, backoff: { fixed: { delay_ms: 250 } } });
+  });
+});
+
+describe("ProxyForm status-code lists (#870)", () => {
+  const policyProxy: Proxy = {
+    ...httpProxy,
+    circuit_breaker: {
+      failure_threshold: 5,
+      success_threshold: 3,
+      timeout_seconds: 30,
+      failure_status_codes: [503],
+      half_open_max_requests: 1,
+      trip_on_connection_errors: true,
+    },
+    retry: {
+      max_retries: 3,
+      retryable_status_codes: [503],
+      retryable_methods: ["GET"],
+      backoff: { fixed: { delay_ms: 100 } },
+      retry_on_connect_failure: true,
+    },
+  };
+  const lists = [
+    {
+      section: "Circuit Breaker",
+      enable: "Enable circuit breaker",
+      label: "Failure Status Codes",
+      codes: (data: ProxyCreate) => data.circuit_breaker?.failure_status_codes,
+    },
+    {
+      section: "Retry",
+      enable: "Enable retry",
+      label: "Retryable Status Codes",
+      codes: (data: ProxyCreate) => data.retry?.retryable_status_codes,
+    },
+  ];
+  const enter = (field: HTMLInputElement) =>
+    act(async () => {
+      field.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }),
+      );
+    });
+
+  describe.each(lists)("$label", ({ section, enable, label, codes }) => {
+    it.each([
+      ["502, 5O4, 500", "5O4", "502, 504, 500", [503, 502, 504, 500]],
+      ["502, 600, 502", "600", "502, 502", [503, 502]],
+      ["502, 50.4", "50.4", "502", [503, 502]],
+    ])("holds the save on %j until it is corrected", async (pasted, bad, fixed, expected) => {
+      await renderForm(policyProxy);
+      await toggleSection(section);
+      const field = inputByLabel(host, label);
+      await fill(field, pasted);
+      await enter(field);
+      expect(field.value).toBe(pasted);
+      await save();
+      expect(submit).not.toHaveBeenCalled();
+      expect(field.getAttribute("aria-invalid")).toBe("true");
+      expect(host.textContent).toContain(`"${bad}" is not an HTTP status code (100-599)`);
+
+      await fill(field, fixed);
+      await enter(field);
+      expect(field.value).toBe("");
+      await save();
+      expect(codes(submitted())).toEqual(expected);
+    });
+
+    it("holds the save, and reopens the section, on bad text left in a collapsed section", async () => {
+      await renderForm(policyProxy);
+      await toggleSection(section);
+      await fill(inputByLabel(host, label), "5O4");
+      await toggleSection(section);
+      expect(inputByLabelOrNull(host, label)).toBeNull();
+      await save();
+      expect(submit).not.toHaveBeenCalled();
+      expect(inputByLabel(host, label).value).toBe("5O4");
+      expect(inputByLabel(host, label).getAttribute("aria-invalid")).toBe("true");
+    });
+
+    it("never joins a refused code to the next one typed", async () => {
+      await renderForm(policyProxy);
+      await toggleSection(section);
+      const field = inputByLabel(host, label);
+      await pressKeys(field, "0,502");
+      await save();
+      expect(submit).not.toHaveBeenCalled();
+      expect(field.value).toBe("0,502");
+      expect(host.textContent).toContain('"0" is not an HTTP status code');
+    });
+
+    it("counts the error in the summary only while it remains", async () => {
+      await renderForm({ ...policyProxy, backend_host: "" });
+      await toggleSection(section);
+      const field = inputByLabel(host, label);
+      await fill(field, "5O4");
+      await save();
+      expect(host.textContent).toContain("Fix 2 validation errors above");
+      await fill(field, "600");
+      expect(host.textContent).toContain('"600" is not an HTTP status code');
+      expect(host.textContent).toContain("Fix 2 validation errors above");
+      await fill(field, "504");
+      await enter(field);
+      expect(field.getAttribute("aria-invalid")).toBeNull();
+      expect(host.textContent).toContain("Fix 1 validation error above");
+    });
+
+    it("removes the summary with the last error", async () => {
+      await renderForm(policyProxy);
+      await toggleSection(section);
+      const field = inputByLabel(host, label);
+      await fill(field, "5O4");
+      await save();
+      expect(host.textContent).toContain("Fix 1 validation error above");
+      await fill(field, "504");
+      expect(host.textContent).not.toContain("validation error");
+    });
+
+    it.each([
+      {
+        how: "its policy is switched off",
+        hide: () => act(async () => inputByLabel(host, enable).click()),
+        restore: () => act(async () => inputByLabel(host, enable).click()),
+      },
+      {
+        how: "the scheme has no HTTP matchers",
+        hide: () => selectOption("Backend Scheme", "TCP (raw stream)"),
+        restore: () => selectOption("Backend Scheme", "HTTP (REST / gRPC / WebSocket)"),
+      },
+    ])("does not count the error while $how, and keeps the text", async ({ hide, restore }) => {
+      await renderForm(policyProxy);
+      await toggleSection(section);
+      await fill(inputByLabel(host, label), "5O4");
+      await save();
+      expect(host.textContent).toContain("Fix 1 validation error above");
+      await hide();
+      expect(inputByLabelOrNull(host, label)).toBeNull();
+      expect(host.textContent).not.toContain("validation error");
+      await restore();
+      expect(inputByLabel(host, label).value).toBe("5O4");
+      expect(inputByLabel(host, label).getAttribute("aria-invalid")).toBe("true");
+      expect(host.textContent).toContain("Fix 1 validation error above");
+    });
+
+    it("sends valid codes typed but not yet added", async () => {
+      await renderForm(policyProxy);
+      await toggleSection(section);
+      await fill(inputByLabel(host, label), "504, 503, 504");
+      await save();
+      expect(codes(submitted())).toEqual([503, 504]);
+    });
+  });
+
+  it("refuses circuit-breaker and retry numbers outside Edge's limits", async () => {
+    await renderForm(policyProxy);
+    await toggleSection("Circuit Breaker");
+    await toggleSection("Retry");
+    await fill(inputByLabel(host, "Failure Threshold"), "0");
+    await fill(inputByLabel(host, "Max Retries"), "101");
+    await save();
+    expect(submit).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("Failure threshold must be a whole number from 1 to 10000");
+    expect(host.textContent).toContain("Max retries must be a whole number from 0 to 100");
+    await fill(inputByLabel(host, "Failure Threshold"), "1");
+    await fill(inputByLabel(host, "Max Retries"), "100");
+    await save();
+    expect(submitted().circuit_breaker?.failure_threshold).toBe(1);
+    expect(submitted().retry?.max_retries).toBe(100);
   });
 });
 

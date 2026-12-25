@@ -22,6 +22,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `docs/release-notes/v1.2.0.md` now links to. The compatibility guide, README,
   getting started, starter README, and release-security docs no longer describe
   v1.2.0 as a pending candidate.
+- The namespace list is read in pages of 1,000 names instead of 250. For a
+  namespace-scoped session with up to 1,000 namespaces, the BFF now scans the
+  gateway's registry once per load (#867).
+- The proxy list makes one plugin request, not up to eight, in a namespace with
+  more than 2,000 plugin configurations. The Plugins column still shows `n/a`
+  (#866).
+- Opening an API spec from its proxy reads that proxy's spec only, not every
+  spec in the namespace. If the proxy no longer has that spec, the page says so
+  and searches the list for it (#871).
+- The Consumers tab of a proxy and the Matched Proxies tab of a consumer show
+  matches 50 at a time. The complete result is still evaluated and counted.
+  Changing the page returns focus to the results and announces the range (#873).
+- Consumer access for a proxy is worked out with its plugins and ACL lists
+  prepared once, not once per consumer. Decisions and reasons are unchanged
+  (#869).
+- The plugin form parses a configuration draft once, and a guided edit is
+  written once (#872). The metrics route table parses only the request latency
+  it shows (#868).
 
 ### Fixed
 
@@ -42,6 +60,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   direct restore on standalone MongoDB also needs `confirm=true`.
 - The compatibility guide and record say that the `redis_key_prefix` rule binds
   namespace-bounded operators, not admins.
+- Upstream target weights and the service-discovery default weight must be whole
+  numbers from 1 to 65535, as Ferrum Edge requires. Before, the form accepted 0
+  and larger values, which Edge refuses (#863).
+- A mistyped status code in a proxy's retry or circuit-breaker list stays in the
+  field with an error and blocks the save. Before, it was dropped without
+  notice. The other circuit-breaker and retry numbers are checked against Edge's
+  limits too, so a stored value outside them must be corrected before the proxy
+  can be saved (#870).
+- Getting started no longer sends production users to the demo backend. It marks
+  the walkthrough as demo-only and explains how to use and verify your own
+  gateway and backend (#864).
+- The data-loading guide lists the query parameters that the paired gateway
+  accepts and which of them Foundry sends (#865).
 
 ## [1.2.0] - 2026-12-22
 

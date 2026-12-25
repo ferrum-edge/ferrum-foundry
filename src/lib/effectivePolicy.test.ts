@@ -1045,3 +1045,175 @@ describe("chain order and authentication mode (Ferrum Edge v0.9.21)", () => {
     }
   });
 });
+
+describe("access decisions prepared once per policy (#869)", () => {
+  const strings = (config: Record<string, unknown>, key: string): string[] => {
+    const value = config[key];
+    return Array.isArray(value)
+      ? value.filter((item): item is string => typeof item === "string")
+      : [];
+  };
+
+  /**
+   * The ACL decision as it was made before the lists were prepared: every list
+   * read and scanned per Consumer, in configuration order. `null` admits.
+   */
+  function referenceAclDenial(acls: PluginConfig[], subject: Consumer): string | null {
+    const groups = subject.acl_groups ?? [];
+    for (const { id, config } of acls.filter((entry) => entry.trigger == null)) {
+      if (strings(config, "disallowed_consumers").includes(subject.username)) {
+        return `${id} explicitly denies consumer ${subject.username}`;
+      }
+      const denied = strings(config, "disallowed_groups").find((group) => groups.includes(group));
+      if (denied) return `${id} denies ACL group ${denied}`;
+      const consumers = strings(config, "allowed_consumers");
+      const allowedGroups = strings(config, "allowed_groups");
+      const external = config.allowed_external_identities;
+      const allowsExternal = Array.isArray(external) && external.length > 0;
+      if (consumers.length === 0 && allowedGroups.length === 0 && !allowsExternal) continue;
+      if (consumers.includes(subject.username)) continue;
+      if (allowedGroups.some((group) => groups.includes(group))) continue;
+      return consumers.length === 0 && allowedGroups.length === 0
+        ? `${id} allows only external identities (allowed_external_identities), so it refuses every Consumer`
+        : `${id} has an allow-list that does not match this consumer`;
+    }
+    return null;
+  }
+
+  const trigger = { when: { match: { path: { prefix: ["/admin"] } } } };
+  const key = { keyauth: [{ key: "[REDACTED]" }] };
+  const subjects = [
+    consumer("1", "alice", [], key),
+    consumer("2", "bob", ["operators"], key),
+    consumer("3", "carol", ["contractors", "suspended", "operators"], key),
+    consumer("4", "dave", ["suspended", "contractors"], key),
+    consumer("5", "erin", ["", "operators"], key),
+    consumer("6", "", [], key),
+    consumer("7", "frank", ["operators"], {}),
+    consumer("8", "grace", ["operators"], { jwt: [{ secret: "[REDACTED]" }] }),
+    { ...consumer("9", "heidi", [], key), acl_groups: undefined as unknown as string[] },
+  ];
+  const aclSets: PluginConfig[][] = [
+    [],
+    [plugin("a", "access_control", "global", { allowed_consumers: ["alice", "alice", 7, null] })],
+    [plugin("a", "access_control", "global", { allowed_groups: ["operators"] })],
+    [plugin("a", "access_control", "global", {
+      allowed_groups: ["operators"],
+      disallowed_groups: ["suspended", "contractors", "suspended"],
+      disallowed_consumers: ["bob"],
+    })],
+    // Entries with no name: Edge refuses them, but a stored one must not
+    // change what is reported for anybody.
+    [plugin("a", "access_control", "global", { disallowed_groups: ["", "operators"] })],
+    [plugin("a", "access_control", "global", { allowed_consumers: [""], allowed_groups: [""] })],
+    [plugin("a", "access_control", "global", { allowed_external_identities: ["ext"] })],
+    [plugin("a", "access_control", "global", { allowed_consumers: "alice", allowed_groups: [] })],
+    [plugin("a", "access_control", "global", { disallowed_consumers: ["alice"] }, { trigger })],
+    [
+      plugin("a", "access_control", "global", { allowed_groups: ["operators"] }),
+      plugin("b", "access_control", "global", { disallowed_groups: ["contractors"] }, { trigger }),
+      plugin("c", "access_control", "global", { disallowed_consumers: ["bob"] }),
+    ],
+    [
+      plugin("a", "access_control", "global", { disallowed_groups: ["operators"] }, { enabled: false }),
+      plugin("b", "access_control", "global", { disallowed_consumers: ["alice"] }),
+    ],
+  ];
+
+  it("decides every ACL shape as a per-consumer scan does", () => {
+    for (const [index, acls] of aclSets.entries()) {
+      const analysis = analyzeProxyPolicy(
+        proxy({ plugins: [] }),
+        [plugin("auth", "key_auth", "global"), ...acls],
+        subjects,
+      );
+      const enabled = acls.filter((entry) => entry.enabled);
+      const triggered = enabled.some((entry) => entry.trigger != null);
+      analysis.consumers.forEach((result, position) => {
+        const subject = subjects[position]!;
+        const at = `ACL set ${index}, consumer ${subject.id}`;
+        const denial = referenceAclDenial(enabled, subject);
+        const hasKey = subject.credentials?.keyauth !== undefined;
+        expect(result.consumer, at).toBe(subject);
+        if (denial !== null) {
+          expect(result, at).toMatchObject({ decision: "denied", reasons: [denial] });
+        } else if (!hasKey) {
+          expect(result, at).toMatchObject({
+            decision: "denied",
+            reasons: ["Consumer has no credential for an effective authentication plugin"],
+          });
+        } else {
+          expect(result.decision, at).toBe(triggered ? "conditional" : "allowed");
+        }
+      });
+    }
+  });
+
+  it("gives a consumer the same answer alone as among others, in every authentication mode", () => {
+    const authSets: PluginConfig[][] = [
+      [],
+      [plugin("custom", "acme_identity", "global")],
+      [plugin("k", "key_auth", "global"), plugin("j", "jwt_auth", "global")],
+      [plugin("k", "key_auth", "global", {}, { trigger })],
+      [plugin("b", "basic_auth", "global"), plugin("k", "key_auth", "global")],
+      [plugin("o", "oauth2_introspection", "global"), plugin("j", "jwt_auth", "global")],
+    ];
+    for (const auth_mode of ["single", "multi"] as const) {
+      for (const auth of authSets) {
+        for (const acls of aclSets) {
+          const target = proxy({ plugins: [], auth_mode });
+          const together = analyzeProxyPolicy(target, [...auth, ...acls], subjects).consumers;
+          const alone = subjects.map(
+            (subject) => analyzeProxyPolicy(target, [...auth, ...acls], [subject]).consumers[0],
+          );
+          expect(together).toEqual(alone);
+        }
+      }
+    }
+  });
+
+  it("explains a conditional match in a fixed order", () => {
+    const [result] = analyzeProxyPolicy(proxy({ plugins: [] }), [
+      plugin("a", "access_control", "global", { allowed_groups: ["operators"] }),
+      plugin("b", "access_control", "global", { disallowed_consumers: ["bob"] }, { trigger }),
+      plugin("j", "jwt_auth", "global", {}, { trigger, priority_override: 1 }),
+      plugin("k", "key_auth", "global", {}, { priority_override: 2 }),
+      plugin("o", "oauth2_introspection", "global", {}, { priority_override: 3 }),
+    ], [subjects[1]!]).consumers;
+    expect(result).toMatchObject({
+      decision: "conditional",
+      reasons: [
+        "a allow-list matches",
+        "Request-dependent access-control trigger requires runtime evaluation",
+        "External identity mapping must be evaluated at request time (oauth2_introspection)",
+        "One or more authentication plugins have request-dependent triggers",
+        expect.stringContaining("they run in the order jwt_auth, key_auth, oauth2_introspection"),
+        "Consumer has a matching local credential (key_auth)",
+      ],
+    });
+  });
+
+  it("reads a large allow-list once for every consumer and proxy", () => {
+    let reads = 0;
+    const names = Array.from({ length: 1_000 }, (_, index) => `user-${index}`);
+    const plugins = [
+      plugin("auth", "key_auth", "global"),
+      plugin("acl", "access_control", "global", {
+        get allowed_consumers() {
+          reads += 1;
+          return names;
+        },
+      }),
+    ];
+    const many = Array.from({ length: 2_000 }, (_, index) =>
+      consumer(String(index), `user-${index}`, [], key),
+    );
+    for (const id of ["p1", "p2"]) {
+      const { consumers } = analyzeProxyPolicy(proxy({ id, plugins: [] }), plugins, many);
+      expect(consumers.filter((entry) => entry.decision === "allowed")).toHaveLength(1_000);
+      expect(consumers[999]?.decision).toBe("allowed");
+      expect(consumers[1_000]?.decision).toBe("denied");
+    }
+    expect(reads).toBe(1);
+  });
+});

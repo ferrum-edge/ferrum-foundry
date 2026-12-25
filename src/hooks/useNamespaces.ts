@@ -54,7 +54,7 @@ export function useNamespaces() {
   const { scope } = useNamespace();
   return useQuery({
     queryKey: ["namespaces"],
-    queryFn: () => namespaces.list(queryScope(scope)),
+    queryFn: ({ signal }) => namespaces.list(queryScope(scope), signal),
     refetchOnWindowFocus: false,
   });
 }
