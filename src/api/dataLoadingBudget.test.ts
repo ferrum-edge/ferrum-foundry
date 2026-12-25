@@ -5,8 +5,8 @@
 /**
  * A repeatable fixture at two sizes — the initially supported envelope and the
  * 50,000-record stress target — driving the shipped API modules through a
- * stubbed gateway that serves only `offset`/`limit`, exactly like the admin
- * API does.
+ * stubbed gateway that serves only `offset`/`limit`, the parameters Foundry
+ * sends.
  *
  * What this measures is **request counts and response bytes**. That is the
  * thing a budget can fail closed on, and it is the thing the issue's
@@ -207,9 +207,8 @@ describe("navigation request budgets", () => {
     expect(detail.requests).toBe(1);
 
     const summary = await measure(() => plugins.listBoundedConfigs(scope));
-    expect(summary.requests).toBeLessThanOrEqual(
-      Math.ceil(SUMMARY_SCAN_BUDGET / ALL_PAGE_SIZE),
-    );
+    // The first page reports the total, so an over-budget summary stops there.
+    expect(summary.requests).toBe(1);
 
     // Response volume, not just request count: a page of rows plus one catalog
     // page is a small fraction of the collection it used to download.
@@ -225,8 +224,21 @@ describe("navigation request budgets", () => {
 
     expect(summary.complete).toBe(false);
     expect(summary.total).toBe(STRESS_SIZE);
-    expect(summary.items.length).toBeLessThan(STRESS_SIZE);
+    expect(summary.items).toEqual([]);
   }, 30_000);
+
+  it.each([
+    [SUMMARY_SCAN_BUDGET - 1, 8, true],
+    [SUMMARY_SCAN_BUDGET, 8, true],
+    [SUMMARY_SCAN_BUDGET + 1, 1, false],
+  ])("summarizes %i configurations in %i requests (complete: %s)", async (size, requests, complete) => {
+    installGateway(size);
+    const summary = await plugins.listBoundedConfigs(scope);
+
+    expect(log).toHaveLength(requests);
+    expect(summary).toMatchObject({ total: size, complete });
+    expect(summary.items).toHaveLength(complete ? size : 0);
+  });
 
   it("still traverses completely when the answer must be complete", async () => {
     installGateway(SUPPORTED_SIZE);
