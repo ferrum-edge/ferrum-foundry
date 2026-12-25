@@ -68,7 +68,7 @@ export function useApiSpecsByProxy(proxyId: string, enabled = true) {
   const { scope } = useNamespace();
   return useQuery({
     queryKey: ['apiSpecs', scope.namespace, 'byProxy', proxyId],
-    queryFn: () => apiSpecs.listByProxy(queryScope(scope), proxyId),
+    queryFn: ({ signal }) => apiSpecs.listByProxy(queryScope(scope), proxyId, signal),
     enabled: enabled && !!proxyId,
     retry: false,
   });
@@ -84,10 +84,15 @@ export function useApiSpecDocumentByProxy(proxyId: string, enabled: boolean) {
   });
 }
 
-export function useAllApiSpecs(enabled = true) {
+/**
+ * Every API spec in the namespace. `readAfter` is when another read answered
+ * something a list read earlier could contradict: such a list is not reused,
+ * and this one loads after it.
+ */
+export function useAllApiSpecs(enabled = true, readAfter?: number) {
   const { scope } = useNamespace();
   return useQuery({
-    queryKey: ["apiSpecs", scope.namespace, "all"],
+    queryKey: ["apiSpecs", scope.namespace, "all", ...(readAfter === undefined ? [] : [readAfter])],
     queryFn: ({ signal }) => apiSpecs.listAll(queryScope(scope), signal),
     enabled,
     retry: false,

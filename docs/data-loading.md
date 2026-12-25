@@ -223,9 +223,10 @@ proxy's **Bound API specs** link carries both the spec id and the proxy id
 `GET /api-specs?proxy_id=<id>` and shows the spec if its id matches. If that
 proxy now has no spec, or a different one, the page says so and searches the
 whole list for the spec id, which finds a spec that moved to another proxy. It
-also searches the list when the gateway returns several specs for the proxy. A
-failed lookup is shown as unavailable. Editing the search box starts an
-ordinary search.
+decides this only from a finished lookup, and reads the list after it instead of
+reusing an older one. It also searches the list when the gateway returns several
+specs for the proxy. A failed lookup is shown as failed. Editing the search box
+starts an ordinary search.
 
 ### Namespace selector
 

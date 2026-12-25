@@ -4,7 +4,7 @@ import { useSearch } from '@tanstack/react-router';
 /* ------------------------------------------------------------------ */
 
 import { ReadState } from '@/components/shared/ReadState';
-import { resolveReadState } from '@/lib/readState';
+import { resolveReadState, type ReadQuery } from '@/lib/readState';
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
@@ -100,18 +100,30 @@ function ApiSpecsWorkspace({ initialSpec, linkedProxy }: { initialSpec: string; 
   const pageQuery = useApiSpecs(pagination.paginationParams, !searching);
   // A proxy's link names both the spec and its proxy, so one filtered read
   // answers it. Editing the search box makes it an ordinary text search.
-  const [linkOpen, setLinkOpen] = useState(initialSpec.trim() !== "" && linkedProxy !== "");
+  const linked = initialSpec.trim() !== "" && linkedProxy !== "";
+  const [linkOpen, setLinkOpen] = useState(linked);
   const linkQuery = useApiSpecsByProxy(linkedProxy, linkOpen);
   const linkedSpecs = linkQuery.data?.filter((spec) => spec.id === initialSpec) ?? [];
+  const linkSettled = linkQuery.fetchStatus === "idle";
+  const linkInconsistent = linkQuery.error instanceof apiSpecsApi.ApiSpecBindingInconsistentError;
   // The proxy does not hold that spec (it was deleted, replaced or moved), or
   // the gateway listed several for it: search the whole list by id instead of
-  // concluding anything about the spec from this proxy.
-  const linkUnmatched =
-    linkOpen &&
-    (linkQuery.error instanceof apiSpecsApi.ApiSpecBindingInconsistentError ||
-      (linkQuery.data !== undefined && linkedSpecs.length === 0));
-  const linkResolves = linkOpen && !linkUnmatched;
-  const allQuery = useAllApiSpecs(searching && !linkResolves);
+  // concluding anything about the spec from this proxy. Only a finished read
+  // says so, never cached data under a refresh or a failed one.
+  const linkMissed =
+    linked && linkSettled && (linkInconsistent || (linkQuery.isSuccess && linkedSpecs.length === 0));
+  const linkMissedAt = linkMissed
+    ? (linkInconsistent ? linkQuery.errorUpdatedAt : linkQuery.dataUpdatedAt)
+    : undefined;
+  const linkUnmatched = linkOpen && linkMissed;
+  const linkResolves = linkOpen && !linkMissed;
+  // The list must be read after the lookup it answers for, or it could still
+  // show a spec the lookup has just found gone. Editing the search keeps it.
+  const [editedListAfter, setEditedListAfter] = useState<number>();
+  const allQuery = useAllApiSpecs(
+    searching && !linkResolves,
+    linkOpen ? linkMissedAt : editedListAfter,
+  );
   const importSpec = useImportApiSpec();
   const updateSpec = useUpdateApiSpec();
   const deleteSpec = useDeleteApiSpec();
@@ -167,7 +179,14 @@ function ApiSpecsWorkspace({ initialSpec, linkedProxy }: { initialSpec: string; 
   const total = linkResolves
     ? linkedSpecs.length
     : searching ? searchPage.total : (pageQuery.data?.total ?? 0);
-  const collectionQuery = linkResolves ? linkQuery : searching ? allQuery : pageQuery;
+  // While a cached answer without the spec is being refreshed, nothing is known.
+  const linkRefreshing = linkResolves && !linkSettled && linkedSpecs.length === 0;
+  const collectionQuery: ReadQuery = linkRefreshing
+    ? {
+        data: undefined, isError: false, isLoading: true, isFetching: true,
+        dataUpdatedAt: 0, error: null, refetch: linkQuery.refetch,
+      }
+    : linkResolves ? linkQuery : searching ? allQuery : pageQuery;
   const collectionAvailable = resolveReadState(collectionQuery) === 'loaded';
 
   // Each opening is a new session, even when the same spec is reopened.
@@ -337,14 +356,17 @@ function ApiSpecsWorkspace({ initialSpec, linkedProxy }: { initialSpec: string; 
         value={search}
         onChange={(value) => {
           setSearch(value);
-          setLinkOpen(false);
+          if (linkOpen) {
+            setEditedListAfter(linkMissedAt);
+            setLinkOpen(false);
+          }
           pagination.setParams({ offset: 0, limit: pagination.limit });
         }}
         placeholder="Search by title, ID, proxy, or tag..."
         className="max-w-md"
       />
 
-      {linkUnmatched && !linkQuery.isError && (
+      {linkUnmatched && !linkInconsistent && (
         <p role="status" className="text-sm text-warning break-all">
           Spec {initialSpec} is not bound to proxy {linkedProxy} in this namespace.
           {linkQuery.data?.[0]

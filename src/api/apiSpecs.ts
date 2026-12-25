@@ -109,8 +109,12 @@ export class ApiSpecBindingInconsistentError extends Error {
  * not a list or a metadata record, and does not carry the spec UUID.
  * (namespace, proxy_id) is unique upstream. Never substitute proxy_id for id.
  */
-export async function listByProxy(scope: NamespaceScope, proxyId: string): Promise<ApiSpecSummary[]> {
-  const page = await list(scope, { proxy_id: proxyId, offset: 0, limit: 2 });
+export async function listByProxy(
+  scope: NamespaceScope,
+  proxyId: string,
+  signal?: AbortSignal,
+): Promise<ApiSpecSummary[]> {
+  const page = await list(scope, { proxy_id: proxyId, offset: 0, limit: 2 }, signal);
   if (!Array.isArray(page.items) || page.total !== page.items.length || page.items.length > 1 ||
       page.offset !== 0 || page.next_offset !== null ||
       page.items.some(item => !item || typeof item.id !== 'string' || !item.id || item.proxy_id !== proxyId)) {

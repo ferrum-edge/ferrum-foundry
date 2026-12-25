@@ -38,6 +38,8 @@ let finishA: (response: Response) => void;
 let pendingDocument: boolean;
 let documentMissing: boolean;
 let finishDocument: (response: Response) => void;
+let holdList: boolean;
+let finishList: (response: Response) => void;
 // The whole spec list per namespace, for tests that open the API Specs page;
 // null answers every list from `bindings`.
 let inventory: Record<string, ReturnType<typeof summary>[]> | null;
@@ -60,7 +62,7 @@ const bindings = (ns: string) => ({ items: [summary(ns)], total: 1, limit: 2, of
 beforeEach(() => {
   namespace = 'tenant-a'; role = 'admin'; requests = []; bindingStatus = 200; noBinding = false;
   pendingA = false; pendingDocument = false; documentMissing = false; finishA = () => {}; finishDocument = () => {};
-  inventory = null;
+  inventory = null; holdList = false; finishList = () => {};
   harness = createHarness();
   stubFetch(request => {
     requests.push(request);
@@ -74,6 +76,7 @@ beforeEach(() => {
       if (bindingStatus !== 200) return Response.json({ error: 'Unavailable' }, { status: bindingStatus });
       if (inventory) {
         const proxyId = url.searchParams.get('proxy_id');
+        if (holdList && proxyId === null) return new Promise<Response>(resolve => { finishList = resolve; });
         const matches = (inventory[ns] ?? []).filter(spec => proxyId === null || spec.proxy_id === proxyId);
         const offset = Number(url.searchParams.get('offset'));
         const limit = Math.min(Number(url.searchParams.get('limit')), 200); // Edge's cap
@@ -169,7 +172,7 @@ describe('proxy bound-spec visibility', () => {
     expect(harness.host.textContent).not.toContain('No API spec is bound');
   });
 
-  it('does not render a late metadata response from the old namespace', async () => {
+  it('abandons a metadata read when the namespace changes', async () => {
     pendingA = true;
     await mount();
     await settle(() => expect(requests.some(r => new URL(r.url).pathname.endsWith('/api-specs'))).toBe(true));
@@ -177,7 +180,8 @@ describe('proxy bound-spec visibility', () => {
     await switchNamespace('tenant-b');
     await settle(() => expect(harness.host.textContent).toContain('API tenant-b'));
     await act(async () => finishA(Response.json(bindings('tenant-a'))));
-    await settle(() => expect(harness.client.getQueryData(['apiSpecs', 'tenant-a', 'byProxy', 'shared'])).toBeDefined());
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+    expect(harness.client.getQueryData(['apiSpecs', 'tenant-a', 'byProxy', 'shared'])).toBeUndefined();
     expect(harness.host.textContent).not.toContain('API tenant-a');
   });
 
@@ -267,5 +271,67 @@ describe('API Specs page opened from a proxy link', () => {
     expect(text()).toContain('That proxy is bound to spec spec-tenant-b.');
     expect(text()).not.toContain('API tenant-a');
     expect(listReads()).toEqual([['tenant-a', 'shared'], ['tenant-b', 'shared'], ['tenant-b', null]]);
+  });
+
+  const lookupKey = ['apiSpecs', 'tenant-a', 'byProxy', 'shared'];
+  const seedOutdatedLookup = () =>
+    harness.client.setQueryData(lookupKey, [], { updatedAt: Date.now() - 60_000 });
+
+  it('waits for the refresh of an outdated empty lookup before concluding anything', async () => {
+    seedOutdatedLookup();
+    inventory = { 'tenant-a': [...others, bound] };
+    pendingA = true;
+    await mountAt(link);
+    await settle(() => expect(listReads()).toHaveLength(1));
+    expect(text()).not.toContain('is not bound');
+    expect(text()).not.toContain('No matching specs');
+    await act(async () => finishA(Response.json(bindings('tenant-a'))));
+    await settle(() => expect(text()).toContain('API tenant-a'));
+    expect(text()).not.toContain('is not bound');
+    expect(listReads()).toEqual([['tenant-a', 'shared']]);
+  });
+
+  it('shows a failed refresh of an outdated empty lookup as failed', async () => {
+    seedOutdatedLookup();
+    bindingStatus = 503;
+    await mountAt(link);
+    await settle(() => expect(text()).toContain('API specs could not refresh'));
+    expect(text()).not.toContain('is not bound');
+    expect(text()).not.toContain('No matching specs');
+    expect(listReads()).toEqual([['tenant-a', 'shared']]);
+  });
+
+  it('does not show a deleted spec from a list read before the lookup', async () => {
+    // As in the app: a cached list younger than 30 seconds is not refetched.
+    harness.client.setDefaultOptions({ queries: { retry: false, staleTime: 30_000 } });
+    harness.client.setQueryData(['apiSpecs', 'tenant-a', 'all'], [bound]);
+    inventory = { 'tenant-a': [] };
+    holdList = true;
+    await mountAt(link);
+    await settle(() => expect(listReads()).toEqual([['tenant-a', 'shared'], ['tenant-a', null]]));
+    expect(text()).toContain('is not bound to proxy shared');
+    expect(text()).not.toContain('API tenant-a');
+    expect(text()).not.toContain('No matching specs');
+    await act(async () => finishList(Response.json({ items: [], total: 0, limit: 200, offset: 0, next_offset: null })));
+    await settle(() => expect(text()).toContain('No matching specs'));
+    expect(text()).not.toContain('API tenant-a');
+  });
+
+  it('stops the lookup when the namespace changes, so its late error is dropped', async () => {
+    inventory = { 'tenant-b': [summary('tenant-b')] };
+    pendingA = true;
+    await mountAt(link);
+    await settle(() => expect(listReads()).toHaveLength(1));
+    const lookup = vi.mocked(fetch).mock.calls
+      .map(([request]) => request as Request)
+      .find(request => new URL(request.url).pathname.endsWith('/api-specs'))!;
+    expect(lookup.signal.aborted).toBe(false);
+    await switchNamespace('tenant-b');
+    await settle(() => expect(text()).toContain('That proxy is bound to spec spec-tenant-b.'));
+    expect(lookup.signal.aborted).toBe(true);
+    await act(async () => finishA(Response.json({ error: 'late' }, { status: 500 })));
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+    expect(harness.client.getQueryState(lookupKey)?.error ?? null).toBeNull();
+    expect(text()).not.toContain('unavailable');
   });
 });
