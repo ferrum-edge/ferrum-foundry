@@ -23,8 +23,8 @@ Foundry keeps no copy of `openapi.yaml`. It stores the reviewed descriptors and
 the SHA-256 of each source component block instead:
 
 - `PLUGIN_SCHEMA_SPEC` pins the upstream commit
-  (`ferrum-edge/ferrum-edge@409d89d65fa3df52f014e669d43735337dbd9865`, Edge v1.2.0,
-  `info.version: 1.2.0`).
+  (`ferrum-edge/ferrum-edge@51db83be5d135b3d0351914a5555d52622a98865`, Edge v1.4.0,
+  `info.version: 1.4.0`).
 - `PLUGIN_SCHEMA_PROVENANCE` pins one digest per component.
 
 `scripts/plugin-schema-drift.mjs` (`npm run check:plugin-schemas`) fetches
@@ -199,6 +199,26 @@ or default moves:
 
 `PLUGIN_SCHEMA_SPEC.ref` moves to `409d89d65fa3df52f014e669d43735337dbd9865`
 (`info.version: 1.2.0`).
+
+#### v1.4.0 review at Edge v1.4.0
+
+Re-read at `51db83be5d135b3d0351914a5555d52622a98865`, against the v1.2.0
+blocks at `409d89d65fa3df52f014e669d43735337dbd9865`. Foundry was not paired with
+v1.2.1 or v1.3.0, so this review covers their changes too:
+
+| Component | v1.2.0 digest | v1.4.0 digest |
+| --- | --- | --- |
+| `KeyAuthConfig` | `9980af3cc79e01cbd052be834f29cfe8c45f2090383fdaf4df4ad6c7d2240ef6` | unchanged |
+| `RateLimitingConfig` | `0b48abfce5465190d04b16168a676d76fe28c99c9695d523045bcaad1c377c8f` | unchanged |
+| `RateLimitingRuleConfig` | `d173852f113c1823ee6231478cea929e2c915c77b778ff4abc8015dec1e270b0` | unchanged |
+| `CorsConfig` | `e85a83a4743491dc1b7fa8e80e0d2213af269de94392c250c17de2373f8005c3` | unchanged |
+| `PrometheusMetricsConfig` | `dc406f5e376290918f45dab2b3cac64234582b52951fcbbc480216171a0ac543` | unchanged |
+
+`PLUGIN_SCHEMA_SPEC.ref` moves to `51db83be5d135b3d0351914a5555d52622a98865`
+(`info.version: 1.4.0`). No guided descriptor changed. The two plugin settings
+that v1.3.0 adds belong to plugins without a guided form, which are edited as
+JSON: `cache_verified_tokens` of `jwks_auth` and `redis_local_copy_max_bytes` of
+`ai_semantic_cache`.
 
 ## What guided editing does to a configuration
 

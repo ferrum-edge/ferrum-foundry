@@ -62,6 +62,9 @@ const CONTENT_FREE_SUMMARIES = new Set(["Spec parse failed"]);
 /** Ceiling for a single gateway-supplied field carried into an operator toast. */
 const MAX_FIELD_LENGTH = 600;
 
+/** How many `validation_errors` of one refusal an operator toast lists. */
+const MAX_VALIDATION_ERRORS = 10;
+
 /**
  * Bound one gateway-supplied string: strip control characters that would let a
  * rejected document smuggle terminal or layout escapes into the toast, and cap
@@ -80,7 +83,8 @@ function boundField(value: string): string {
  *
  * The field list is the union of the upstream error schemas Foundry can
  * receive: the generic `Error` (`error`, with `message`/`detail` accepted from
- * non-gateway layers), `ApiSpecValidationError` (`failures[]`), and
+ * non-gateway layers), `ApiSpecValidationError` (`failures[]`),
+ * `ValidationErrorResponse` of a batch or restore (`validation_errors[]`), and
  * `ApiSpecParseError` (`code` + `details`). Add a branch here — not at a call
  * site — when a new shape appears, or its content is silently discarded.
  */
@@ -108,6 +112,15 @@ function errorRecordDetail(record: Record<string, unknown>): string | null {
         if (typeof message === "string" && message.trim()) lines.push(`${label}: ${message}`);
       }
     }
+  }
+  if (Array.isArray(record.validation_errors)) {
+    // A refused backup can hold one entry per resource, so the list is cut.
+    const messages = record.validation_errors.filter(
+      (message): message is string => typeof message === "string" && message.trim() !== "",
+    );
+    lines.push(...messages.slice(0, MAX_VALIDATION_ERRORS).map(boundField));
+    const hidden = messages.length - MAX_VALIDATION_ERRORS;
+    if (hidden > 0) lines.push(`and ${hidden} more`);
   }
   return lines.join("\n");
 }
