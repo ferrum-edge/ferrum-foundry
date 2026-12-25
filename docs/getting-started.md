@@ -5,6 +5,10 @@ route, protected it with key authentication, and proved with two requests that
 the route refuses an anonymous caller and serves an authenticated one
 **through the real data plane**.
 
+The commands are a walkthrough of the disposable **demo** stack. They route to
+a backend that exists only there. To use a gateway and backend of your own,
+read [Your own gateway and backend](#your-own-gateway-and-backend) first.
+
 CI runs the same steps (`scripts/starter-journey.mjs`) against the checked-in
 starter, the production Foundry image, and the pinned Ferrum Edge image
 ([compatibility.md](compatibility.md)). If the gateway's behavior changes under
@@ -23,7 +27,8 @@ this walkthrough, the build fails.
 - `openssl`, which `bootstrap-demo.sh` uses to generate the demo secrets.
 - `curl` and `python3` for the requests from step 3 on.
 - Either your own Ferrum Edge gateway (the release named in
-  [compatibility.md](compatibility.md)) and an OIDC provider, or nothing else:
+  [compatibility.md](compatibility.md)), a backend it can reach, and an OIDC
+  provider, or nothing else:
   the `demo` profile brings up a disposable gateway, a disposable backend, and
   a stub identity provider, so you can walk through this first and connect
   real systems later.
@@ -47,9 +52,8 @@ To try a Foundry image built from this checkout instead, build it and pass it to
 root, then `FOUNDRY_IMAGE=ferrum-foundry:local ./bootstrap-demo.sh`.
 
 `bootstrap-demo.sh` writes throwaway secrets and refuses to overwrite an
-existing `.env`. For your own gateway and IdP, copy `.env.example` to `.env`
-instead and use `--profile production`; see the
-[starter README](../deploy/starter/README.md#production).
+existing `.env`. For your own gateway and IdP, do not use it: follow
+[Your own gateway and backend](#your-own-gateway-and-backend) instead.
 
 ## 2. Run the preflight
 
@@ -124,6 +128,10 @@ Every resource below lives in one namespace, named on each request by
 `403 Namespace access denied` for any other namespace, whatever your role.
 
 ## 5. Create an upstream and a route
+
+`demo-backend:8081` below is a container of the `demo` profile. The
+`production` profile starts no backend, so a route to that address cannot work
+there.
 
 ```bash
 curl -s -b "$COOKIES" -X POST "$FOUNDRY/api/proxy/upstreams?apply=sync" \
@@ -276,8 +284,9 @@ curl -s -H 'X-API-Key: starter-demo-key-do-not-reuse' \
 `hide_credentials: true`, so the gateway strips the key before forwarding, and
 your backend never sees a reusable credential.
 
-For a real deployment, replace `http://127.0.0.1:8000` with your data-plane
-origin; nothing else changes.
+The `service`, `path` and `saw_api_key` fields come from the demo backend. Your
+own backend answers with its own response, at your own data-plane origin; see
+[Your own gateway and backend](#your-own-gateway-and-backend).
 
 ## 9. Check what the gateway reports
 
@@ -312,8 +321,9 @@ trusting an empty list.
 
 ## 10. Tear down
 
+Run this in `deploy/starter`, the directory step 1 entered:
+
 ```bash
-cd deploy/starter
 docker compose --profile demo down -v
 ```
 
@@ -328,6 +338,62 @@ its own; everything you created lives in the gateway.
 **Do not run the demo seeder against a gateway you care about.**
 `scripts/seed-demo-gateway.mjs` replaces a whole namespace and is not part of
 setup.
+
+## Your own gateway and backend
+
+The starter's `production` profile runs Foundry, nginx, and oauth2-proxy. It
+starts no gateway and no backend: you supply both, and an OIDC provider.
+
+1. **Bring up the stack.** Follow the
+   [starter README's production steps](../deploy/starter/README.md#production),
+   preflight included, in place of steps 1 and 2 above. Do not run
+   `bootstrap-demo.sh`, and do not point the `demo` profile at real systems: its
+   identity stub trusts whoever names an identity.
+2. **Sign in and choose a namespace.** Open your public URL and sign in
+   through your provider as a user the policy maps to `admin`, the role this
+   walkthrough uses; the demo identity header does not work here. The
+   namespace must be one your gateway serves and
+   `nginx/identity/policy.conf` grants your group. The file ships with
+   `ferrum-foundry-demo`, so replace it with your own.
+3. **Choose a backend the gateway can reach.** The gateway connects to it, not
+   Foundry or your browser, so its host name must resolve and its port must be
+   open from where the gateway runs.
+4. **Create the resources of steps 5 to 7** in the UI, under **Upstreams**,
+   **Proxies**, **Plugins**, and **Consumers**, with your values:
+
+   | Demo value | Yours |
+   | --- | --- |
+   | Upstream target `demo-backend`, port `8081` | Your backend's host and port |
+   | Proxy `backend_host` and `backend_port` | The same host and port |
+   | `backend_scheme` `http` | `https` if your backend serves TLS; keep certificate verification on |
+   | `listen_path` `/starter`, with `strip_listen_path` on | A path no other route uses. With stripping on, `/starter/hello` reaches the backend as `/hello`; turn it off if the backend expects the full path |
+   | Namespace `ferrum-foundry-demo` | The namespace from item 2, for every resource |
+   | Key `starter-demo-key-do-not-reuse` | A generated key. The demo key is published on this page |
+
+   **The route is open until its `key_auth` plugin is live.** Between steps 5
+   and 6 anyone who reaches the data plane can call the backend, so use one
+   that is safe to expose for that time.
+5. **Verify through the data plane.** First call the backend directly and note
+   what it answers for a path you know. Then send the same path through the
+   route, at your gateway's data-plane origin, without a key and with it:
+
+   ```bash
+   export DATA_PLANE=https://gateway.example.com   # your data-plane origin
+   export ROUTE=/your-listen-path/known-path       # listen path + backend path
+   read -rs API_KEY                                # paste the consumer's key
+
+   # Anonymous: must be 401.
+   curl -s -o /dev/null -w '%{http_code}\n' "$DATA_PLANE$ROUTE"
+
+   # Authenticated: must be your backend's own answer.
+   curl -si -H "X-API-Key: $API_KEY" "$DATA_PLANE$ROUTE"
+   ```
+
+   The second response must match what the backend answered directly. A `401`
+   on the first request alone does not prove that the backend is reachable.
+
+Step 9 applies to your gateway too, except that Ferrum Edge records no audit
+rows unless mutation audit is turned on.
 
 ## If something did not work
 

@@ -7,7 +7,8 @@
 # Two profiles:
 #
 #   production  the documented topology: nginx terminating TLS, oauth2-proxy
-#               owning the OIDC login, your own Ferrum Edge gateway.
+#               owning the OIDC login, your own Ferrum Edge gateway. It starts
+#               no gateway and no backend.
 #
 #   demo        a disposable stack for a first run and for CI. It adds a
 #               throwaway gateway and backend and swaps the identity provider
@@ -27,7 +28,8 @@
 #   (cd ../.. && npm ci)           # once per checkout: the preflight's dependencies
 #   node ../../scripts/starter-preflight.mjs --env .env --profile demo   # README.md: host-side URL overrides
 #
-# See README.md, and docs/getting-started.md for the first-route walkthrough.
+# See README.md, and docs/getting-started.md for the first-route walkthrough
+# (demo profile) and for using your own gateway and backend.
 
 services:
   # The production BFF. The demo runs the same definition as `foundry-demo`
