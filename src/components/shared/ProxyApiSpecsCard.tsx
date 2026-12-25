@@ -18,7 +18,7 @@ export function ProxyApiSpecsCard({ proxyId, enabled = true }: { proxyId: string
     {!enabled ? <p className="text-sm text-text-muted">Refresh the proxy before inspecting its bindings.</p> : <ReadState queries={[query]} label="API spec bindings" optionalFeature>
       {query.data?.length === 0 && <p className="text-sm text-text-muted">No API spec is bound to this proxy in this namespace.</p>}
       {query.data?.map(spec => <div key={spec.id} className="space-y-3">
-        <Link to="/api-specs" search={{ spec: spec.id } as never}
+        <Link to="/api-specs" search={{ spec: spec.id, proxy: spec.proxy_id } as never}
           className="text-orange hover:text-orange-light font-medium break-all">
           {spec.title || spec.id}
         </Link>
