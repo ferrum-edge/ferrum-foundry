@@ -21,22 +21,22 @@
     "run_attempt": null
   },
   "edge": {
-    "image": "ferrumedge/ferrum-edge@sha256:PENDING-EDGE-1.4.0-IMAGE-DIGEST",
+    "image": "ferrumedge/ferrum-edge@sha256:94967df3c530313b8b5407debb1c3aafd16c72c265611a59d3aaad7854301973",
     "build": "published release v1.4.0 at 51db83be5d135b3d0351914a5555d52622a98865. Foundry v1.4.0 candidate qualification and publication are pending; prior release evidence (Foundry v1.2.0 with Edge v1.2.0) does not qualify this pairing",
     "source_commit": "51db83be5d135b3d0351914a5555d52622a98865",
-    "source_evidence": "https://github.com/ferrum-edge/ferrum-edge/actions/runs/PENDING-EDGE-1.4.0-RELEASE-RUN",
+    "source_evidence": "https://github.com/ferrum-edge/ferrum-edge/actions/runs/51850877928",
     "platform_manifests": {
-      "linux/amd64": "sha256:PENDING-EDGE-1.4.0-AMD64-DIGEST",
-      "linux/arm64": "sha256:PENDING-EDGE-1.4.0-ARM64-DIGEST"
+      "linux/amd64": "sha256:f3bfe23b09a070f3445463a45a8807b32229a48e7df6e415c48c6d7c93dc3b1b",
+      "linux/arm64": "sha256:922d886b10e110d4b3a2d8d71a23e83fbe6237c5959235bd3250bb1979e360a0"
     },
     "release": {
       "version": "v1.4.0",
       "github_release": "https://github.com/ferrum-edge/ferrum-edge/releases/tag/v1.4.0",
       "source_commit": "51db83be5d135b3d0351914a5555d52622a98865",
-      "image": "ferrumedge/ferrum-edge@sha256:PENDING-EDGE-1.4.0-IMAGE-DIGEST",
+      "image": "ferrumedge/ferrum-edge@sha256:94967df3c530313b8b5407debb1c3aafd16c72c265611a59d3aaad7854301973",
       "platform_manifests": {
-        "linux/amd64": "sha256:PENDING-EDGE-1.4.0-AMD64-DIGEST",
-        "linux/arm64": "sha256:PENDING-EDGE-1.4.0-ARM64-DIGEST"
+        "linux/amd64": "sha256:f3bfe23b09a070f3445463a45a8807b32229a48e7df6e415c48c6d7c93dc3b1b",
+        "linux/arm64": "sha256:922d886b10e110d4b3a2d8d71a23e83fbe6237c5959235bd3250bb1979e360a0"
       },
       "requirements": [
         "It retains ferrum-edge#5661 conditional writes, ferrum-edge#4611 proxy association, and namespace-qualified resource identity (ferrum-edge 5db1d77a8, aligned in #409). The qualification checks these contracts against the published release.",
@@ -46,28 +46,28 @@
         "Plugin-config PUT and DELETE require the expected_proxy_ids association precondition (ferrum-edge-git-forge-ops#569, ferrum-edge#6744); Foundry's membership plan sends it, and a write that would detach a proxy outside the expected set is refused with 412. An admin token's ns claim always bounds its authority (ferrum-edge#6093): Foundry's BFF namespace route ceiling matches it, and scoped /health and /status answer the tenant tier, which projectHealthSummary reduces. Gateway material references remain default-deny for namespace-claimed operators. Consumer credential floors, uniqueness checks, and indexed credential If-Match preconditions remain enforced.",
         "Foundry v1.4.0 retains guarded-write policy #542: guarded replacement and deletion refuse an initial fresh verification read without one nonempty quoted visible-ASCII strong ETag, before any PUT/DELETE. Explicit unguarded calls, low-level helpers and plugin membership plans keep their semantics, and the post-412 untagged refusal is unchanged. The paired release issues strong item ETags, so qualification must show every guarded editor write succeeds against it.",
         "Static review at 51db83be5d135b3d0351914a5555d52622a98865: KeyAuthConfig, RateLimitingConfig, RateLimitingRuleConfig, CorsConfig, PrometheusMetricsConfig, and SubsetTrafficPolicy are byte-identical to v1.2.0 (409d89d65fa3df52f014e669d43735337dbd9865). PLUGIN_SCHEMA_SPEC.ref moves to 51db83be5d135b3d0351914a5555d52622a98865 (info.version 1.4.0). src/admin/plugin_config_projection.rs is unchanged (PLUGIN_SENSITIVITY, 82 plugins), the four namespace route functions of src/admin/mod.rs keep the allowlist digest 54c76ecf58faa1bf0206d6c1e411e9b28094701e7afffceb5e34d952bb2c9a2b (server/proxy-path.ts), src/admin/metrics.rs is unchanged (METRICS_MODES / NO_PROXY_STATE_MODES), and src/plugins/builtin_parity.rs is unchanged (PLUGIN_DEFAULT_PRIORITY and the stream plugin matrix). docs/admin-api-coverage.md classifies the same 121 operations across 75 paths at OpenAPI SHA-256 c45256e3a74d1bd97105ac03a9005ef12f11eb46bf0ffb2946052477ff818823.",
-        "Vendored contracts are re-vendored from tag contracts-edge-1.4.0 at PENDING-CONTRACTS-1.4.0-COMMIT in ferrum-edge/ferrum-contracts (39 scoped files). Relative to contracts-edge-1.2.0 only the three vendored vocabularies change, and only their Edge provenance, edge_release, description and notes, the plugin catalog config_schema_document, and main_branch_delta. The 82 built-in plugins, priorities, stream protocol matrix, sensitivity rules, provisioned-by attribution, invalid expectations, and the service-manifest v1 schema and fixtures are unchanged. The vocabularies bind Edge v1.4.0 (51db83be5d135b3d0351914a5555d52622a98865) and OpenAPI SHA-256 c45256e3a74d1bd97105ac03a9005ef12f11eb46bf0ffb2946052477ff818823.",
+        "Vendored contracts are re-vendored from tag contracts-edge-1.4.0 at 8f10c57c3293cae0a578bc73a908a60deaeea2f6 in ferrum-edge/ferrum-contracts (39 scoped files). Relative to contracts-edge-1.2.0 only the three vendored vocabularies change, and only their Edge provenance, edge_release, description and notes, the plugin catalog config_schema_document, and main_branch_delta. The 82 built-in plugins, priorities, stream protocol matrix, sensitivity rules, provisioned-by attribution, invalid expectations, and the service-manifest v1 schema and fixtures are unchanged. The vocabularies bind Edge v1.4.0 (51db83be5d135b3d0351914a5555d52622a98865) and OpenAPI SHA-256 c45256e3a74d1bd97105ac03a9005ef12f11eb46bf0ffb2946052477ff818823.",
         "Every job in QUALIFICATION_JOBS must pass against edge.image (v1.4.0) before publication via release.yml Pre-publication Gates on the tagged commit: Qualification Source, Quality Gate (Node 22), Quality Gate (Node 24), Pinned Gateway Contract (including capability parity, writable and read-only), Deployment Starter, Starter Production Profile, Critical Journeys (Chromium, Firefox, WebKit), Gateway Modes (file, cp-dp, mesh, postgres, mysql, mongodb), Container Gate (linux/amd64), and Container Gate (linux/arm64). Foundry v1.2.0's qualification against Edge v1.2.0 (Release run 51162575719) does not qualify this pairing."
       ],
       "binary_sha256": {
-        "ferrum-cni-linux-aarch64": "sha256:PENDING-EDGE-1.4.0-SHA256-ferrum-cni-linux-aarch64",
-        "ferrum-cni-linux-x86_64": "sha256:PENDING-EDGE-1.4.0-SHA256-ferrum-cni-linux-x86_64",
-        "ferrum-edge-linux-aarch64": "sha256:PENDING-EDGE-1.4.0-SHA256-ferrum-edge-linux-aarch64",
-        "ferrum-edge-linux-x86_64": "sha256:PENDING-EDGE-1.4.0-SHA256-ferrum-edge-linux-x86_64",
-        "ferrum-edge-macos-aarch64": "sha256:PENDING-EDGE-1.4.0-SHA256-ferrum-edge-macos-aarch64",
-        "ferrum-edge-macos-x86_64": "sha256:PENDING-EDGE-1.4.0-SHA256-ferrum-edge-macos-x86_64",
-        "ferrum-edge-windows-x86_64.exe": "sha256:PENDING-EDGE-1.4.0-SHA256-ferrum-edge-windows-x86_64.exe"
+        "ferrum-cni-linux-aarch64": "sha256:4bac6e3ccc1aa1c77e2710752cbe15592df322384b005c0291cf23f5bc4cab4c",
+        "ferrum-cni-linux-x86_64": "sha256:f9769074f423d41683ba70ce7da893ed18675e1e31c6f779c8328f1a113f884c",
+        "ferrum-edge-linux-aarch64": "sha256:577d334ae9dce3418ef204944203804f5521399c424ba6697c18de7b1a1c512f",
+        "ferrum-edge-linux-x86_64": "sha256:44d03cea153ec9db9d6274de3eb87940c986a3940b72a7656a98f44ed33ac557",
+        "ferrum-edge-macos-aarch64": "sha256:7a88700a27b514c6fc65485c47be99bc1b4805d117c16ce5debbc7469acf28d5",
+        "ferrum-edge-macos-x86_64": "sha256:6926d82484ad40da42d459ceec5390a159d662f6d09c19b952db6213f6851c8a",
+        "ferrum-edge-windows-x86_64.exe": "sha256:bd8a1ca5c9e9842a817c54be66ef21237d7e6d127313e1ac3f1b668b8a4418ba"
       },
       "openapi": {
         "info_version": "1.4.0",
         "sha256": "c45256e3a74d1bd97105ac03a9005ef12f11eb46bf0ffb2946052477ff818823"
       },
       "distribution": {
-        "status": "PENDING-EDGE-1.4.0-DISTRIBUTION-STATUS",
-        "ci_evidence": "https://github.com/ferrum-edge/ferrum-edge/actions/runs/PENDING-EDGE-1.4.0-RELEASE-RUN",
+        "status": "VERIFIED_DISTRIBUTION",
+        "ci_evidence": "https://github.com/ferrum-edge/ferrum-edge/actions/runs/51850877928",
         "default_image_binaries_match_release_assets": null,
         "revision_label": null,
-        "ghcr_anonymous_access": "PENDING-EDGE-1.4.0-GHCR-ANONYMOUS-ACCESS"
+        "ghcr_anonymous_access": true
       }
     },
     "rejected_images": []

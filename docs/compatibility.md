@@ -22,10 +22,10 @@ see [History](#history).
 | --- | --- | --- |
 | Version | v1.4.0 (candidate); previous release [v1.2.0](https://github.com/ferrum-edge/ferrum-foundry/releases/tag/v1.2.0) | [Ferrum Edge v1.4.0](https://github.com/ferrum-edge/ferrum-edge/releases/tag/v1.4.0) |
 | Source commit | *release step* | `51db83be5d135b3d0351914a5555d52622a98865`, immutable `v1.4.0` tag target |
-| Image | *release step* | `ferrumedge/ferrum-edge@sha256:PENDING-EDGE-1.4.0-IMAGE-DIGEST` |
-| Platforms | `linux/amd64`, `linux/arm64` (*release step*) | `linux/amd64` `sha256:PENDING-EDGE-1.4.0-AMD64-DIGEST`; `linux/arm64` `sha256:PENDING-EDGE-1.4.0-ARM64-DIGEST` |
-| Qualification | Pending | [Edge release run PENDING-EDGE-1.4.0-RELEASE-RUN](https://github.com/ferrum-edge/ferrum-edge/actions/runs/PENDING-EDGE-1.4.0-RELEASE-RUN) (attempt PENDING-EDGE-1.4.0-RUN-ATTEMPT); distribution evidence only |
-| Publication | *release step* | GitHub release PENDING-EDGE-1.4.0-RELEASE-ID, published PENDING-EDGE-1.4.0-PUBLISHED-AT |
+| Image | *release step* | `ferrumedge/ferrum-edge@sha256:94967df3c530313b8b5407debb1c3aafd16c72c265611a59d3aaad7854301973` |
+| Platforms | `linux/amd64`, `linux/arm64` (*release step*) | `linux/amd64` `sha256:f3bfe23b09a070f3445463a45a8807b32229a48e7df6e415c48c6d7c93dc3b1b`; `linux/arm64` `sha256:922d886b10e110d4b3a2d8d71a23e83fbe6237c5959235bd3250bb1979e360a0` |
+| Qualification | Pending | [Edge release run 51850877928](https://github.com/ferrum-edge/ferrum-edge/actions/runs/51850877928) (attempt 1); distribution evidence only |
+| Publication | *release step* | GitHub release 497835922, published 2026-12-25 23:47:58 UTC |
 
 All Ferrum products are released as 1.4.0 together, so there is no Foundry
 v1.3.0. Ferrum Edge v1.4.0 is a 1.x minor release. Foundry
@@ -39,10 +39,10 @@ It retains everything Foundry adopted from v1.0.1, v1.1.0 and v1.2.0.
 ## The CI pin
 
 Every gateway-backed gate reads `edge.image`, the published v1.4.0 default
-multi-architecture index above. Edge release `PENDING-EDGE-1.4.0-RELEASE-ID` was
-published at PENDING-EDGE-1.4.0-PUBLISHED-AT from tag commit `51db83be5d135b3d0351914a5555d52622a98865`.
-Release run `PENDING-EDGE-1.4.0-RELEASE-RUN` (attempt PENDING-EDGE-1.4.0-RUN-ATTEMPT)
-completed all PENDING-EDGE-1.4.0-JOB-COUNT jobs successfully, including all platform
+multi-architecture index above. Edge release `497835922` was
+published at 2026-12-25 23:47:58 UTC from tag commit `51db83be5d135b3d0351914a5555d52622a98865`.
+Release run `51850877928` (attempt 1)
+completed all 20 jobs successfully, including all platform
 builds, default and eBPF manifests, signing, attestation, GitHub release
 creation, anonymous image pull smoke, and release gates. Docker Hub tags
 `1.4.0` and `v1.4.0` (and GHCR `v1.4.0`) resolve to the recorded index digest
@@ -58,7 +58,7 @@ copies them), and the hosted gates run the image itself. No binary or image
 ran locally for this preparation.
 
 Anonymous GHCR pull of the v1.4.0 default image is verified by Edge release
-run `PENDING-EDGE-1.4.0-RELEASE-RUN` (`Anonymous image pull smoke`). Published
+run `51850877928` (`Anonymous image pull smoke`). Published
 Edge configs have no revision label. Source identity rests on the immutable
 release tag and the release run's attestation gate; no local cryptographic
 verification is claimed. The `v1.4.0-ebpf` and `1.4.0-ebpf-tools` variants are
@@ -72,8 +72,8 @@ The raw canonical OpenAPI at the immutable Edge source has SHA-256
 
 1. **Canonical contracts re-vendored (`contracts-edge-1.4.0`).**
    Tag
-   [contracts-edge-1.4.0](https://github.com/ferrum-edge/ferrum-contracts/tree/PENDING-CONTRACTS-1.4.0-COMMIT)
-   (`PENDING-CONTRACTS-1.4.0-COMMIT`, 39 scoped files) is vendored byte-exact in
+   [contracts-edge-1.4.0](https://github.com/ferrum-edge/ferrum-contracts/tree/8f10c57c3293cae0a578bc73a908a60deaeea2f6)
+   (`8f10c57c3293cae0a578bc73a908a60deaeea2f6`, 39 scoped files) is vendored byte-exact in
    `contracts/ferrum-contracts/PIN`. Relative to `contracts-edge-1.2.0` only the
    `plugin-catalog`, `plugin-config-sensitivity` and `provisioned-by`
    vocabularies change, and only in their Edge provenance and release texts.

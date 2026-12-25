@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.4.0] - 2026-12-25
+## [1.4.0] - 2026-12-26
 
 All Ferrum products are released as 1.4.0 together, so there is no Foundry
 1.3.0.

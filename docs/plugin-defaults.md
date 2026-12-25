@@ -101,7 +101,7 @@ the org's central contract store, in
 The pinned files and the local plugin names and provisioning markers are checked
 by `scripts/ferrum-contracts.test.mjs` in the normal contract test suite.
 The canonical pin is `contracts-edge-1.4.0` at
-`PENDING-CONTRACTS-1.4.0-COMMIT`, mapped to Edge v1.4.0. Besides the
+`8f10c57c3293cae0a578bc73a908a60deaeea2f6`, mapped to Edge v1.4.0. Besides the
 plugin catalog, the plugin-config sensitivity vocabulary, the provisioning
 vocabulary and their vocabulary schemas, the pin includes the implemented
 service-manifest schema, every shared manifest fixture and the canonical

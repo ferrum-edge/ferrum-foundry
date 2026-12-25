@@ -1,5 +1,5 @@
 tag contracts-edge-1.4.0
-commit PENDING-CONTRACTS-1.4.0-COMMIT
+commit 8f10c57c3293cae0a578bc73a908a60deaeea2f6
 1c33c89ccfe5000a7ce9a016e5cc6383b29c8719865a7dc12d70d9298bdbc69c  fixtures/invalid-expectations.json
 db87d1f238f6f81e258dfcc2c7ff400f34c807866fd4cd354258386622130316  fixtures/service-manifest/invalid/agents-bad-namespace.json
 112341075e1e64ad0e1c4e652ec78de2eebae3c50303f7d81a1a931309c668c5  fixtures/service-manifest/invalid/agents-enabled-not-boolean.json
