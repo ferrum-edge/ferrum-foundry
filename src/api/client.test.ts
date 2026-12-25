@@ -162,6 +162,32 @@ function consumedResponse(body: string, status: number): Response {
   return response;
 }
 
+describe("batch and restore validation details", () => {
+  const data = {
+    error: "Backup validation failed",
+    validation_errors: ["proxy 'dns' is udp", "consumer 'a' is invalid"],
+  };
+  const detail = "Backup validation failed\nproxy 'dns' is udp\nconsumer 'a' is invalid";
+
+  it("lists every validation error in both raw JSON and pre-parsed ky data", () => {
+    expect(extractApiErrorDetail(JSON.stringify(data))).toBe(detail);
+    expect(extractApiErrorData(data)).toBe(detail);
+  });
+
+  it("cuts a long list and says how many errors it left out", () => {
+    const validation_errors = Array.from({ length: 12 }, (_, index) => `error ${index + 1}`);
+    const lines = extractApiErrorData({ error: "refused", validation_errors }).split("\n");
+    expect(lines).toHaveLength(12);
+    expect(lines[10]).toBe("error 10");
+    expect(lines[11]).toBe("and 2 more");
+  });
+
+  it("ignores malformed entries", () => {
+    expect(extractApiErrorData({ error: "refused", validation_errors: [null, "", {}, 1] })).toBe("refused");
+    expect(extractApiErrorData({ error: "refused", validation_errors: "text" })).toBe("refused");
+  });
+});
+
 describe("API spec validation details", () => {
   const data = {
     error: "validation failed",
