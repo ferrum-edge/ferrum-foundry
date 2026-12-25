@@ -110,6 +110,66 @@ describe("collectBoundedPages", () => {
     expect(fetchPage).toHaveBeenCalledTimes(3);
   });
 
+  it.each([251, 1_000])("skips a collection of %i rows after one page when asked to", async (total) => {
+    const fetchPage = gateway(total);
+    await expect(
+      collectBoundedPages(fetchPage, { pageSize: 100, budget: 250, skipOverBudget: true }),
+    ).resolves.toEqual({ items: [], total, complete: false });
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([[249, 3], [250, 3]])(
+    "still reads all %i rows within the budget when asked to skip larger ones",
+    async (total, requests) => {
+      const fetchPage = gateway(total);
+      const collected = await collectBoundedPages(fetchPage, {
+        pageSize: 100,
+        budget: 250,
+        skipOverBudget: true,
+      });
+      expect(collected.complete).toBe(true);
+      expect(collected.items).toHaveLength(total);
+      expect(fetchPage).toHaveBeenCalledTimes(requests);
+    },
+  );
+
+  it("skips a collection over the budget even when one page holds all of it", async () => {
+    const fetchPage = gateway(150);
+    await expect(
+      collectBoundedPages(fetchPage, { pageSize: 250, budget: 100, skipOverBudget: true }),
+    ).resolves.toEqual({ items: [], total: 150, complete: false });
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+  });
+
+  it("skips on the reported total even when the first page is short", async () => {
+    const fetchPage = vi.fn(async (offset: number, limit: number) => ({
+      data: [offset],
+      pagination: { offset, limit, total: 251 },
+    }));
+    await expect(
+      collectBoundedPages(fetchPage, { pageSize: 100, budget: 250, skipOverBudget: true }),
+    ).resolves.toEqual({ items: [], total: 251, complete: false });
+    expect(fetchPage).toHaveBeenCalledTimes(1);
+  });
+
+  it("validates the first page before skipping", async () => {
+    const skip = (page: unknown) =>
+      collectBoundedPages(async () => page as never, {
+        pageSize: 2,
+        budget: 2,
+        skipOverBudget: true,
+        identity: (item: string) => item,
+      });
+    await expect(skip({ data: ["a"], pagination: { offset: 1, limit: 2, total: 9 } }))
+      .rejects.toThrow("inconsistent pagination");
+    await expect(skip({ pagination: { offset: 0, limit: 2, total: 9 } }))
+      .rejects.toThrow("inconsistent pagination");
+    await expect(skip({ data: ["a", "a"], pagination: { offset: 0, limit: 2, total: 9 } }))
+      .rejects.toThrow("repeated resource");
+    await expect(skip({ data: [], pagination: { offset: 0, limit: 2, total: 9 } }))
+      .rejects.toThrow("stopped advancing");
+  });
+
   it("never reports a partial traversal as complete", async () => {
     const collected = await collectBoundedPages(gateway(10), { pageSize: 4, budget: 4 });
     expect(collected.items.length).toBeLessThan(collected.total);

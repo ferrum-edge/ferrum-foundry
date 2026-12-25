@@ -98,7 +98,10 @@ describe("Header namespace registry reconciliation", () => {
     await waitFor(() => expect(current.scope.namespace).toBe("active"));
     expect(combobox().textContent).toContain("active");
     expect(localStorage.getItem(NAMESPACE_STORAGE_KEY)).toBe("active");
-    expect(list).toHaveBeenCalledWith({ namespace: "retired", deferQueryErrors: true });
+    expect(list).toHaveBeenCalledWith(
+      { namespace: "retired", deferQueryErrors: true },
+      expect.any(AbortSignal),
+    );
   });
 
   it("chooses a grant-allowed namespace instead of the first global registry name", async () => {
@@ -163,7 +166,10 @@ describe("Header namespace registry reconciliation", () => {
       getHealth.mockResolvedValue(serving("serving-tenant"));
       await mount();
       await waitFor(() => expect(current.scope.namespace).toBe("serving-tenant"));
-      expect(list).toHaveBeenCalledWith({ namespace: "other", deferQueryErrors: true });
+      expect(list).toHaveBeenCalledWith(
+        { namespace: "other", deferQueryErrors: true },
+        expect.any(AbortSignal),
+      );
     });
 
     it("keeps a namespace entered by hand after adopting the served one", async () => {

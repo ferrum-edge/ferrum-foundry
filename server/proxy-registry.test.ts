@@ -512,6 +512,21 @@ describe('registry authorization at the forwarding boundary', () => {
       .toEqual(['0', '1000', '2000']);
   });
 
+  it('answers a page of 600 granted names from one scan', async () => {
+    const granted = names.slice(0, 600);
+    const listed = async (scope: string[]) => {
+      const before = arrivals.length;
+      const response = await call('/api/proxy/namespaces?offset=0&limit=1000', 'GET', '',
+        identity({ 'x-registry-grants': scope.join(','), 'x-ferrum-namespace': granted[0]! }));
+      expect(response.status).toBe(200);
+      expect(JSON.parse(response.body)).toEqual({ data: granted, pagination: { offset: 0, limit: 1000, total: 600 } });
+      return arrivals.slice(before).map((entry) => new URL(entry.path, 'http://fixture').searchParams.get('offset'));
+    };
+    expect(await listed(granted)).toEqual(['0']);
+    // Ruling out a grant the registry does not hold reads it once, to its end.
+    expect(await listed([...granted, 'absent'])).toEqual(['0', '1000']);
+  });
+
   it('refuses a traversal the registry changed under unless every grant was already listed', async () => {
     const list = (shift: string, scope: string) => call(`/api/proxy/namespaces?shift=${shift}`, 'GET', '',
       identity({ 'x-registry-grants': scope, 'x-ferrum-namespace': scope.split(', ')[0] }));

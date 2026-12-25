@@ -93,7 +93,9 @@ export async function listAllConfigs(
  * Traverse plugin configurations up to a budget for a summary view.
  *
  * `complete: false` means the caller must present the summary as unavailable
- * at this collection size, not as a smaller number.
+ * at this collection size, not as a smaller number. A namespace whose first
+ * page already reports more than `budget` configurations is answered from that
+ * page alone, with no items.
  */
 export async function listBoundedConfigs(
   scope: NamespaceScope,
@@ -104,7 +106,7 @@ export async function listBoundedConfigs(
     (offset, limit, pageSignal) => listConfigs(scope, { offset, limit }, pageSignal),
     // A complete summary is only as good as the traversal: reject a repeated
     // boundary row instead of counting it (#577).
-    { budget, signal, identity: (config) => config.id },
+    { budget, skipOverBudget: true, signal, identity: (config) => config.id },
   );
 }
 

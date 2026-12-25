@@ -93,16 +93,32 @@ export async function list(
     .json<ApiSpecListResponse>();
 }
 
+/**
+ * The filtered lookup's answer was not one proxy's zero or one binding, such
+ * as several specs for the proxy. The binding is unknown; the spec list can
+ * still show what exists.
+ */
+export class ApiSpecBindingInconsistentError extends Error {
+  constructor() {
+    super('Gateway returned inconsistent API spec binding metadata');
+    this.name = 'ApiSpecBindingInconsistentError';
+  }
+}
+
 /** Summary lookup uses the filtered list: by-proxy returns a raw document,
  * not a list or a metadata record, and does not carry the spec UUID.
  * (namespace, proxy_id) is unique upstream. Never substitute proxy_id for id.
  */
-export async function listByProxy(scope: NamespaceScope, proxyId: string): Promise<ApiSpecSummary[]> {
-  const page = await list(scope, { proxy_id: proxyId, offset: 0, limit: 2 });
+export async function listByProxy(
+  scope: NamespaceScope,
+  proxyId: string,
+  signal?: AbortSignal,
+): Promise<ApiSpecSummary[]> {
+  const page = await list(scope, { proxy_id: proxyId, offset: 0, limit: 2 }, signal);
   if (!Array.isArray(page.items) || page.total !== page.items.length || page.items.length > 1 ||
       page.offset !== 0 || page.next_offset !== null ||
       page.items.some(item => !item || typeof item.id !== 'string' || !item.id || item.proxy_id !== proxyId)) {
-    throw new Error('Gateway returned inconsistent API spec binding metadata');
+    throw new ApiSpecBindingInconsistentError();
   }
   return page.items;
 }
