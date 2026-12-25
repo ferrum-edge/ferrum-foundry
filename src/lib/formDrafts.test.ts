@@ -10,6 +10,7 @@ import {
   resolveNumberDrafts,
   resolveStatusCodeListDraft,
   statusCodeListDraft,
+  wholeNumberRangeError,
 } from "./formDrafts";
 
 describe("numeric drafts", () => {
@@ -33,6 +34,16 @@ describe("numeric drafts", () => {
     for (const port of [1, 80, 65535]) expect(isValidPort(port)).toBe(true);
     for (const port of ["", 0, -1, 65536, 70000, 80.5, Number.NaN, null, undefined] as const) {
       expect(isValidPort(port)).toBe(false);
+    }
+  });
+
+  it("reports an empty, fractional or out-of-range whole number, and allows an absent one", () => {
+    const error = (value: number | "" | null | undefined) =>
+      wholeNumberRangeError(value, "Weight", 1, 65535);
+    for (const value of [1, 65535, null, undefined]) expect(error(value)).toBeUndefined();
+    expect(error("")).toBe("Weight is required");
+    for (const value of [0, -1, 0.5, 65536, Number.NaN]) {
+      expect(error(value)).toBe("Weight must be a whole number from 1 to 65535");
     }
   });
 

@@ -32,7 +32,7 @@ async function key(input: HTMLInputElement, value: string) {
 }
 
 describe("TargetForm inline editor", () => {
-  it.each(["", "0", "-1", "65536", "80.5"])("rejects blank hosts, invalid port %j, and negative weights", async (port) => {
+  it.each(["", "0", "-1", "65536", "80.5"])("rejects blank hosts, invalid port %j, and out-of-range weights", async (port) => {
     await mount();
     await fill(inputByLabel(ui.host, "Host"), "   ");
     await fill(inputByLabel(ui.host, "Port"), port);
@@ -41,18 +41,44 @@ describe("TargetForm inline editor", () => {
     expect(submit).not.toHaveBeenCalled();
     expect(ui.host.textContent).toContain("Host is required");
     expect(ui.host.textContent).toContain("Valid port required (1-65535)");
-    expect(ui.host.textContent).toContain("Weight must be >= 0");
+    expect(ui.host.textContent).toContain("Weight must be a whole number from 1 to 65535");
     await fill(inputByLabel(ui.host, "Host"), " backend.example.test ");
     await fill(inputByLabel(ui.host, "Port"), "65535");
-    await fill(inputByLabel(ui.host, "Weight"), "0");
+    await fill(inputByLabel(ui.host, "Weight"), "1");
     await click("Add Target");
     const expected: UpstreamCreate["targets"][number] = {
-      host: "backend.example.test", port: 65535, weight: 0, path: null, locality: null, tags: {},
+      host: "backend.example.test", port: 65535, weight: 1, path: null, locality: null, tags: {},
     };
     expect(submit).toHaveBeenCalledExactlyOnceWith(expected);
     expect(ui.host.querySelector('[aria-invalid="true"]')).toBeNull();
     expect(parentSubmit).not.toHaveBeenCalled();
     expect(ui.host.querySelectorAll("form")).toHaveLength(1);
+  });
+
+  it("accepts only the whole-number weights Edge stores, 1 to 65535 (#863)", async () => {
+    await mount();
+    await fill(inputByLabel(ui.host, "Host"), "backend");
+    for (const value of ["0", "0.5", "65536"]) {
+      await fill(inputByLabel(ui.host, "Weight"), value);
+      await click("Add Target");
+      expect(submit, value).not.toHaveBeenCalled();
+      expect(inputByLabel(ui.host, "Weight").getAttribute("aria-invalid"), value).toBe("true");
+      expect(ui.host.textContent).toContain("Weight must be a whole number from 1 to 65535");
+    }
+    for (const value of ["1", "65535"]) {
+      await fill(inputByLabel(ui.host, "Weight"), value);
+      await click("Add Target");
+    }
+    expect(submit.mock.calls.map(([target]) => target.weight)).toEqual([1, 65535]);
+  });
+
+  it("shows a stored weight Edge no longer accepts and never replaces it silently (#863)", async () => {
+    await mount({ host: "backend", port: 80, weight: 0, path: null, locality: null, tags: {} });
+    expect(inputByLabel(ui.host, "Weight").value).toBe("0");
+    await click("Update Target");
+    expect(submit).not.toHaveBeenCalled();
+    expect(inputByLabel(ui.host, "Weight").value).toBe("0");
+    expect(ui.host.textContent).toContain("Weight must be a whole number from 1 to 65535");
   });
 
   it("submits trimmed path and locality on Enter without submitting the upstream", async () => {
