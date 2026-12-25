@@ -50,10 +50,12 @@ const surfaces: Surface[] = [
 
 let ui: ReturnType<typeof createHarness>;
 let matches: number;
+let failing: boolean;
 
 beforeEach(() => {
   ui = createHarness();
   matches = 120;
+  failing = false;
   stubFetch((request) => {
     const url = new URL(request.url);
     const path = url.pathname.replace("/api/proxy/", "");
@@ -64,6 +66,9 @@ beforeEach(() => {
       pagination: { offset, limit, total: items.length },
     });
     const all = Array.from({ length: matches }, (_, index) => index);
+    if (failing && path === "plugins/config") {
+      return Response.json({ error: "Unavailable" }, { status: 400 });
+    }
     switch (path) {
       case "proxies": return paged(all.map(proxyAt));
       case "consumers": return paged([refused, ...all.map(consumerAt)]);
@@ -97,8 +102,20 @@ async function open(surface: Surface) {
 
 /** The hrefs of every row link mounted in the result, in order. */
 function links(surface: Surface): (string | null)[] {
-  const region = ui.host.querySelector(`[role="region"][aria-label="${surface.label}"]`);
-  return [...(region?.querySelectorAll("a") ?? [])].map((link) => link.getAttribute("href"));
+  return [...(region(surface)?.querySelectorAll("a") ?? [])].map((link) => link.getAttribute("href"));
+}
+
+function region(surface: Surface): Element | null {
+  return ui.host.querySelector(`[role="region"][aria-label="${surface.label}"]`);
+}
+
+/** What the paging status says, for its live region alone. */
+function announced(): string {
+  return ui.host.querySelector('p[role="status"].sr-only')!.textContent!;
+}
+
+async function refresh() {
+  await act(async () => { await ui.client.invalidateQueries(); });
 }
 
 function expected(surface: Surface, from: number, to: number): string[] {
@@ -129,11 +146,45 @@ describe("policy results are paged after a complete evaluation (#873)", () => {
     await click("Next page");
     await click("Next page");
     matches = 80;
-    await act(async () => { await ui.client.invalidateQueries(); });
+    await refresh();
     await settle(() => expect(links(surface)).toEqual(expected(surface, 50, 80)));
     expect(ui.host.textContent).toContain("51–80 of 80");
+
+    // The page that was corrected stays put when the result grows again.
+    matches = 120;
+    await refresh();
+    await settle(() => expect(ui.host.textContent).toContain("51–100 of 120"));
+    expect(links(surface)).toEqual(expected(surface, 50, 100));
     await click("Previous page");
     expect(links(surface)).toEqual(expected(surface, 0, 50));
+  });
+
+  it.each(surfaces)("keeps the page of $label while its result is unknown", async (surface) => {
+    await open(surface);
+    await settle(() => expect(links(surface)).toHaveLength(50));
+    await click("Next page");
+    failing = true;
+    await refresh();
+    await settle(() => expect(links(surface)).toEqual([]));
+    failing = false;
+    await refresh();
+    await settle(() => expect(links(surface)).toEqual(expected(surface, 50, 100)));
+  });
+
+  it.each(surfaces)("moves focus to $label and announces the range on each page change", async (surface) => {
+    await open(surface);
+    await settle(() => expect(links(surface)).toHaveLength(50));
+    expect(announced()).toBe("");
+    for (const [control, range] of [
+      ["Next page", "51 to 100 of 120"],
+      ["Next page", "101 to 120 of 120"],
+      ["Previous page", "51 to 100 of 120"],
+    ] as const) {
+      await act(async () => button(control).focus());
+      await click(control);
+      expect(document.activeElement).toBe(region(surface));
+      expect(announced()).toBe(`${surface.label}: ${range}`);
+    }
   });
 
   it.each(surfaces)("shows every row of $label without page controls when they fit", async (surface) => {

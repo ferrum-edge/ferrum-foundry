@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { Card } from "./Card";
 
 const minimumWidths = {
@@ -27,6 +27,8 @@ interface ResourceGridProps {
   children: ReactNode;
   emptyState?: ReactNode;
   minWidth?: keyof typeof minimumWidths;
+  /** The focusable scroll region, for a caller that moves focus to the rows. */
+  regionRef?: Ref<HTMLDivElement>;
 }
 
 /** Keep headers and rows on one scrollable canvas when the card is narrow. */
@@ -35,10 +37,12 @@ export function ResourceGrid({
   children,
   emptyState,
   minWidth = "52rem",
+  regionRef,
 }: ResourceGridProps) {
   return (
     <Card padding="none" className="min-w-0 max-w-full overflow-hidden">
       <div
+        ref={regionRef}
         role="region"
         aria-label={label}
         tabIndex={0}

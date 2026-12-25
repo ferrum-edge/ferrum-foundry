@@ -3,7 +3,7 @@ import { ResourceLabels } from "@/components/shared/ResourceLabels";
 /*  Ferrum Foundry – Consumer detail / edit page                       */
 /* ------------------------------------------------------------------ */
 
-import { useMemo, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { GeneratedResourceNotice } from "@/components/shared/GeneratedResource";
 import { isAddressableResourceId } from "@/lib/resourceId";
@@ -21,7 +21,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { GRID_HEADER_CLASS, GRID_ROW_CLASS, ResourceGrid } from "@/components/ui/ResourceGrid";
 import { PageHeader } from "@/components/shared/PageHeader";
-import { PaginationControls } from "@/components/shared/PaginationControls";
+import { LocalPagination } from "@/components/shared/LocalPagination";
 import { TrashIcon } from "@/components/ui/icons";
 import { Badge } from "@/components/ui/Badge";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
@@ -139,7 +139,8 @@ function ConsumerEditor({ session }: { session: EditorSession }) {
       .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
   }, [consumer, allProxies, allPluginConfigs, policyKnown]);
   // Every proxy is evaluated; only one page of the matches is mounted.
-  const proxyPage = useLocalPage(authorizedProxies);
+  const proxyPage = useLocalPage(authorizedProxies, policyKnown);
+  const proxyResultsRef = useRef<HTMLDivElement>(null);
 
   /* ---------- Handlers ---------- */
 
@@ -360,7 +361,11 @@ function ConsumerEditor({ session }: { session: EditorSession }) {
                 </div>
               </Card>
             ) : (
-              <ResourceGrid label="Authorized proxies" minWidth="40rem">
+              <ResourceGrid
+                label="Authorized proxies"
+                minWidth="40rem"
+                regionRef={proxyResultsRef}
+              >
                 <div className={`grid grid-cols-[2fr_1.5fr_1fr_2fr] gap-4 ${GRID_HEADER_CLASS}`}>
                   <span>Proxy</span>
                   <span>Listen Path</span>
@@ -415,11 +420,13 @@ function ConsumerEditor({ session }: { session: EditorSession }) {
                 </div>
               </ResourceGrid>
             )}
-            {proxyPage.paged && (
-              <div className="mt-3">
-                <PaginationControls {...proxyPage.controls} />
-              </div>
-            )}
+            <div className="mt-3">
+              <LocalPagination
+                label="Authorized proxies"
+                regionRef={proxyResultsRef}
+                {...proxyPage.controls}
+              />
+            </div>
           </ReadState>
         </TabsContent>
       </Tabs>

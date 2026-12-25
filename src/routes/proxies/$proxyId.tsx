@@ -4,7 +4,7 @@ import { ResourceLabels } from "@/components/shared/ResourceLabels";
 /*  Ferrum Foundry – Proxy detail / edit page                          */
 /* ------------------------------------------------------------------ */
 
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "@tanstack/react-router";
 import { GeneratedResourceNotice, PluginDetailLink } from "@/components/shared/GeneratedResource";
 import { isAddressableResourceId } from "@/lib/resourceId";
@@ -19,7 +19,7 @@ import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { GRID_HEADER_CLASS, GRID_ROW_CLASS, ResourceGrid } from "@/components/ui/ResourceGrid";
 import { PageHeader } from "@/components/shared/PageHeader";
-import { PaginationControls } from "@/components/shared/PaginationControls";
+import { LocalPagination } from "@/components/shared/LocalPagination";
 import { TrashIcon } from "@/components/ui/icons";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { SkeletonCard } from "@/components/ui/Skeleton";
@@ -206,7 +206,8 @@ function ProxyEditor({ session }: { session: EditorSession }) {
     [policy],
   );
   // Every consumer is evaluated; only one page of the matches is mounted.
-  const consumerPage = useLocalPage(visibleConsumers);
+  const consumerPage = useLocalPage(visibleConsumers, policy !== undefined);
+  const consumerResultsRef = useRef<HTMLDivElement>(null);
 
   /* ---------- Handlers ---------- */
 
@@ -575,6 +576,7 @@ function ProxyEditor({ session }: { session: EditorSession }) {
                 <ResourceGrid
                   label="Authorized consumers"
                   minWidth="40rem"
+                  regionRef={consumerResultsRef}
                   emptyState={visibleConsumers.length === 0 && (
                     <p className="px-5 py-6 text-sm text-text-muted">
                       No stored consumer is conclusively or conditionally matched.
@@ -611,7 +613,11 @@ function ProxyEditor({ session }: { session: EditorSession }) {
                     ))}
                   </div>
                 </ResourceGrid>
-                {consumerPage.paged && <PaginationControls {...consumerPage.controls} />}
+                <LocalPagination
+                  label="Authorized consumers"
+                  regionRef={consumerResultsRef}
+                  {...consumerPage.controls}
+                />
               </div>
             )}
           </ReadState>
