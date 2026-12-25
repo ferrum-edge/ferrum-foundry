@@ -1,6 +1,35 @@
 import { QueryClient } from "@tanstack/react-query";
-import { beforeEach, describe, expect, it } from "vitest";
-import { reconcileNamespaceCache } from "./useNamespaces";
+import { createElement } from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createHarness, settle, stubFetch } from "@/test/__tests__/harness";
+import { reconcileNamespaceCache, useNamespaces } from "./useNamespaces";
+
+vi.mock("@/stores/namespace", () => ({
+  useNamespace: () => ({ scope: { namespace: "ferrum" } }),
+}));
+
+describe("useNamespaces", () => {
+  it("abandons the remaining pages once nothing displays the list", async () => {
+    let answer: (response: Response) => void = () => {};
+    const fetchMock = stubFetch(() => new Promise<Response>((resolve) => { answer = resolve; }));
+    const Probe = () => {
+      useNamespaces();
+      return null;
+    };
+    const harness = createHarness();
+    try {
+      await harness.render(createElement(Probe));
+      await settle(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      await harness.dispose();
+      answer(Response.json({ data: ["a"], pagination: { offset: 0, limit: 1000, total: 2 } }));
+      // Long enough for an uncancelled traversal to ask for its second page.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
 
 /**
  * Regression coverage for the rename/delete cache path: a retired namespace

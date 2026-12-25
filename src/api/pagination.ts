@@ -3,6 +3,15 @@ import type { PaginatedResponse } from "./types";
 export const ALL_PAGE_SIZE = 250;
 
 /**
+ * Page size of the namespace registry list: the most names Edge and the BFF
+ * return in one page. For a namespace-scoped session the BFF scans the
+ * registry from the start for every page it is asked for
+ * (`server/namespace-registry.ts`), so smaller pages repeat that scan. Rows
+ * here are bare names, so a full page stays small.
+ */
+export const NAMESPACE_PAGE_SIZE = 1_000;
+
+/**
  * How many records an ordinary list view will traverse before it stops and
  * says so.
  *

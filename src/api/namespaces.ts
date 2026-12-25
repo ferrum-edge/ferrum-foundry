@@ -9,7 +9,7 @@ import {
   type NamespaceScope,
 } from "./client";
 import type { PaginatedResponse } from "./types";
-import { ALL_PAGE_SIZE, collectAllPages } from "./pagination";
+import { NAMESPACE_PAGE_SIZE, collectAllPages } from "./pagination";
 import { pathSegment } from "./pathSegment";
 import {
   isNamespaceName,
@@ -217,21 +217,25 @@ export function isCascadableDeleteError(status: number, body: string): boolean {
 // BFF additionally authorizes actual path/body targets and filters list results
 // before pagination; the selected scope alone never grants registry authority.
 
-export async function list(scope: NamespaceScope): Promise<string[]> {
+export async function list(
+  scope: NamespaceScope,
+  signal?: AbortSignal,
+): Promise<string[]> {
   // GET /namespaces returns the standard { data, pagination } envelope of
   // plain namespace name strings, checked page by page like every other list.
   return collectAllPages(
-    (offset, limit) =>
+    (offset, limit, pageSignal) =>
       proxyApi
         .get(
           "namespaces",
           scoped(scope, {
             searchParams: { offset: String(offset), limit: String(limit) },
+            signal: pageSignal,
           }),
         )
         .json<PaginatedResponse<string>>(),
-    ALL_PAGE_SIZE,
-    undefined,
+    NAMESPACE_PAGE_SIZE,
+    signal,
     (name) => name,
   );
 }
