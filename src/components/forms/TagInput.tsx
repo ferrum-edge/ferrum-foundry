@@ -2,7 +2,7 @@
 /*  Ferrum Foundry – free-text tag list input                          */
 /* ------------------------------------------------------------------ */
 
-import { useId, useState, type KeyboardEvent } from "react";
+import { useId, useState, type ChangeEvent, type KeyboardEvent } from "react";
 import { Badge, type BadgeProps } from "@/components/ui/Badge";
 import { parseCommaList, type StatusCodeListResult } from "@/lib/formDrafts";
 
@@ -58,13 +58,14 @@ export function TagInput({
     onDraftChange?.(text);
   };
 
-  const commitInput = () => {
+  /** Add what is typed. False when it was refused, which leaves it in the field. */
+  const commitInput = (): boolean => {
     let entries: (string | number)[];
     if (parseNumbers) {
       const parsed = parseNumbers(input);
       if (!parsed.ok) {
         setDraftError(parsed.error);
-        return;
+        return false;
       }
       entries = parsed.codes;
     } else {
@@ -75,12 +76,25 @@ export function TagInput({
       onChange([...values, ...newValues]);
     }
     setInput("");
+    return true;
+  };
+
+  const handleChange = (e: ChangeEvent<HTMLInputElement>) => {
+    const text = e.target.value;
+    setInput(text);
+    // A comma is typed only after text that was refused: keep saying why.
+    if (parseNumbers && (e.nativeEvent as InputEvent).data === ",") {
+      const parsed = parseNumbers(text);
+      if (!parsed.ok) setDraftError(parsed.error);
+    }
   };
 
   const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
     if (e.key === "Enter" || e.key === ",") {
-      e.preventDefault();
-      commitInput();
+      // A comma after refused text goes into the field. Swallowing it would
+      // join that text to the next entry: `0,502` would become `0502`.
+      const added = commitInput();
+      if (added || e.key === "Enter") e.preventDefault();
     }
     if (e.key === "Backspace" && input === "" && values.length > 0) {
       onChange(values.slice(0, -1));
@@ -130,7 +144,7 @@ export function TagInput({
           id={inputId}
           type="text"
           value={input}
-          onChange={(e) => setInput(e.target.value)}
+          onChange={handleChange}
           onKeyDown={handleKeyDown}
           onBlur={handleBlur}
           placeholder={values.length === 0 ? placeholder : ""}

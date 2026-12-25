@@ -46,6 +46,30 @@ export async function typeText(input: HTMLInputElement, text: string) {
   }
 }
 
+/**
+ * Press one key per character as a browser delivers them: a `keydown`, then,
+ * unless a handler prevented it, the character and its `input` event.
+ */
+export async function pressKeys(input: HTMLInputElement, text: string) {
+  await act(async () => input.focus());
+  for (const key of text) {
+    let typed = true;
+    await act(async () => {
+      typed = input.dispatchEvent(
+        new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }),
+      );
+    });
+    if (!typed) continue;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!
+        .call(input, input.value + key);
+      input.dispatchEvent(
+        new InputEvent("input", { data: key, inputType: "insertText", bubbles: true }),
+      );
+    });
+  }
+}
+
 /** Select a field's contents and delete them, leaving it focused and empty. */
 export async function clearText(input: HTMLInputElement) {
   await act(async () => input.focus());

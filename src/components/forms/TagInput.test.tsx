@@ -2,7 +2,7 @@ import { act, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parseStatusCodeList } from "@/lib/formDrafts";
-import { inputByLabel } from "@/test/fields";
+import { blurField, clearText, inputByLabel, pressKeys } from "@/test/fields";
 import { CollapsibleSection } from "./CollapsibleSection";
 import { TagInput } from "./TagInput";
 
@@ -57,6 +57,29 @@ describe("TagInput", () => {
     await act(async () => root.render(<Harness key="numbers" initial={[500]} numeric />));
     await type(inputByLabel(host, "Hosts"), "502, 500, 502, 503");
     expect(current).toEqual([500, 502, 503]);
+  });
+
+  it("keeps the comma typed after a refused number, so entries never join (#870)", async () => {
+    await act(async () => root.render(<Harness initial={[]} numeric />));
+    const field = inputByLabel(host, "Hosts");
+    await pressKeys(field, "0,");
+    expect(field.value).toBe("0,");
+    expect(field.getAttribute("aria-invalid")).toBe("true");
+    expect(host.textContent).toContain('"0" is not an HTTP status code');
+    await pressKeys(field, "502,503");
+    expect(field.value).toBe("0,502,503");
+    await blurField(field);
+    expect(field.value).toBe("0,502,503");
+    expect(host.textContent).toContain('"0" is not an HTTP status code');
+    expect(current).toEqual([]);
+
+    await clearText(field);
+    await pressKeys(field, "502,503");
+    expect(current).toEqual([502]);
+    expect(field.value).toBe("503");
+    await blurField(field);
+    expect(current).toEqual([502, 503]);
+    expect(field.value).toBe("");
   });
 
   it("keeps refused numbers in the field with the bad entry named, and adds none (#870)", async () => {

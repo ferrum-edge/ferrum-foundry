@@ -3,7 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { mergeFormUpdatePayload } from "@/api/proxies";
 import type { Proxy, ProxyCreate } from "@/api/types";
-import { clearText, inputByLabel, inputByLabelOrNull, typeText } from "@/test/fields";
+import { clearText, inputByLabel, inputByLabelOrNull, pressKeys, typeText } from "@/test/fields";
 import { fill, selectOption } from "@/test/__tests__/harness";
 import { ProxyForm } from "./ProxyForm";
 
@@ -390,6 +390,44 @@ describe("ProxyForm status-code lists (#870)", () => {
       expect(submit).not.toHaveBeenCalled();
       expect(inputByLabel(host, label).value).toBe("5O4");
       expect(inputByLabel(host, label).getAttribute("aria-invalid")).toBe("true");
+    });
+
+    it("never joins a refused code to the next one typed", async () => {
+      await renderForm(policyProxy);
+      await toggleSection(section);
+      const field = inputByLabel(host, label);
+      await pressKeys(field, "0,502");
+      await save();
+      expect(submit).not.toHaveBeenCalled();
+      expect(field.value).toBe("0,502");
+      expect(host.textContent).toContain('"0" is not an HTTP status code');
+    });
+
+    it("counts the error in the summary only while it remains", async () => {
+      await renderForm({ ...policyProxy, backend_host: "" });
+      await toggleSection(section);
+      const field = inputByLabel(host, label);
+      await fill(field, "5O4");
+      await save();
+      expect(host.textContent).toContain("Fix 2 validation errors above");
+      await fill(field, "600");
+      expect(host.textContent).toContain('"600" is not an HTTP status code');
+      expect(host.textContent).toContain("Fix 2 validation errors above");
+      await fill(field, "504");
+      await enter(field);
+      expect(field.getAttribute("aria-invalid")).toBeNull();
+      expect(host.textContent).toContain("Fix 1 validation error above");
+    });
+
+    it("removes the summary with the last error", async () => {
+      await renderForm(policyProxy);
+      await toggleSection(section);
+      const field = inputByLabel(host, label);
+      await fill(field, "5O4");
+      await save();
+      expect(host.textContent).toContain("Fix 1 validation error above");
+      await fill(field, "504");
+      expect(host.textContent).not.toContain("validation error");
     });
 
     it("sends valid codes typed but not yet added", async () => {

@@ -10,7 +10,7 @@ import { Select } from "@/components/ui/Select";
 import { CollapsibleSection } from "./CollapsibleSection";
 import { TagInput } from "./TagInput";
 import { FormValidationSummary } from "./FormValidationSummary";
-import { useCollapsibleFormValidation } from "@/lib/collapsedFormValidation";
+import { countValidationErrors, useCollapsibleFormValidation } from "@/lib/collapsedFormValidation";
 import { backendPathError } from "@/lib/backendPath";
 import { BACKEND_TLS_OPERATOR_SCOPE_NOTE } from "@/lib/backendTlsReferences";
 import {
@@ -558,6 +558,16 @@ export function ProxyForm({
   const [errors, setErrors] = useState<Record<string, string>>({});
   const clearError = (key: string) =>
     setErrors(({ [key]: _cleared, ...rest }) => rest);
+
+  // Once Save has refused a status-code list, its error follows the text until
+  // that text is valid, so the summary counts it for exactly as long.
+  const recheckStatusCodes = (key: string, text: string) =>
+    setErrors((previous) => {
+      if (!(key in previous)) return previous;
+      const { [key]: _previous, ...rest } = previous;
+      const typed = parseStatusCodeList(text);
+      return typed.ok ? rest : { ...rest, [key]: typed.error };
+    });
 
   const validate = (): boolean => {
     const errs: Record<string, string> = {};
@@ -1152,7 +1162,7 @@ export function ProxyForm({
                   draft={cbCodesDraft}
                   onDraftChange={(text) => {
                     setCbCodesDraft(text);
-                    clearError("cb_failure_status_codes");
+                    recheckStatusCodes("cb_failure_status_codes", text);
                   }}
                   error={errors.cb_failure_status_codes}
                 />
@@ -1208,7 +1218,7 @@ export function ProxyForm({
                     draft={retryCodesDraft}
                     onDraftChange={(text) => {
                       setRetryCodesDraft(text);
-                      clearError("retry_status_codes");
+                      recheckStatusCodes("retry_status_codes", text);
                     }}
                     error={errors.retry_status_codes}
                   />
@@ -1439,9 +1449,7 @@ export function ProxyForm({
 
       {/* ── Actions ── */}
       <div className="flex flex-col items-end gap-3 pt-6">
-        {collapsible.showSummary && (
-          <FormValidationSummary count={collapsible.errorCount} />
-        )}
+        <FormValidationSummary count={countValidationErrors(errors)} />
         <div className="flex items-center justify-end gap-3 w-full">
         <Button
           type="button"
