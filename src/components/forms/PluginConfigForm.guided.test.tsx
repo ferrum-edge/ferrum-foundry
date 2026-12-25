@@ -604,7 +604,8 @@ describe("one parse per draft (#872)", () => {
   it("parses a raw draft once and nothing more on unrelated changes or save", async () => {
     await renderForm("mcp_gateway", { mode: "aggregate_router" });
     const parse = vi.spyOn(JSON, "parse");
-    const text = JSON.stringify({ mode: "aggregate_router", servers: { a: { url: "https://a.test" } } });
+    // Indented as no serializer here does, so a clone's round trip never matches it.
+    const text = JSON.stringify({ mode: "aggregate_router", servers: { a: { url: "https://a.test" } } }, null, 4);
     await fillTextarea("Plugin config JSON", text);
     expect(parse.mock.calls.filter(([source]) => source === text)).toHaveLength(1);
     parse.mockClear();
@@ -621,7 +622,9 @@ describe("one parse per draft (#872)", () => {
     await renderForm("rate_limiting", config);
     const stringify = vi.spyOn(JSON, "stringify");
     const configWrites = () => stringify.mock.calls.filter(
-      ([value]) => typeof value === "object" && value !== null && "an_unmodelled_key" in value,
+      // Draft text is the indented form; a compact round trip is only a clone.
+      ([value, , indent]) =>
+        indent === 2 && typeof value === "object" && value !== null && "an_unmodelled_key" in value,
     );
     await act(async () => checkboxByLabel("Enabled").click());
     expect(configWrites()).toHaveLength(0);
