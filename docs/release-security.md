@@ -54,7 +54,7 @@ workflow (`.github/workflows/ci.yml`) has passed:
 Passing these gates qualifies Foundry with that one Ferrum Edge image and no
 other build. Published Foundry v1.4.0 pins published Edge v1.4.0 and
 `contracts-edge-1.4.0` (qualified and published in `Release` run
-`PENDING-FOUNDRY-1.4.0-RELEASE-RUN`; its finalized record is
+`51868481836`; its finalized record is
 [`release-notes/v1.4.0.compatibility.json`](release-notes/v1.4.0.compatibility.json),
 see [compatibility](compatibility.md)); earlier 1.x finalized records (such as
 [`release-notes/v1.2.0.compatibility.json`](release-notes/v1.2.0.compatibility.json))

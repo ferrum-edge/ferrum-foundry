@@ -18,9 +18,9 @@ plane, see [`docs/getting-started.md`](../../docs/getting-started.md).
 ([record](../../docs/compatibility.md), source
 `bc1e78a0b7f2afbe19eb257d1845a6d3799cd263`, hosted qualification and
 publication in
-[Release run PENDING-FOUNDRY-1.4.0-RELEASE-RUN](https://github.com/ferrum-edge/ferrum-foundry/actions/runs/PENDING-FOUNDRY-1.4.0-RELEASE-RUN)).
+[Release run 51868481836](https://github.com/ferrum-edge/ferrum-foundry/actions/runs/51868481836)).
 The default Foundry image is pinned to published v1.4.0
-(`ferrumedge/ferrum-foundry@sha256:PENDING-FOUNDRY-1.4.0-IMAGE-DIGEST`)
+(`ferrumedge/ferrum-foundry@sha256:5d07d1a0facb942d0ed51781f0e815356f8e72f5aa36ff703085745de8815fe1`)
 and the demo gateway to published Edge v1.4.0;
 set `FOUNDRY_IMAGE` to another released digest
 (`FOUNDRY_IMAGE=ferrumedge/ferrum-foundry@sha256:<digest>`) when selecting a

@@ -20,10 +20,10 @@ see [History](#history).
 | --- | --- | --- |
 | Version | [Foundry v1.4.0](https://github.com/ferrum-edge/ferrum-foundry/releases/tag/v1.4.0); previous release [v1.2.0](https://github.com/ferrum-edge/ferrum-foundry/releases/tag/v1.2.0) | [Ferrum Edge v1.4.0](https://github.com/ferrum-edge/ferrum-edge/releases/tag/v1.4.0) |
 | Source commit | `bc1e78a0b7f2afbe19eb257d1845a6d3799cd263`, `v1.4.0` tag target | `51db83be5d135b3d0351914a5555d52622a98865`, immutable `v1.4.0` tag target |
-| Image | `ferrumedge/ferrum-foundry@sha256:PENDING-FOUNDRY-1.4.0-IMAGE-DIGEST` (`ferrumedge/ferrum-foundry:v1.4.0`, `ghcr.io/ferrum-edge/ferrum-foundry:v1.4.0`) | `ferrumedge/ferrum-edge@sha256:94967df3c530313b8b5407debb1c3aafd16c72c265611a59d3aaad7854301973` |
-| Platforms | `linux/amd64` `sha256:PENDING-FOUNDRY-1.4.0-AMD64-DIGEST`; `linux/arm64` `sha256:PENDING-FOUNDRY-1.4.0-ARM64-DIGEST` | `linux/amd64` `sha256:f3bfe23b09a070f3445463a45a8807b32229a48e7df6e415c48c6d7c93dc3b1b`; `linux/arm64` `sha256:922d886b10e110d4b3a2d8d71a23e83fbe6237c5959235bd3250bb1979e360a0` |
-| Qualification | [Release run PENDING-FOUNDRY-1.4.0-RELEASE-RUN](https://github.com/ferrum-edge/ferrum-foundry/actions/runs/PENDING-FOUNDRY-1.4.0-RELEASE-RUN) (attempt PENDING-FOUNDRY-1.4.0-RUN-ATTEMPT, `Pre-publication Gates` on tag commit `bc1e78a0b7f2afbe19eb257d1845a6d3799cd263`); also [main push CI run PENDING-FOUNDRY-1.4.0-MAIN-CI-RUN](https://github.com/ferrum-edge/ferrum-foundry/actions/runs/PENDING-FOUNDRY-1.4.0-MAIN-CI-RUN) (attempt PENDING-FOUNDRY-1.4.0-MAIN-CI-ATTEMPT, same commit) | [Edge release run 51850877928](https://github.com/ferrum-edge/ferrum-edge/actions/runs/51850877928) (attempt 1); distribution evidence only |
-| Publication | Release run PENDING-FOUNDRY-1.4.0-RELEASE-RUN; GitHub release PENDING-FOUNDRY-1.4.0-RELEASE-ID, published PENDING-FOUNDRY-1.4.0-PUBLISHED-AT-UTC | GitHub release 497835922, published 2026-12-25 23:47:58 UTC |
+| Image | `ferrumedge/ferrum-foundry@sha256:5d07d1a0facb942d0ed51781f0e815356f8e72f5aa36ff703085745de8815fe1` (`ferrumedge/ferrum-foundry:v1.4.0`, `ghcr.io/ferrum-edge/ferrum-foundry:v1.4.0`) | `ferrumedge/ferrum-edge@sha256:94967df3c530313b8b5407debb1c3aafd16c72c265611a59d3aaad7854301973` |
+| Platforms | `linux/amd64` `sha256:e967d4fdcbf9e0fec7c7e6d22bdf666a42f6e511306fb92f7095730a19fa07a7`; `linux/arm64` `sha256:07d52687030402c412881b9fbcb576af1f099c9e14581732c8c6d3873e0fad35` | `linux/amd64` `sha256:f3bfe23b09a070f3445463a45a8807b32229a48e7df6e415c48c6d7c93dc3b1b`; `linux/arm64` `sha256:922d886b10e110d4b3a2d8d71a23e83fbe6237c5959235bd3250bb1979e360a0` |
+| Qualification | [Release run 51868481836](https://github.com/ferrum-edge/ferrum-foundry/actions/runs/51868481836) (attempt 1, `Pre-publication Gates` on tag commit `bc1e78a0b7f2afbe19eb257d1845a6d3799cd263`); also [main push CI run 51867540841](https://github.com/ferrum-edge/ferrum-foundry/actions/runs/51867540841) (attempt 1, same commit) | [Edge release run 51850877928](https://github.com/ferrum-edge/ferrum-edge/actions/runs/51850877928) (attempt 1); distribution evidence only |
+| Publication | Release run 51868481836; GitHub release 497859485, published 2026-12-26 00:14:35 UTC | GitHub release 497835922, published 2026-12-25 23:47:58 UTC |
 
 All Ferrum products are released as 1.4.0 together, so there is no Foundry
 v1.3.0. Ferrum Edge v1.4.0 is a 1.x minor release. Foundry
@@ -112,12 +112,12 @@ The raw canonical OpenAPI at the immutable Edge source has SHA-256
    and `mongodb`), and both Container Gates (`linux/amd64` and `linux/arm64`).
    Foundry v1.2.0's evidence against Edge v1.2.0 cannot qualify this pin. For
    v1.4.0, every one of these jobs passed in `Release` run
-   `PENDING-FOUNDRY-1.4.0-RELEASE-RUN` (attempt PENDING-FOUNDRY-1.4.0-RUN-ATTEMPT) on tag
+   `51868481836` (attempt 1) on tag
    commit `bc1e78a0b7f2afbe19eb257d1845a6d3799cd263`, and on `main` push CI run
-   `PENDING-FOUNDRY-1.4.0-MAIN-CI-RUN` (attempt PENDING-FOUNDRY-1.4.0-MAIN-CI-ATTEMPT) at the same commit.
+   `51867540841` (attempt 1) at the same commit.
 5. **Foundry publication.** After `Pre-publication Gates` passed, `Release`
-   run `PENDING-FOUNDRY-1.4.0-RELEASE-RUN` published the image index above to Docker Hub and GHCR and
-   created GitHub release `PENDING-FOUNDRY-1.4.0-RELEASE-ID`. The post-release update on `main`
+   run `51868481836` published the image index above to Docker Hub and GHCR and
+   created GitHub release `497859485`. The post-release update on `main`
    recorded the published `foundry` artifacts, flipped `status` to
    `"released"`, and recorded that `Release` run in `qualification`.
 
