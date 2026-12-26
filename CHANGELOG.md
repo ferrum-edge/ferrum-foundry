@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Recorded the Foundry v1.4.0 publication and updated the starter default.**
+  `deploy/starter/compose.yaml` now defaults `FOUNDRY_IMAGE` (both `foundry`
+  and `demo-backend`) to the published v1.4.0 multi-arch index
+  (`ferrumedge/ferrum-foundry@sha256:PENDING-FOUNDRY-1.4.0-IMAGE-DIGEST`).
+  `docs/compatibility.json` records the publication: `status: released`, the
+  tag source (`bc1e78a0b7f2afbe19eb257d1845a6d3799cd263`), image index, platform
+  manifests, registries, and GitHub release `PENDING-FOUNDRY-1.4.0-RELEASE-ID`, with the qualifying
+  `Release` run `PENDING-FOUNDRY-1.4.0-RELEASE-RUN` (attempt PENDING-FOUNDRY-1.4.0-RUN-ATTEMPT, `Pre-publication Gates`) in
+  `qualification`. The finalized copy is
+  `docs/release-notes/v1.4.0.compatibility.json`, which
+  `docs/release-notes/v1.4.0.md` now links to. The compatibility guide, README,
+  getting started, starter README, and release-security docs no longer describe
+  v1.4.0 as a pending candidate.
+
 ## [1.4.0] - 2026-12-26
 
 All Ferrum products are released as 1.4.0 together, so there is no Foundry

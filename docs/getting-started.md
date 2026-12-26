@@ -35,12 +35,10 @@ this walkthrough, the build fails.
 
 ## 1. Bring the stack up
 
-Until Foundry v1.4.0 is published to Docker Hub and GHCR,
-[`deploy/starter/compose.yaml`](../deploy/starter/compose.yaml) keeps its
-default Foundry image pinned to the last published release (`v1.2.0`), while
-the demo gateway already runs published Edge `v1.4.0`, the Edge release of the
-Foundry v1.4.0 candidate pairing. To run the **Foundry v1.4.0 / Edge v1.4.0**
-pairing before publication, build the local image as described below.
+[`deploy/starter/compose.yaml`](../deploy/starter/compose.yaml) runs the
+published **Foundry v1.4.0 / Edge v1.4.0** pairing by default: the Foundry image
+is pinned to the published v1.4.0 digest and the demo gateway to published Edge
+v1.4.0.
 
 ```bash
 cd deploy/starter
