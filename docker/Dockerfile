@@ -5,7 +5,7 @@
 # release provenance identifies the base images (until distroless publishes a
 # fixed OpenSSL, the runtime also fetches pinned Debian 13 package versions at
 # build time); move both majors together.
-FROM node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS builder
+FROM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS builder
 WORKDIR /app
 
 COPY package.json package-lock.json ./
@@ -28,7 +28,7 @@ RUN npm run build \
 # Node package managers are removed, and the process runs as numeric UID/GID
 # 65532 with Node itself at /nodejs/bin/node as the entrypoint. It is not
 # distroless: a shell and apt/dpkg remain until returning to distroless.
-FROM node:24-trixie-slim@sha256:83079001d4ca6bf276035aa1c7b819b9542fc87a858a4fdc52ccc014bbf92143
+FROM node:24-trixie-slim@sha256:fc3d17e5f2086c620cceb5410af6a7b1e44e6e3079865fbd991101784c896fe6
 
 # - Upgrade only the fixed Debian 13 packages, pinned by exact version so the
 #   build fails loudly on drift.
