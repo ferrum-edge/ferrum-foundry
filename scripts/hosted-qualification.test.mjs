@@ -361,6 +361,19 @@ function getJobScalarProperty(block, key) {
   return entry ? unquoteYamlScalar(entry.value) : null;
 }
 
+/**
+ * `getJobScalarProperty`, but failing on a value that continues on another
+ * line: the first line alone would then read as a different value.
+ */
+function getJobSingleLineProperty(block, key) {
+  const further = extractJobPropertyBlock(block, key)
+    .split("\n")
+    .slice(1)
+    .filter((line) => line.trim() !== "" && !line.trim().startsWith("#"));
+  assert.deepEqual(further, [], `${key} continues on another line`);
+  return getJobScalarProperty(block, key);
+}
+
 function hasJobLevelConditionOrContinue(block) {
   const { entries } = jobProperties(block);
   return entries.some((item) => item.key === "if" || item.key === "continue-on-error");
@@ -433,10 +446,9 @@ function extractJobPropertyBlock(block, key) {
 function jobEnvironment(id, block) {
   const property = extractJobPropertyBlock(block, "environment");
   if (property === "") return null;
-  let name = getJobScalarProperty(block, "environment");
-  if (name === "") {
-    name = getJobScalarProperty(property.split("\n").slice(1).join("\n"), "name") ?? "";
-  }
+  const name = getJobScalarProperty(block, "environment") === ""
+    ? getJobSingleLineProperty(property.split("\n").slice(1).join("\n"), "name") ?? ""
+    : getJobSingleLineProperty(block, "environment");
   assert.match(name, ENVIRONMENT_NAME_PATTERN, `cannot read the environment of ${id}: ${property}`);
   return name.toLowerCase();
 }
@@ -2074,11 +2086,12 @@ describe("pre-publication qualification gates", () => {
     );
     assert.deepEqual(parseJobNeeds(jobs.get("docker-manifest")), ["docker"]);
     // A condition with a status function would run the job after a failed gate.
+    const condition = "github.event_name == 'push' && github.ref == 'refs/heads/main'";
     for (const id of publishing) {
-      assert.equal(
-        getJobScalarProperty(jobs.get(id), "if"),
-        "github.event_name == 'push' && github.ref == 'refs/heads/main'",
-      );
+      assert.equal(getJobSingleLineProperty(jobs.get(id), "if"), condition);
+      const continued = jobs.get(id).replace(`if: ${condition}\n`, `if: ${condition}\n      || always()\n`);
+      assert.notEqual(continued, jobs.get(id));
+      assert.throws(() => getJobSingleLineProperty(continued, "if"), /if continues on another line/);
     }
   });
 
@@ -2177,6 +2190,12 @@ describe("pre-publication qualification gates", () => {
       ["an alias", ["jobs:", "  other:", "    environment: *target"], /cannot read the environment/],
       ["a flow mapping", ["jobs:", "  other:", "    environment: { name: release }"], /cannot read the environment/],
       ["an escaped name", ["jobs:", "  other:", '    environment: "rel\\x65ase"'], /cannot read the environment/],
+      ["a name on two lines", ["jobs:", "  other:", "    environment: main-images", "      staging"], /environment continues on another line/],
+      [
+        "a mapped name on two lines",
+        ["jobs:", "  other:", "    environment:", "      name: main-images", "        staging"],
+        /name continues on another line/,
+      ],
       ["a mapping without a name", ["jobs:", "  other:", "    environment:", "      url: https://example.com"], /cannot read the environment/],
       ["an escaped key", ["jobs:", "  other:", '    "environm\\x65nt": release'], /unrecognized job property/],
       ["a merge key", ["jobs:", "  other:", "    <<: *publish"], /unrecognized job property/],
