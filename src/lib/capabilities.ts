@@ -369,7 +369,8 @@ function observedStatus(facts: Pick<CapabilityFacts, "status">): string | null {
  * Whether one snapshot proves `FERRUM_ADMIN_READ_ONLY` on a mode that is not
  * read-only by itself. `/health` never answers `"ok"` when anything else
  * blocks writes or while the gateway is not ready. Every other status can have
- * another cause, so only `"ok"` is proof.
+ * another cause, so only `"ok"` is proof. The reverse does not hold: a
+ * read-only gateway with an audit outage, for example, reports `"degraded"`.
  */
 export function provesAdminReadOnly(
   facts: Pick<CapabilityFacts, "mode" | "adminWritesEnabled" | "status">,
@@ -424,7 +425,8 @@ export function resolveReadOnlyModeState(facts: CapabilityFacts): GatewayWriteSt
 /**
  * Classify whether the gateway will accept configuration-store writes at all.
  * `unknown` is the honest answer whenever neither signal was observed, or when
- * only the audit pipeline blocks writes: the next write may be accepted.
+ * the audit pipeline is the only block a snapshot shows: the next write may be
+ * accepted, unless the outage hides `FERRUM_ADMIN_READ_ONLY`.
  */
 export function resolveGatewayWriteState(facts: CapabilityFacts): GatewayWriteState {
   const readOnlyMode = resolveReadOnlyModeState(facts);
