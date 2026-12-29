@@ -21,9 +21,9 @@ export const PLUGIN_SENSITIVITY_SOURCE = {
   repository: "ferrum-edge/ferrum-edge",
   path: "src/admin/plugin_config_projection.rs",
   /** The Edge source the table was last checked against. */
-  commit: "51db83be5d135b3d0351914a5555d52622a98865",
+  commit: "bb0ac8d7ef7b4730503da236ac2ec4ede0a83366",
   /** The Edge release at that commit. */
-  release: "v1.4.0",
+  release: "v1.5.0",
 } as const;
 
 /**
