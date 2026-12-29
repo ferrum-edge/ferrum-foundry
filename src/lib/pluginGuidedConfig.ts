@@ -314,6 +314,17 @@ export function validateGuidedConfig(
 }
 
 /**
+ * What the gateway would accept but not apply as written. Kept apart from
+ * `validateGuidedConfig`, whose issues refuse the save.
+ */
+export function guidedConfigWarnings(
+  schema: PluginGuidedSchema,
+  config: JsonObject,
+): readonly FieldIssue[] {
+  return schema.crossFieldWarnings?.(config) ?? [];
+}
+
+/**
  * An enum field whose stored value is a spelling the gateway accepts but the
  * guided control does not offer — `limit_by: "Consumer"`, the `spiffe` alias.
  * The schema parses these case-insensitively, so they are valid; the control

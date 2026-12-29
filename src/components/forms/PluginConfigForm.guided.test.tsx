@@ -563,15 +563,21 @@ describe("guided configuration", () => {
     },
   );
 
-  it("links the CORS credentials checkbox to its wildcard-origin error (#803)", async () => {
-    await renderForm("cors", { allowed_origins: ["*"], allow_credentials: true });
+  it("warns at the CORS credentials checkbox about a wildcard origin and still saves", async () => {
+    const config = { allowed_origins: ["*"], allow_credentials: true };
+    await renderForm("cors", config);
     const checkbox = labelledControl("Allow credentials") as HTMLInputElement;
-    const alert = [...host.querySelectorAll<HTMLElement>('[role="alert"]')].find((element) =>
+    const warning = [...host.querySelectorAll<HTMLElement>('[role="status"]')].find((element) =>
       element.textContent?.includes("wildcard origin"),
     );
-    expect(alert).toBeTruthy();
-    expect(checkbox.getAttribute("aria-invalid")).toBe("true");
-    expect(checkbox.getAttribute("aria-describedby")?.split(" ")).toContain(alert!.id);
+    expect(warning).toBeTruthy();
+    expect(checkbox.getAttribute("aria-describedby")?.split(" ")).toContain(warning!.id);
+    // Not an error: the gateway accepts this policy.
+    expect(checkbox.hasAttribute("aria-invalid")).toBe(false);
+    expect(host.querySelector('[role="alert"]')).toBeNull();
+
+    await submit();
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ config }), undefined);
   });
 });
 
