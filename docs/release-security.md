@@ -258,11 +258,10 @@ environment, if an `&name` in one of them has a `*name` outside that job (a YAML
 anchor and its alias), if any other job names one of the two or passes secrets
 to a called workflow, or if it cannot read a job or its environment. Outside
 these jobs, the word `secrets` may stand only in `secrets.NAME`, with a name
-that does not start with `DOCKERHUB_`, or in a comment line without `${{`. The
-test refuses the word everywhere else, also in plain text or in a string that
-reads nothing, because telling these apart would take a YAML parser. The test
-checks the workflow files only, not the settings below, and not what these jobs
-do with the secrets.
+that does not start with `DOCKERHUB_`. The test refuses the word everywhere
+else, also in a comment, plain text or a string that reads nothing, because
+telling these apart would take a YAML parser. The test checks the workflow files
+only, not the settings below, and not what these jobs do with the secrets.
 
 The workflow cannot stop someone with registry credentials from writing a tag
 directly. These controls live outside the repository. No file here sets them or

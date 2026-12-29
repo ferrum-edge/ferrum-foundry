@@ -2124,17 +2124,14 @@ describe("pre-publication qualification gates", () => {
       });
 
     /**
-     * Whether `text` may read a Docker Hub secret. Where an expression ends
-     * depends on the YAML around it, so this looks at no expression: except in
-     * a comment, the word `secrets` may only be part of another secret's name.
+     * Whether `text` may read a Docker Hub secret. Where an expression or a
+     * comment ends depends on the YAML around it, so this looks for neither:
+     * the word `secrets` may only be part of another secret's name. Only some
+     * scalars have escapes, so the text counts as written and unescaped.
      */
     function mayReadDockerHub(text) {
-      const lines = text
-        .split("\n")
-        .filter((line) => !line.trim().startsWith("#") || unescapeYaml(line).includes("${{"));
-      return SECRETS_WORD_PATTERN.test(
-        unescapeYaml(lines.join("\n")).replace(OTHER_SECRET_PATTERN, ""),
-      );
+      return [text, unescapeYaml(text)].some((reading) =>
+        SECRETS_WORD_PATTERN.test(reading.replace(OTHER_SECRET_PATTERN, "")));
     }
 
     /** Whether `rest` has an alias for an anchor in `block`. Any `&name` and `*name` count. */
@@ -2211,7 +2208,7 @@ describe("pre-publication qualification gates", () => {
       ],
       [
         "a variable that only looks like a secret",
-        ["jobs:", "  other:", "    # not secrets.DOCKERHUB_TOKEN", "    runs-on: ubuntu-26.04", "    env:", "      DOCKERHUB_REPOSITORY: example/image"],
+        ["jobs:", "  other:", "    runs-on: ubuntu-26.04", "    env:", "      DOCKERHUB_REPOSITORY: example/image"],
         [],
       ],
       [
@@ -2230,8 +2227,18 @@ describe("pre-publication qualification gates", () => {
         ["other.yml other can read a Docker Hub secret"],
       ],
       [
-        "an expression in a comment",
-        ["jobs:", "  other:", "    # ${{ secrets.DOCKERHUB_TOKEN }}", "    runs-on: ubuntu-26.04"],
+        "a secret's name in a comment",
+        ["jobs:", "  other:", "    # not secrets.DOCKERHUB_TOKEN", "    runs-on: ubuntu-26.04"],
+        ["other.yml other can read a Docker Hub secret"],
+      ],
+      [
+        "an expression that goes on after a `#` in a block scalar",
+        ["jobs:", "  other:", "    env:", "      TOKEN: >-", "        ${{ format('", "        # {0}', secrets.DOCKERHUB_TOKEN) }}"],
+        ["other.yml other can read a Docker Hub secret"],
+      ],
+      [
+        "secrets given to a called workflow after a backslash",
+        ["jobs:", "  other:", "    name: other\\", "    secrets: inherit", "    uses: ./.github/workflows/ci.yml"],
         ["other.yml other can read a Docker Hub secret"],
       ],
       ["another environment", ["jobs:", "  other:", "    environment: branch-pruning", "    env:", "      NAME: release"], []],
