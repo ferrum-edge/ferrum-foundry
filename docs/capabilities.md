@@ -31,7 +31,8 @@ The **newest snapshot that loaded is kept for the life of the provider**, until
 a newer one loads. Newer means that its read started later (`healthPosition()`
 in `src/api/healthOrder.ts`), whatever the browser's clock says. The health
 cache holds one snapshot per namespace, so a namespace switch can show an older
-one; it changes no fact. A gateway's mode
+one; it changes no fact, and the Health Status and Audit Log pages show the kept
+snapshot in its place (`useNewestHealth()`). A gateway's mode
 and `FERRUM_ADMIN_READ_ONLY` are fixed at startup. Its database, failover and
 audit state are not, so `adminWritesEnabled` can change while the gateway runs.
 A failed background refetch (`useHealth` has `staleTime: 30_000` and refetches
@@ -115,7 +116,10 @@ decides. A refused save shows Edge's error, and the first one Edge can record
 goes through. The Status page shows "Admin writes blocked by audit" instead of
 "Read-only admin", from the same facts as the forms. With any other cause
 present, Edge refuses a `config-store` write before it tries the handoff, so
-the audit card does not say that writes resume.
+the audit card does not say that writes resume if Foundry knows of one. It
+cannot know of `FERRUM_ADMIN_READ_ONLY` when the first snapshot it loads already
+shows the audit outage: the surfaces are then enabled, the card says that writes
+resume, and Edge refuses a save with `403`.
 
 A namespace-scoped session's health summary carries no `audit_pipeline`
 (see [Namespace route ceiling](authentication.md#namespace-route-ceiling)), so

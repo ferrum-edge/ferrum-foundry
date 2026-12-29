@@ -4,9 +4,11 @@ import { reportDeferredQueryError, setApiErrorHandler } from '@/api/client';
 import type { ApiError } from '@/api/types';
 import { createHarness, fill, settle, stubFetch } from '@/test/__tests__/harness';
 import { auditPipeline, detailedHealth } from '@/test/__tests__/healthFixtures';
+import { CapabilityProvider } from '@/stores/capabilities';
 import AuditPage from './index';
 
 let namespace: string;
+vi.mock('@/stores/auth', () => ({ useAuth: () => ({ principal: null }) }));
 vi.mock('@/stores/namespace', () => ({ useNamespace: () => ({ scope: { namespace } }) }));
 let harness: ReturnType<typeof createHarness>;
 let health: unknown;
@@ -87,6 +89,24 @@ describe('audit evidence and collection state', () => {
     await act(async () => { await harness.client.refetchQueries({ queryKey: ['health'] }); });
     await settle(() => expect(harness.host.textContent).toContain('Health read failed'));
     expect(harness.host.textContent).toContain('collection status is unknown');
+    expect(harness.host.textContent).not.toContain('Collection disabled');
+  });
+
+  it('keeps the newest collection state after a switch back to a namespace read earlier', async () => {
+    stubFetch(request => {
+      if (!new URL(request.url).pathname.endsWith('/health')) {
+        return Response.json({ items: [], total: 0, limit: 50, offset: 0, next_offset: null });
+      }
+      return Response.json(request.headers.get('X-Ferrum-Namespace') === 'tenant-a'
+        ? detailedHealth : { ...detailedHealth, audit_pipeline: auditPipeline });
+    });
+    for (const [selected, shown] of [
+      ['tenant-a', 'Collection disabled'], ['tenant-b', 'Collection is enabled'], ['tenant-a', 'Collection is enabled'],
+    ]) {
+      namespace = selected;
+      await harness.render(<CapabilityProvider><AuditPage /></CapabilityProvider>);
+      await settle(() => expect(harness.host.textContent).toContain(shown));
+    }
     expect(harness.host.textContent).not.toContain('Collection disabled');
   });
 

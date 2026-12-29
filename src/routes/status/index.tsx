@@ -7,7 +7,6 @@ import { OperationalHealthCards, healthFindings } from '@/components/health/Oper
 import { HealthFields, namedFields } from '@/components/health/HealthSection';
 import { isDetailedHealth } from '@/lib/auditStatus';
 import { resolveGatewayWriteState } from '@/lib/capabilities';
-import { useHealth } from "@/hooks/useMetrics";
 import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { SkeletonCard } from "@/components/ui/Skeleton";
@@ -16,7 +15,7 @@ import { DiagnosticLookupCard } from "@/components/diagnostics/DiagnosticLookupC
 import { PageHeader } from "@/components/shared/PageHeader";
 import { ReadStateNotice } from "@/components/shared/ReadState";
 import { formatDateTime } from "@/lib/format";
-import { useCapabilities } from "@/stores/capabilities";
+import { useCapabilities, useNewestHealth } from "@/stores/capabilities";
 import type { DatabaseMtlsDnsAdmissionFence } from "@/api/types";
 import { isNamespaceName } from "../../../shared/namespace.js";
 
@@ -121,10 +120,8 @@ export default function StatusPage() {
   // missed refreshes: with staleTime equal to the interval it went stale on
   // every cycle while the next read was in flight, flashing "Current state is
   // unknown" over a healthy gateway whenever that read ran a little slower.
-  const query = useHealth(REFRESH_MS, 2 * REFRESH_MS);
+  const query = useNewestHealth(REFRESH_MS, 2 * REFRESH_MS);
   const { data: health, isLoading, isError } = query;
-  // The forms' own observation of the write state. The snapshot below can be
-  // an older one, cached for this namespace.
   const { facts } = useCapabilities();
 
   const header = (

@@ -98,22 +98,32 @@ describe('authenticated operator health', () => {
   });
 
   it.each<[string, HealthResponse, HealthResponse, boolean]>([
-    ['drops an audit block that a newer snapshot saw end', auditOutage, detailedHealth, false],
-    ['keeps an audit block that an older snapshot does not show', detailedHealth, auditOutage, true],
-  ])('%s, after a namespace switch', async (_what, older, newer, blocked) => {
+    ['an audit outage that ended', auditOutage, { ...detailedHealth, audit_pipeline: auditPipeline }, false],
+    ['an audit outage that began', { ...detailedHealth, audit_pipeline: auditPipeline }, auditOutage, true],
+  ])('keeps showing %s after a switch back to a namespace read earlier', async (_what, older, newer, outage) => {
     // The database type is shown as sent, so it tells which snapshot the page holds.
     stubFetch(request => Response.json(request.headers.get('X-Ferrum-Namespace') === 'tenant-a'
       ? { ...older, database: { status: 'connected', type: 'older-snapshot' } }
       : { ...newer, database: { status: 'connected', type: 'newer-snapshot' } }));
     for (const [selected, shown] of [
-      ['tenant-a', 'older-snapshot'], ['tenant-b', 'newer-snapshot'], ['tenant-a', 'older-snapshot'],
+      ['tenant-a', 'older-snapshot'], ['tenant-b', 'newer-snapshot'], ['tenant-a', 'newer-snapshot'],
     ]) {
       namespace = selected;
       await harness.render(statusPage());
       await settle(() => expect(harness.host.textContent).toContain(shown));
     }
-    if (blocked) expect(harness.host.textContent).toContain('Admin writes blocked by audit');
-    else expect(harness.host.textContent).not.toContain('Admin writes blocked by audit');
+    expect(harness.host.textContent).not.toContain('older-snapshot');
+    const card = region('Admin audit pipeline')?.textContent;
+    if (outage) {
+      expect(harness.host.textContent).toContain('Admin writes blocked by audit');
+      expect(card).toContain('HTTP 503 before they run');
+      expect(card).toContain('those writes resume with the first one it can record');
+    } else {
+      expect(harness.host.textContent).not.toContain('Admin writes blocked by audit');
+      expect(card).toContain('Current backlog and limits');
+      expect(card).not.toContain('HTTP 503 before they run');
+      expect(card).not.toContain('writes resume');
+    }
   });
 
   it('keeps omitted sections absent and distinguishes null/unknown from zero', async () => {

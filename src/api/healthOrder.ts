@@ -25,7 +25,7 @@ export function noteHealthPosition(health: HealthResponse, position: number): vo
   positions.set(health, position);
 }
 
-/** The position of the read that returned `health`; `0`, before every read, if unknown. */
-export function healthPosition(health: HealthResponse): number {
-  return positions.get(health) ?? 0;
+/** The position of the read that returned `health`; `0`, before every read, if there is none. */
+export function healthPosition(health: HealthResponse | null): number {
+  return (health && positions.get(health)) ?? 0;
 }

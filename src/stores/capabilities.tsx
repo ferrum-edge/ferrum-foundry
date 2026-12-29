@@ -27,6 +27,7 @@
 
 import { createContext, useContext, useMemo, useRef, type ReactNode } from "react";
 import { healthPosition } from "@/api/healthOrder";
+import type { HealthResponse } from "@/api/types";
 import { useHealth } from "@/hooks/useMetrics";
 import {
   auditAloneBlocksWrites,
@@ -43,6 +44,8 @@ export interface CapabilityContextValue {
   capabilities: CapabilitySet;
   /** The facts the verdicts were derived from, for notices and tests. */
   facts: CapabilityFacts;
+  /** The snapshot the gateway facts come from; `null` until one has loaded. */
+  health: HealthResponse | null;
 }
 
 const NOTHING_KNOWN: CapabilityFacts = {
@@ -56,6 +59,7 @@ const NOTHING_KNOWN: CapabilityFacts = {
 const PERMISSIVE: CapabilityContextValue = {
   capabilities: resolveCapabilities(NOTHING_KNOWN),
   facts: NOTHING_KNOWN,
+  health: null,
 };
 
 const CapabilityContext = createContext<CapabilityContextValue | null>(null);
@@ -68,16 +72,18 @@ export function CapabilityProvider({ children }: { children: ReactNode }) {
   // contributes nothing new. What it observed last, however, is kept: a
   // transient `/health` failure is not evidence that the gateway accepts
   // writes again, so it must not silently re-enable a surface.
-  const observed = useRef<Omit<CapabilityFacts, "role" | "namespaceScoped"> & { position: number }>({
+  const observed = useRef<
+    Omit<CapabilityFacts, "role" | "namespaceScoped"> & Pick<CapabilityContextValue, "health">
+  >({
     mode: null,
     adminWritesEnabled: null,
     status: null,
-    position: 0,
+    health: null,
   });
   const health = resolveReadState(healthQuery) === "loaded" ? healthQuery.data : undefined;
   // Health is cached per namespace but describes the whole gateway, so a
   // namespace switch can show a snapshot older than the one observed last.
-  if (health && healthPosition(health) >= observed.current.position) {
+  if (health && healthPosition(health) >= healthPosition(observed.current.health)) {
     const snapshot = {
       mode: typeof health.mode === "string" ? health.mode : null,
       adminWritesEnabled:
@@ -90,7 +96,7 @@ export function CapabilityProvider({ children }: { children: ReactNode }) {
         snapshot.adminWritesEnabled !== true &&
         (observed.current.adminReadOnly === true || provesAdminReadOnly(snapshot)),
       auditAloneBlocksWrites: auditAloneBlocksWrites(health),
-      position: healthPosition(health),
+      health,
     };
   }
   const {
@@ -99,6 +105,7 @@ export function CapabilityProvider({ children }: { children: ReactNode }) {
     status,
     adminReadOnly,
     auditAloneBlocksWrites: auditAlone,
+    health: observedHealth,
   } = observed.current;
   // `principal.role` arrives over the network, so it is validated rather than
   // trusted: an off-enum role is `null` and concludes nothing.
@@ -115,7 +122,7 @@ export function CapabilityProvider({ children }: { children: ReactNode }) {
         ? true
         : null;
 
-  const value = useMemo<CapabilityContextValue>(() => {
+  const model = useMemo(() => {
     const facts: CapabilityFacts = {
       role,
       namespaceScoped,
@@ -127,6 +134,10 @@ export function CapabilityProvider({ children }: { children: ReactNode }) {
     };
     return { capabilities: resolveCapabilities(facts), facts };
   }, [adminReadOnly, adminWritesEnabled, auditAlone, mode, namespaceScoped, role, status]);
+  const value = useMemo<CapabilityContextValue>(
+    () => ({ ...model, health: observedHealth }),
+    [model, observedHealth],
+  );
 
   return <CapabilityContext.Provider value={value}>{children}</CapabilityContext.Provider>;
 }
@@ -140,4 +151,25 @@ export function CapabilityProvider({ children }: { children: ReactNode }) {
  */
 export function useCapabilities(): CapabilityContextValue {
   return useContext(CapabilityContext) ?? PERMISSIVE;
+}
+
+/**
+ * The selected namespace's health read, for a page that describes the gateway
+ * itself. After a namespace switch its snapshot can be older than the one the
+ * facts come from; that one is shown instead, so the page and the forms agree.
+ */
+export function useNewestHealth(refetchInterval?: number, staleTime?: number) {
+  const { data, dataUpdatedAt, error, isError, isFetching, isLoading, isStale, refetch } =
+    useHealth(refetchInterval, staleTime);
+  const { health } = useCapabilities();
+  return {
+    data: data && health && healthPosition(health) > healthPosition(data) ? health : data,
+    dataUpdatedAt,
+    error,
+    isError,
+    isFetching,
+    isLoading,
+    isStale,
+    refetch,
+  };
 }
