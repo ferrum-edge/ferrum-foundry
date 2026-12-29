@@ -20,15 +20,16 @@ Every verdict comes from seven facts, from two reads the UI already makes:
 | `mode` | `mode` from the authenticated gateway health snapshot (`GET /health`) |
 | `adminWritesEnabled` | `admin_writes_enabled` from the same snapshot |
 | `status` | `status` from the same snapshot (`ok` / `degraded` / `starting` / `unavailable` / `draining`) |
-| `adminReadOnly` | `true` once a snapshot proved `FERRUM_ADMIN_READ_ONLY` (`provesAdminReadOnly()`), until one reports `admin_writes_enabled: true` |
+| `adminReadOnly` | `true` once a snapshot proved `FERRUM_ADMIN_READ_ONLY` (`provesAdminReadOnly()`), until a newer one reports `admin_writes_enabled: true` |
 | `auditAloneBlocksWrites` | `auditAloneBlocksWrites()` on the same snapshot: `true` when writes are disabled, `audit_pipeline` reports `policy: fail_closed` and `available: false`, and the snapshot shows no disconnected database or failover topology that refuses writes |
 
 `CapabilityProvider` reads one health snapshot for the whole workspace and
 accepts it only while `resolveReadState` reports `loaded`. A stale or failed
 read adds nothing.
 
-The **last snapshot that loaded is kept for the life of the provider**, and the
-next one that loads replaces it, except for `adminReadOnly`. A gateway's mode
+The **newest snapshot that loaded is kept for the life of the provider**, until
+a newer one loads. The health cache holds one snapshot per namespace, so a
+namespace switch can show an older one; it changes no fact. A gateway's mode
 and `FERRUM_ADMIN_READ_ONLY` are fixed at startup. Its database, failover and
 audit state are not, so `adminWritesEnabled` can change while the gateway runs.
 A failed background refetch (`useHealth` has `staleTime: 30_000` and refetches
@@ -80,14 +81,14 @@ Those four modes always set `read_only: true` when they build `AdminState`
 On those two modes the flag can still be observed. `handle_health` sets
 `status: "degraded"` when writes are blocked **and** the process is not
 read-only. Edge's OpenAPI `HealthResponse` schema says the same: intentional
-read-only mode does **not** set `degraded`. While the gateway is not ready,
-`unavailable`, `starting` or `draining` replaces that value. So on a mode
-outside the read-only set, `admin_writes_enabled === false` with
-`status: "ok"` positively identifies `FERRUM_ADMIN_READ_ONLY`. Any other or
-unread `status` concludes nothing.
+read-only mode does **not** set `degraded`. While the gateway is not ready, it
+never answers `ok` either, whatever its write state. So on a mode outside the
+read-only set, `admin_writes_enabled === false` with `status: "ok"` positively
+identifies `FERRUM_ADMIN_READ_ONLY`. Any other or unread `status` concludes
+nothing.
 
 A read-only gateway also reports `degraded` when something else is wrong, for
-example its audit pipeline. The proof is therefore kept until a snapshot
+example its audit pipeline. The proof is therefore kept until a newer snapshot
 reports `admin_writes_enabled: true`.
 
 A `read-only-mode` surface must **not** be gated on `admin_writes_enabled`

@@ -152,7 +152,7 @@ export interface CapabilityFacts {
   status: string | null;
   /**
    * True once a snapshot of this gateway proved `FERRUM_ADMIN_READ_ONLY`
-   * (`provesAdminReadOnly`) and none since reported
+   * (`provesAdminReadOnly`) and no newer one reported
    * `admin_writes_enabled: true`. Absent or false concludes nothing.
    */
   adminReadOnly?: boolean;
@@ -367,9 +367,9 @@ function observedStatus(facts: Pick<CapabilityFacts, "status">): string | null {
 
 /**
  * Whether one snapshot proves `FERRUM_ADMIN_READ_ONLY` on a mode that is not
- * read-only by itself. `handle_health` sets `"degraded"` when anything else
- * blocks writes, and replaces that with `"unavailable"`, `"starting"` or
- * `"draining"` while the gateway is not ready, so only `"ok"` is proof.
+ * read-only by itself. `handle_health` never answers `"ok"` when anything else
+ * blocks writes or while the gateway is not ready. Every other status can have
+ * another cause, so only `"ok"` is proof.
  */
 export function provesAdminReadOnly(
   facts: Pick<CapabilityFacts, "mode" | "adminWritesEnabled" | "status">,

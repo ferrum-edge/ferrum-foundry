@@ -14,7 +14,7 @@
 /*  never claims a denial it has not observed.                         */
 /*                                                                     */
 /*  The last snapshot that actually loaded is retained for the life of */
-/*  the provider, and the next one that loads replaces it. A gateway's */
+/*  the provider, and the next newer one replaces it. A gateway's      */
 /*  mode and FERRUM_ADMIN_READ_ONLY are set at startup, but its        */
 /*  database, failover and audit state can change while it runs. A     */
 /*  proof of FERRUM_ADMIN_READ_ONLY therefore outlives its snapshot,   */
@@ -67,13 +67,16 @@ export function CapabilityProvider({ children }: { children: ReactNode }) {
   // contributes nothing new. What it observed last, however, is kept: a
   // transient `/health` failure is not evidence that the gateway accepts
   // writes again, so it must not silently re-enable a surface.
-  const observed = useRef<Omit<CapabilityFacts, "role" | "namespaceScoped">>({
+  const observed = useRef<Omit<CapabilityFacts, "role" | "namespaceScoped"> & { at: number }>({
     mode: null,
     adminWritesEnabled: null,
     status: null,
+    at: 0,
   });
   const health = resolveReadState(healthQuery) === "loaded" ? healthQuery.data : undefined;
-  if (health) {
+  // Health is cached per namespace but describes the whole gateway, so a
+  // namespace switch can show a snapshot older than the one observed last.
+  if (health && healthQuery.dataUpdatedAt >= observed.current.at) {
     const snapshot = {
       mode: typeof health.mode === "string" ? health.mode : null,
       adminWritesEnabled:
@@ -86,6 +89,7 @@ export function CapabilityProvider({ children }: { children: ReactNode }) {
         snapshot.adminWritesEnabled !== true &&
         (observed.current.adminReadOnly === true || provesAdminReadOnly(snapshot)),
       auditAloneBlocksWrites: auditAloneBlocksWrites(health),
+      at: healthQuery.dataUpdatedAt,
     };
   }
   const {
