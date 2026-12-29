@@ -207,6 +207,56 @@ describe('authenticated operator health', () => {
       expect(text()).toContain('snapshot of tenant-b');
       expect(text()).not.toContain('Health status could not refresh');
     });
+
+    it('counts a failure across further switches until a newer read succeeds', async () => {
+      const observedAt = clock;
+      const expectFailure = () => {
+        expect(text()).toContain('Health status could not refresh');
+        expect(text()).toContain(`Last successful observation: ${formatDateTime(observedAt)}`);
+        expect(text()).not.toContain('snapshot of tenant-a');
+      };
+      answer = selected => selected === 'tenant-a'
+        ? snapshotOf(selected) : Promise.reject(new TypeError('offline'));
+      await open('tenant-a');
+      await settle(() => expect(text()).toContain('snapshot of tenant-a'));
+      await open('tenant-b');
+      await settle(expectFailure);
+
+      // Another read for the same namespace, then the first one for a third.
+      answer = pending;
+      await act(async () => { void harness.client.refetchQueries({ queryKey: ['health', 'tenant-b'] }); });
+      await settle(() => expect(failRead).toBeDefined());
+      expectFailure();
+      failRead = undefined;
+      await open('tenant-c');
+      await settle(() => expect(failRead).toBeDefined());
+      expectFailure();
+      // The snapshot itself, from its own namespace, is still the older read.
+      await open('tenant-a');
+      expectFailure();
+
+      answer = snapshotOf;
+      await act(async () => { await harness.client.refetchQueries({ queryKey: ['health', 'tenant-a'] }); });
+      await settle(() => expect(text()).toContain('snapshot of tenant-a'));
+      expect(text()).not.toContain('Health status could not refresh');
+    });
+
+    it('marks the last snapshot stale when it expires during a pending read', async () => {
+      answer = selected => selected === 'tenant-a' ? snapshotOf(selected) : pending();
+      await open('tenant-a');
+      await settle(() => expect(text()).toContain('snapshot of tenant-a'));
+
+      // 50 ms before the page's limit of two refreshes. The clock then stands
+      // still, so no other render could find the snapshot expired.
+      clock += 59_950;
+      await open('tenant-b');
+      await settle(() => {
+        expect(failRead).toBeDefined();
+        expect(text()).toContain('Health snapshot is stale');
+      });
+      expect(text()).toContain('snapshot of tenant-a');
+      expect(harness.client.getQueryState(['health', 'tenant-b'])?.status).toBe('pending');
+    });
   });
 
   it('keeps omitted sections absent and distinguishes null/unknown from zero', async () => {

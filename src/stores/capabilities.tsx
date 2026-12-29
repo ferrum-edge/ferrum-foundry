@@ -26,7 +26,15 @@
 /*  is re-pointed at another gateway.                                  */
 /* ------------------------------------------------------------------ */
 
-import { createContext, useContext, useMemo, useRef, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from "react";
 import { healthPosition } from "@/api/healthOrder";
 import type { HealthResponse } from "@/api/types";
 import { useHealth } from "@/hooks/useMetrics";
@@ -49,6 +57,8 @@ export interface CapabilityContextValue {
   health: HealthResponse | null;
   /** When that snapshot arrived, as React Query's `dataUpdatedAt`; `0` until one has loaded. */
   healthUpdatedAt: number;
+  /** The newest failure observed, if its read started after that snapshot's; otherwise `null`. */
+  healthError: Error | null;
 }
 
 const NOTHING_KNOWN: CapabilityFacts = {
@@ -64,6 +74,7 @@ const PERMISSIVE: CapabilityContextValue = {
   facts: NOTHING_KNOWN,
   health: null,
   healthUpdatedAt: 0,
+  healthError: null,
 };
 
 const CapabilityContext = createContext<CapabilityContextValue | null>(null);
@@ -115,6 +126,15 @@ export function CapabilityProvider({ children }: { children: ReactNode }) {
     health: observedHealth,
     healthUpdatedAt,
   } = observed.current;
+  // A failure changes no fact. It is kept as well, because the next namespace's
+  // read says nothing about it until that read ends.
+  const lastFailure = useRef<Error | null>(null);
+  const failure = healthQuery.isError ? healthQuery.error : null;
+  if (healthPosition(failure) > healthPosition(lastFailure.current)) lastFailure.current = failure;
+  const healthError =
+    healthPosition(lastFailure.current) > healthPosition(observedHealth)
+      ? lastFailure.current
+      : null;
   // `principal.role` arrives over the network, so it is validated rather than
   // trusted: an off-enum role is `null` and concludes nothing.
   const sessionRole: unknown = principal?.role;
@@ -143,8 +163,8 @@ export function CapabilityProvider({ children }: { children: ReactNode }) {
     return { capabilities: resolveCapabilities(facts), facts };
   }, [adminReadOnly, adminWritesEnabled, auditAlone, mode, namespaceScoped, role, status]);
   const value = useMemo<CapabilityContextValue>(
-    () => ({ ...model, health: observedHealth, healthUpdatedAt }),
-    [healthUpdatedAt, model, observedHealth],
+    () => ({ ...model, health: observedHealth, healthUpdatedAt, healthError }),
+    [healthError, healthUpdatedAt, model, observedHealth],
   );
 
   return <CapabilityContext.Provider value={value}>{children}</CapabilityContext.Provider>;
@@ -165,27 +185,51 @@ export function useCapabilities(): CapabilityContextValue {
  * The newest health read of any namespace, for a page that describes the
  * gateway itself, so that the page and the forms agree. After a namespace
  * switch, the selected namespace has no snapshot yet or an older one than the
- * facts come from. The kept one is then shown with its own age, and only a
- * failed read that started later counts against it.
+ * facts come from. The kept one is then shown with its own age. An observed
+ * failure for any namespace makes the snapshot uncertain until a read that
+ * started later succeeds.
  */
 export function useNewestHealth(refetchInterval?: number, staleTime = 30_000) {
   const { data, dataUpdatedAt, error, isError, isFetching, isLoading, isStale, refetch } =
     useHealth(refetchInterval, staleTime);
-  const { health: kept, healthUpdatedAt: keptAt } = useCapabilities();
-  if (!kept || (data && healthPosition(data) >= healthPosition(kept))) {
-    return { data, dataUpdatedAt, error, isError, isFetching, isLoading, isStale, refetch };
+  const { health: kept, healthUpdatedAt: keptAt, healthError } = useCapabilities();
+  const showsKept = kept !== null && !(data && healthPosition(data) >= healthPosition(kept));
+
+  // React Query tracks only the age of the selected namespace's snapshot, and
+  // its read can stay pending past the moment at which the kept one expires.
+  // That one is named by the time it arrived.
+  const [expired, setExpired] = useState(0);
+  useEffect(() => {
+    if (!showsKept) return;
+    const timer = setTimeout(() => setExpired(keptAt), keptAt + staleTime - Date.now());
+    return () => clearTimeout(timer);
+  }, [keptAt, showsKept, staleTime]);
+
+  if (!showsKept) {
+    // Without a snapshot there is nothing that a failure for another namespace
+    // could make uncertain.
+    const failure = error ?? (data ? healthError : null);
+    return {
+      data,
+      dataUpdatedAt,
+      error: failure,
+      isError: isError || failure !== null,
+      isFetching,
+      isLoading,
+      isStale,
+      refetch,
+    };
   }
-  const failed = isError && healthPosition(error) >= healthPosition(kept);
   return {
     data: kept,
     dataUpdatedAt: keptAt,
-    error: failed ? error : null,
-    isError: failed,
+    error: healthError,
+    isError: healthError !== null,
     // The notice of a failed read offers a retry. Otherwise the read in flight
     // is the selected namespace's, and does not make this snapshot uncertain.
-    isFetching: failed && isFetching,
+    isFetching: healthError !== null && isFetching,
     isLoading: false,
-    isStale: Date.now() - keptAt >= staleTime,
+    isStale: expired === keptAt || Date.now() - keptAt >= staleTime,
     refetch,
   };
 }

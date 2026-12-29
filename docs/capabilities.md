@@ -33,7 +33,8 @@ in `src/api/healthOrder.ts`), whatever the browser's clock says. The health
 cache holds one snapshot per namespace, so a namespace switch can show an older
 one; it changes no fact. The Health Status and Audit Log pages show the kept
 snapshot instead of an older one, or of none, until a newer read ends
-(`useNewestHealth()`). A gateway's mode
+(`useNewestHealth()`). A failed read for any namespace counts there until a
+newer one loads. A gateway's mode
 and `FERRUM_ADMIN_READ_ONLY` are fixed at startup. Its database, failover and
 audit state are not, so `adminWritesEnabled` can change while the gateway runs.
 A failed background refetch (`useHealth` has `staleTime: 30_000` and refetches
