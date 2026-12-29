@@ -367,7 +367,7 @@ function observedStatus(facts: Pick<CapabilityFacts, "status">): string | null {
 
 /**
  * Whether one snapshot proves `FERRUM_ADMIN_READ_ONLY` on a mode that is not
- * read-only by itself. `handle_health` never answers `"ok"` when anything else
+ * read-only by itself. `/health` never answers `"ok"` when anything else
  * blocks writes or while the gateway is not ready. Every other status can have
  * another cause, so only `"ok"` is proof.
  */

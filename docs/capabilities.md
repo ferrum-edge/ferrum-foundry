@@ -80,10 +80,10 @@ Those four modes always set `read_only: true` when they build `AdminState`
 `database` and `cp` take the flag from `FERRUM_ADMIN_READ_ONLY`
 (`database.rs`, `control_plane.rs`), which the mode string does not reveal.
 
-On those two modes the flag can still be observed. `handle_health` sets
-`status: "degraded"` when writes are blocked **and** the process is not
-read-only. Edge's OpenAPI `HealthResponse` schema says the same: intentional
-read-only mode does **not** set `degraded`. While the gateway is not ready, it
+On those two modes the flag can still be observed. The `/health` branch of
+`handle_admin_request_inner` sets `status: "degraded"` when writes are blocked
+**and** the process is not read-only. Edge's OpenAPI `HealthResponse` schema
+says the same: intentional read-only mode does **not** set `degraded`. While the gateway is not ready, it
 never answers `ok` either, whatever its write state. So on a mode outside the
 read-only set, `admin_writes_enabled === false` with `status: "ok"` positively
 identifies `FERRUM_ADMIN_READ_ONLY`. Any other or unread `status` concludes

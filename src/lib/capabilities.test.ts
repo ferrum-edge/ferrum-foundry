@@ -392,7 +392,7 @@ describe("read-only-mode gate", () => {
   });
 
   it("treats writes-disabled plus status ok as admin read-only on database/cp", () => {
-    // handle_health never answers status: "ok" when writes are blocked and the
+    // /health never answers status: "ok" when writes are blocked and the
     // process is not read-only. status: "ok" with admin_writes_enabled: false
     // on a writable mode is therefore FERRUM_ADMIN_READ_ONLY.
     for (const mode of ["database", "cp"] as const) {
@@ -411,7 +411,7 @@ describe("read-only-mode gate", () => {
   });
 
   it("does not treat writes-disabled plus status degraded as read-only mode", () => {
-    // Failover / DB-unavailable: handle_health forces degraded when writes are
+    // Failover / DB-unavailable: /health answers degraded when writes are
     // blocked and the process is not read-only. That is a different gate.
     const state = resolveReadOnlyModeState(facts("admin", "database", false, "degraded"));
     expect(state).toEqual({ state: "unknown" });
