@@ -817,12 +817,15 @@ so the next successful read seeds a fresh baseline.
 
 ## Local development
 
-`scripts/mock-admin-gateway.mjs` implements the same contract: a tag on item
-`GET`, `412` on a stale `If-Match` for `PUT`/`DELETE`, `404` before the
-precondition, strong comparison, and `400` for a malformed header or for
-`If-Match` on any other mutating route. That includes `/restore`, the TLS
-creates and every ACME certificate path, where Edge evaluates it. The conflict
-dialog can be exercised without a gateway. Its tag is an unkeyed digest; Edge keys its tag so it cannot
+`scripts/mock-admin-gateway.mjs` implements the same contract for proxies,
+upstreams, consumers and their credentials, plugin configurations and managed
+TLS records: a tag on item `GET`, `412` on a stale `If-Match` for
+`PUT`/`DELETE`, `404` before the precondition, strong comparison, and `400` for
+a malformed header. It answers `400` to `If-Match` on any other mutating route,
+also on `/restore`, the TLS creates and the ACME certificate paths, where Edge
+evaluates it. It has no route for a single ACME certificate, so replacing or
+deleting one does not work against it. The conflict dialog can be exercised
+without a gateway. Its tag is an unkeyed digest; Edge keys its tag so it cannot
 be used to test guesses of a redacted value.
 
 ## Known limitations (1.0)
