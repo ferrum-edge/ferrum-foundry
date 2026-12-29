@@ -48,12 +48,13 @@ const YAML_LIST_ITEM_PATTERN = /^(\s*)-\s+(.+)$/;
 const YAML_LIST_ITEM_OPEN_PATTERN = /^(\s*-\s+)(.+)$/;
 const BARE_LIST_ITEM_PATTERN = /^(\s*)-\s*(?:#.*)?$/;
 const ENVIRONMENT_NAME_PATTERN = /^[A-Za-z0-9_.-]+$/;
-// An expression ends at the first `}}` that is not inside a string.
-const EXPRESSION_PATTERN = /\$\{\{(?:'[^']*'|[^'])*?\}\}/g;
-const SECRETS_CONTEXT_PATTERN = /\bsecrets\b/i;
+const SECRETS_WORD_PATTERN = /\bsecrets\b/i;
 const OTHER_SECRET_PATTERN = /\bsecrets\.(?!DOCKERHUB_)[A-Za-z_][A-Za-z0-9_-]*/gi;
-const YAML_ESCAPE_PATTERN = /\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|U([0-9a-fA-F]{8})|\r?\n[ \t]*)/g;
-const YAML_ANCHOR_PATTERN = /(?:^|[\s,[{])&[^\s&]/;
+const YAML_ESCAPE_PATTERN =
+  /\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|U([0-9a-fA-F]{8})|(\r?\n[ \t]*)|[^\r\n])/g;
+// The lookahead finds a name after every `&` or `*`, also one inside another name.
+const YAML_ANCHOR_PATTERN = /(?=&([^\s,[\]{}]+?):?(?:[\s,[\]{}]|$))/g;
+const YAML_ALIAS_PATTERN = /(?=\*([^\s,[\]{}]+?):?(?:[\s,[\]{}]|$))/g;
 const NODE_MAJOR_PATTERN = /^\d+$/;
 const ENGINE_NODE_FLOOR_PATTERN = /\^(\d+)\.(\d+\.\d+)/g;
 const LINUX_PLATFORM_PATTERN = /^linux\/([a-z0-9]+)$/;
@@ -2115,42 +2116,53 @@ describe("pre-publication qualification gates", () => {
     const workflows = readdirSync(directory)
       .map((file) => [file, readFileSync(new URL(file, directory), "utf8")]);
 
-    /**
-     * How many expressions in `text` can read a Docker Hub secret: all that use
-     * the `secrets` context, except for another secret by its plain name.
-     */
-    function dockerHubReads(text) {
-      const unescaped = text.replace(YAML_ESCAPE_PATTERN, (_escape, ...codes) => {
-        const code = codes.slice(0, 3).find(Boolean);
-        return code ? String.fromCodePoint(Math.min(Number.parseInt(code, 16), 0x10ffff)) : "";
+    const unescapeYaml = (text) =>
+      text.replace(YAML_ESCAPE_PATTERN, (_escape, x, u, U, lineBreak) => {
+        const code = x ?? u ?? U;
+        if (code) return String.fromCodePoint(Math.min(Number.parseInt(code, 16), 0x10ffff));
+        return lineBreak === undefined ? " " : "";
       });
-      return (unescaped.match(EXPRESSION_PATTERN) ?? [])
-        .filter((expression) => SECRETS_CONTEXT_PATTERN.test(expression.replace(OTHER_SECRET_PATTERN, "")))
-        .length;
+
+    /**
+     * Whether `text` may read a Docker Hub secret. Where an expression ends
+     * depends on the YAML around it, so this looks at no expression: except in
+     * a comment, the word `secrets` may only be part of another secret's name.
+     */
+    function mayReadDockerHub(text) {
+      const lines = text
+        .split("\n")
+        .filter((line) => !line.trim().startsWith("#") || unescapeYaml(line).includes("${{"));
+      return SECRETS_WORD_PATTERN.test(
+        unescapeYaml(lines.join("\n")).replace(OTHER_SECRET_PATTERN, ""),
+      );
+    }
+
+    /** Whether `rest` has an alias for an anchor in `block`. Any `&name` and `*name` count. */
+    function sharesAnchor(block, rest) {
+      const aliases = new Set([...rest.matchAll(YAML_ALIAS_PATTERN)].map(([, name]) => name));
+      return [...block.matchAll(YAML_ANCHOR_PATTERN)].some(([, name]) => aliases.has(name));
     }
 
     function misuses(files) {
       const found = [];
       const missing = new Set(Object.keys(environments));
       for (const [file, workflow] of files) {
-        let inJobs = 0;
+        let outside = workflow;
         for (const [name, block] of splitWorkflowJobs(workflow)) {
           const id = `${file} ${name}`;
           const environment = jobEnvironment(id, block);
-          const reads = dockerHubReads(block);
-          inJobs += reads;
+          outside = outside.replace(block, "");
           if (missing.delete(id)) {
             if (environment !== environments[id]) found.push(`${id} does not run in ${environments[id]}`);
-            if (YAML_ANCHOR_PATTERN.test(block)) found.push(`${id} has a YAML anchor another job could use`);
+            if (sharesAnchor(block, workflow.replace(block, ""))) {
+              found.push(`${id} has a YAML anchor that is used outside it`);
+            }
             continue;
           }
           if (reserved.has(environment)) found.push(`${id} runs in ${environment}`);
-          // `secrets: inherit` hands every secret to the called workflow.
-          if (reads > 0 || extractJobPropertyBlock(block, "secrets") !== "") {
-            found.push(`${id} can read a Docker Hub secret`);
-          }
+          if (mayReadDockerHub(block)) found.push(`${id} can read a Docker Hub secret`);
         }
-        if (dockerHubReads(workflow) > inJobs) found.push(`${file} can read a Docker Hub secret outside its jobs`);
+        if (mayReadDockerHub(outside)) found.push(`${file} can read a Docker Hub secret outside its jobs`);
       }
       return [...found, ...[...missing].map((id) => `${id} is missing`)];
     }
@@ -2212,6 +2224,16 @@ describe("pre-publication qualification gates", () => {
         ["jobs:", "  other:", "    runs-on: ubuntu-26.04", "env:", "  TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}"],
         ["other.yml can read a Docker Hub secret outside its jobs"],
       ],
+      [
+        "a secret after an unfinished expression",
+        ["jobs:", "  other:", "    # ${{ '", "    env:", `      TOKEN: "\${{ format('}}{0}', secrets.DOCKERHUB_TOKEN) }}"`],
+        ["other.yml other can read a Docker Hub secret"],
+      ],
+      [
+        "an expression in a comment",
+        ["jobs:", "  other:", "    # ${{ secrets.DOCKERHUB_TOKEN }}", "    runs-on: ubuntu-26.04"],
+        ["other.yml other can read a Docker Hub secret"],
+      ],
       ["another environment", ["jobs:", "  other:", "    environment: branch-pruning", "    env:", "      NAME: release"], []],
     ]) {
       it(`reads ${form}`, () => assert.deepEqual(misusesWith(lines), expected));
@@ -2231,22 +2253,50 @@ describe("pre-publication qualification gates", () => {
       "${{ secrets.GITHUB_TOKEN || secrets.DOCKERHUB_TOKEN }}",
       '"${{ s\\x65crets.DOCKERHUB_TOKEN }}"',
       '"\\u0024{{ secrets.DOCKERHUB_TOKEN }}"',
+      "'${{ format(''}}{0}'', secrets.DOCKERHUB_TOKEN) }}'",
+      '"${{ github.ref &&\\tsecrets.DOCKERHUB_TOKEN }}"',
     ]) {
       it(`finds the read in ${value}`, () =>
         assert.deepEqual(misusesWith(jobWithToken(value)), ["other.yml other can read a Docker Hub secret"]));
     }
 
-    for (const value of ["${{ secrets.GITHUB_TOKEN }}", "${{ github.token }}", "the secrets are elsewhere"]) {
+    // These read nothing. Telling them apart would take a YAML parser.
+    for (const value of ["the secrets are elsewhere", "${{ github.ref_name == 'secrets' }}"]) {
+      it(`refuses the word in ${value}`, () =>
+        assert.deepEqual(misusesWith(jobWithToken(value)), ["other.yml other can read a Docker Hub secret"]));
+    }
+
+    for (const value of ["${{ secrets.GITHUB_TOKEN }}", "${{ github.token }}"]) {
       it(`accepts ${value}`, () => assert.deepEqual(misusesWith(jobWithToken(value)), []));
     }
 
-    it("reports a YAML anchor in a publishing job", () => {
+    describe("an `&` in a publishing job", () => {
       const environment = "    environment: main-images\n";
-      const changed = workflows.map(([file, workflow]) => [
-        file,
-        file === "ci.yml" ? workflow.replace(environment, `${environment}    env: &login\n      A: b\n`) : workflow,
-      ]);
-      assert.deepEqual(misuses(changed), ["ci.yml docker has a YAML anchor another job could use"]);
+      const command = "          mkdir -p /tmp/digests\n";
+      /** `misuses` after `from` in the `docker` job of ci.yml became `to` and `end` was added to the file. */
+      const misusesAfter = (from, to, end = "") =>
+        misuses(workflows.map(([file, workflow]) => {
+          if (file !== "ci.yml") return [file, workflow];
+          assert.ok(splitWorkflowJobs(workflow).get("docker").includes(from));
+          return [file, workflow.replace(from, to) + end];
+        }));
+
+      for (const property of ["env: &login", '"env":&login']) {
+        it(`is reported if another job has the alias of ${property}`, () =>
+          assert.deepEqual(
+            misusesAfter(
+              environment,
+              `${environment}    ${property}\n      A: b\n`,
+              "  other:\n    runs-on: ubuntu-26.04\n    env: *login\n",
+            ),
+            ["ci.yml docker has a YAML anchor that is used outside it"],
+          ));
+      }
+
+      it("is accepted without an alias", () => {
+        assert.deepEqual(misusesAfter(environment, `${environment}    env: &login\n      A: b\n`), []);
+        assert.deepEqual(misusesAfter(command, command.replace("\n", " &>/dev/null\n")), []);
+      });
     });
 
     for (const [form, lines, message] of [
