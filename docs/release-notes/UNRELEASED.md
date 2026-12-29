@@ -31,11 +31,11 @@ Fixed:
 - Configuration forms stay usable when the detailed health snapshot shows a
   `fail_closed` audit pipeline as the only thing that blocks admin writes, and
   Foundry has not already seen that the gateway is read-only. Edge tries the
-  audit handoff again on every mutation, so a form that sent none could keep the
-  gateway blocked. The Status page then shows "Admin writes blocked by audit"
-  instead of "Read-only admin". A namespace-scoped session's health summary has
-  no audit section, so its forms stay read-only, and the notice names the audit
-  pipeline as a possible cause.
+  audit handoff again on every mutation that nothing else blocks, so a form that
+  sent none could keep the gateway blocked. The Status page then shows "Admin
+  writes blocked by audit" instead of "Read-only admin". A namespace-scoped
+  session's health summary has no audit section, so its forms stay read-only,
+  and the notice names the audit pipeline as a possible cause.
 - API spec imports and replacements, and ACME orders, finalizations and
   renewals, show Edge's own error when its audit policy refuses them, instead
   of reporting an unknown outcome.

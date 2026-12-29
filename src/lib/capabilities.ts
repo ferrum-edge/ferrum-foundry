@@ -431,8 +431,9 @@ export function resolveGatewayWriteState(facts: CapabilityFacts): GatewayWriteSt
   // The mode check runs first because it names a cause the operator can act on.
   if (readOnlyMode.state === "read-only") return readOnlyMode;
   // The flag repeats the result of the last audit handoff, while Edge retries
-  // the handoff for every mutation. After a spool error only another mutation
-  // clears it, so a form that sent none would keep the gateway blocked.
+  // the handoff for every mutation that nothing else blocks. After a spool
+  // error only such a mutation clears it, so a form that sent none would keep
+  // the gateway blocked.
   if (facts.adminWritesEnabled === false && facts.auditAloneBlocksWrites === true) {
     return { state: "unknown" };
   }

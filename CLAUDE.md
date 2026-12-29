@@ -178,8 +178,9 @@ The BFF and Ferrum Edge remain the only enforcement points. See
   `status: "ok"`, and that proof is kept until a newer snapshot reports writes
   enabled. Without that proof, when the detailed snapshot shows the
   `fail_closed` audit pipeline as the only block, the surfaces stay enabled,
-  because Edge retries the audit handoff on every mutation. A namespace-scoped
-  session gets no `audit_pipeline` and stays read-only.
+  because Edge retries the audit handoff on every mutation that nothing else
+  blocks. A namespace-scoped session gets no `audit_pipeline` and stays
+  read-only.
 - Each surface names the upstream write gate it mirrors: `config-store`,
   `read-only-mode`, or `none`. They are not interchangeable. For example,
   managed TLS/ACME is refused in a read-only mode even though

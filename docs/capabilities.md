@@ -83,8 +83,9 @@ Those four modes always set `read_only: true` when they build `AdminState`
 On those two modes the flag can still be observed. The `/health` branch of
 `handle_admin_request_inner` sets `status: "degraded"` when writes are blocked
 **and** the process is not read-only. Edge's OpenAPI `HealthResponse` schema
-says the same: intentional read-only mode does **not** set `degraded`. While the gateway is not ready, it
-never answers `ok` either, whatever its write state. So on a mode outside the
+says the same: intentional read-only mode does **not** set `degraded`. While
+the gateway is not ready, it never answers `ok` either, whatever its write
+state. So on a mode outside the
 read-only set, `admin_writes_enabled === false` with `status: "ok"` positively
 identifies `FERRUM_ADMIN_READ_ONLY`. Any other or unread `status` concludes
 nothing.
@@ -104,14 +105,17 @@ With `FERRUM_ADMIN_AUDIT_ENABLED=true` and
 `FERRUM_ADMIN_AUDIT_UNAVAILABLE_POLICY=fail_closed`, Edge refuses a mutation it
 cannot record, with a `503` that names the policy. `/health` then reports
 `admin_writes_enabled: false` from the last audit handoff, but `admit_write`
-retries the handoff for every mutation. After a spool I/O error, the block ends
-only when another mutation succeeds in recording its event.
+retries the handoff for every mutation that its other checks admit. After a
+spool I/O error, the block ends only when another mutation succeeds in
+recording its event.
 
 So when the audit pipeline is the only cause the snapshot shows, and no
 read-only mode is known, the `config-store` surfaces stay **enabled** and Edge
 decides. A refused save shows Edge's error, and the first one Edge can record
 goes through. The Status page shows "Admin writes blocked by audit" instead of
-"Read-only admin".
+"Read-only admin", from the same facts as the forms. With any other cause
+present, Edge refuses a `config-store` write before it tries the handoff, so
+the audit card does not say that writes resume.
 
 A namespace-scoped session's health summary carries no `audit_pipeline`
 (see [Namespace route ceiling](authentication.md#namespace-route-ceiling)), so

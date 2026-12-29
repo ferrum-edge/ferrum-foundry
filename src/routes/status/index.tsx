@@ -6,7 +6,7 @@ import { AuditPipelineCard } from '@/components/health/AuditPipelineCard';
 import { OperationalHealthCards, healthFindings } from '@/components/health/OperationalHealthCards';
 import { HealthFields, namedFields } from '@/components/health/HealthSection';
 import { isDetailedHealth } from '@/lib/auditStatus';
-import { auditAloneBlocksWrites, resolveReadOnlyModeState, type CapabilityFacts } from '@/lib/capabilities';
+import { resolveGatewayWriteState } from '@/lib/capabilities';
 import { useHealth } from "@/hooks/useMetrics";
 import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
@@ -17,7 +17,7 @@ import { PageHeader } from "@/components/shared/PageHeader";
 import { ReadStateNotice } from "@/components/shared/ReadState";
 import { formatDateTime } from "@/lib/format";
 import { useCapabilities } from "@/stores/capabilities";
-import type { DatabaseMtlsDnsAdmissionFence, HealthResponse } from "@/api/types";
+import type { DatabaseMtlsDnsAdmissionFence } from "@/api/types";
 import { isNamespaceName } from "../../../shared/namespace.js";
 
 /**
@@ -37,12 +37,6 @@ function statusVariant(
   if (status === "ok") return "green";
   if (status === 'degraded' || status === 'starting' || status === 'draining') return 'yellow';
   return "red";
-}
-
-/** Whether to name the audit pipeline, not read-only mode, as what blocks admin writes. */
-function auditBlocksWrites(health: HealthResponse, facts: CapabilityFacts): boolean {
-  const readOnly = resolveReadOnlyModeState({ ...facts, mode: health.mode ?? null });
-  return readOnly.state !== "read-only" && auditAloneBlocksWrites(health);
 }
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
@@ -129,6 +123,8 @@ export default function StatusPage() {
   // unknown" over a healthy gateway whenever that read ran a little slower.
   const query = useHealth(REFRESH_MS, 2 * REFRESH_MS);
   const { data: health, isLoading, isError } = query;
+  // The forms' own observation of the write state. The snapshot below can be
+  // an older one, cached for this namespace.
   const { facts } = useCapabilities();
 
   const header = (
@@ -203,9 +199,11 @@ export default function StatusPage() {
             <Badge variant={query.isStale ? "default" : health.ready ? "green" : "red"}>
               {health.ready ? "Ready" : "Not Ready"}
             </Badge>
-            {health.admin_writes_enabled === false && (
+            {facts.adminWritesEnabled === false && (
               <Badge variant="yellow">
-                {auditBlocksWrites(health, facts) ? "Admin writes blocked by audit" : "Read-only admin"}
+                {resolveGatewayWriteState(facts).state === "read-only"
+                  ? "Read-only admin"
+                  : "Admin writes blocked by audit"}
               </Badge>
             )}
             {health.config_rejected && (

@@ -9,11 +9,12 @@ import { CapabilityProvider } from '@/stores/capabilities';
 import StatusPage from './index';
 
 vi.mock('@/stores/auth', () => ({ useAuth: () => ({ principal: null }) }));
-vi.mock('@/stores/namespace', () => ({ useNamespace: () => ({ scope: { namespace: 'tenant-a' } }) }));
+let namespace = 'tenant-a';
+vi.mock('@/stores/namespace', () => ({ useNamespace: () => ({ scope: { namespace } }) }));
 vi.mock('@/components/shared/BffConnectionCard', () => ({ BffConnectionCard: () => null }));
 vi.mock('@/components/diagnostics/DiagnosticLookupCard', () => ({ DiagnosticLookupCard: () => null }));
 let harness: ReturnType<typeof createHarness>;
-beforeEach(() => { harness = createHarness(); });
+beforeEach(() => { harness = createHarness(); namespace = 'tenant-a'; });
 afterEach(async () => { await harness.dispose(); vi.unstubAllGlobals(); });
 
 const region = (name: string) => harness.host.querySelector(`[role="region"][aria-label="${name}"]`);
@@ -57,36 +58,62 @@ describe('authenticated operator health', () => {
     expect(region('Data plane configuration')?.className).toContain('border-warning');
   });
 
+  const auditOutage: HealthResponse = { ...detailedHealth, status: 'degraded', admin_writes_enabled: false,
+    audit_pipeline: { ...auditPipeline, available: false } };
+  const statusPage = () => <CapabilityProvider><StatusPage /></CapabilityProvider>;
+
   it('names the audit pipeline when it alone blocks admin writes', async () => {
-    stubFetch(() => Response.json({ ...detailedHealth, status: 'degraded', admin_writes_enabled: false,
-      audit_pipeline: { ...auditPipeline, available: false } }));
-    await harness.render(<StatusPage />);
+    stubFetch(() => Response.json(auditOutage));
+    await harness.render(statusPage());
     await settle(() => expect(harness.host.textContent).toContain('Admin writes blocked by audit'));
     expect(harness.host.textContent).not.toContain('Read-only admin');
-    expect(region('Admin audit pipeline')?.textContent).toContain('writes resume with the first one it can record');
+    expect(region('Admin audit pipeline')?.textContent).toContain('those writes resume with the first one it can record');
   });
 
   it.each<[string, Partial<HealthResponse>]>([
     ['reports ok', {}],
-    ['runs in a read-only mode', { mode: 'file', status: 'degraded', audit_pipeline: { ...auditPipeline, available: false } }],
+    ['runs in a read-only mode', { ...auditOutage, mode: 'file' }],
+    ['has an audit outage and no database', { ...auditOutage, database: { status: 'disconnected' } }],
   ])('calls the admin API read-only when the gateway %s', async (_cause, change) => {
     stubFetch(() => Response.json({ ...detailedHealth, admin_writes_enabled: false, ...change }));
-    await harness.render(<StatusPage />);
+    await harness.render(statusPage());
     await settle(() => expect(harness.host.textContent).toContain('Read-only admin'));
     expect(harness.host.textContent).not.toContain('blocked by audit');
+    expect(harness.host.textContent).not.toContain('writes resume');
   });
 
   it('keeps calling a read-only gateway read-only through an audit outage', async () => {
     let health: HealthResponse = { ...detailedHealth, admin_writes_enabled: false };
     stubFetch(() => Response.json(health));
-    await harness.render(<CapabilityProvider><StatusPage /></CapabilityProvider>);
+    await harness.render(statusPage());
     await settle(() => expect(harness.host.textContent).toContain('Read-only admin'));
 
-    health = { ...health, status: 'degraded', audit_pipeline: { ...auditPipeline, available: false } };
+    health = auditOutage;
     await act(async () => { await harness.client.refetchQueries({ queryKey: ['health'] }); });
-    await settle(() => expect(region('Admin audit pipeline')?.textContent).toContain('writes resume with the first one it can record'));
+    await settle(() => expect(region('Admin audit pipeline')?.textContent).toContain('HTTP 503 before they run'));
     expect(harness.host.textContent).toContain('Read-only admin');
     expect(harness.host.textContent).not.toContain('blocked by audit');
+    // Read-only mode refuses the write first, so audit recovery resumes nothing.
+    expect(harness.host.textContent).not.toContain('writes resume');
+  });
+
+  it.each<[string, HealthResponse, HealthResponse, boolean]>([
+    ['drops an audit block that a newer snapshot saw end', auditOutage, detailedHealth, false],
+    ['keeps an audit block that an older snapshot does not show', detailedHealth, auditOutage, true],
+  ])('%s, after a namespace switch', async (_what, older, newer, blocked) => {
+    // The database type is shown as sent, so it tells which snapshot the page holds.
+    stubFetch(request => Response.json(request.headers.get('X-Ferrum-Namespace') === 'tenant-a'
+      ? { ...older, database: { status: 'connected', type: 'older-snapshot' } }
+      : { ...newer, database: { status: 'connected', type: 'newer-snapshot' } }));
+    for (const [selected, shown] of [
+      ['tenant-a', 'older-snapshot'], ['tenant-b', 'newer-snapshot'], ['tenant-a', 'older-snapshot'],
+    ]) {
+      namespace = selected;
+      await harness.render(statusPage());
+      await settle(() => expect(harness.host.textContent).toContain(shown));
+    }
+    if (blocked) expect(harness.host.textContent).toContain('Admin writes blocked by audit');
+    else expect(harness.host.textContent).not.toContain('Admin writes blocked by audit');
   });
 
   it('keeps omitted sections absent and distinguishes null/unknown from zero', async () => {
