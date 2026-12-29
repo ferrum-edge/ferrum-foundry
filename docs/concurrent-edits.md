@@ -49,18 +49,22 @@ What Foundry relies on:
 - **Write responses carry no tag**, and neither does the cached-config `GET`
   fallback (`X-Data-Source: cached`). A tag always comes from a fresh read.
 - **Comparison is strong.** A weak `W/"…"` tag never matches.
-- **`If-Match` on any other mutating route is `400`**, not ignored: `POST`
-  creates, `/batch`, `/restore`, trust bundles, and API specs. Foundry sends
-  it only on the resource `PUT`/`DELETE` paths the guard covers, and on the
-  indexed credential delete (see
+- **`If-Match` on a mutating route that does not evaluate it is `400`**, not
+  ignored: `POST` creates of these resources, `/batch`, trust bundles, and API
+  specs. Edge also evaluates it on `POST /restore` and on managed TLS and ACME
+  certificate creates; Foundry sends none there. Foundry sends it only on the
+  resource `PUT`/`DELETE` paths the guard covers, on the managed TLS and ACME
+  certificate `PUT`/`DELETE` paths (see
+  [Which writes are guarded](#which-writes-are-guarded)), and on the indexed
+  credential delete (see
   [Indexed credential deletes](#indexed-credential-deletes)).
 - **The consumer credential endpoints take the consumer's tag**
   (ferrum-edge#7393): `PUT`/`POST`/`DELETE`
   `/consumers/{id}/credentials/{type}` and the indexed `DELETE
   .../{type}/{index}` compare `If-Match` with the `ETag` of
   `GET /consumers/{id}`, under the same lease. Earlier Edge releases answer
-  `400` to `If-Match` there, before acting; Foundry's indexed delete detects
-  that and falls back to a verified re-read.
+  `400` to `If-Match` there, before acting; Foundry's indexed delete reports
+  that refusal and deletes nothing.
 - **After a `412`, reapply the intended edit to the current resource.**
   Resending the same body with the new tag would revert the change that caused
   the refusal.
@@ -167,7 +171,8 @@ each fresh read, write conditionally when it has a usable tag, retain the
 initial untagged fallback, and refuse an untagged read after a `412`. Direct
 `conditionalPut`/`conditionalDelete`, `proxies.replace`, plugin membership
 plans (including plugin configuration saves/deletes), creates, credential
-routes, batch, restore, and TLS writes keep their existing semantics. The
+routes, batch, restore, and TLS writes other than managed TLS and ACME
+certificate replacements and deletes keep their existing semantics. The
 stricter parser is shared by tagged reads and `validatorOf`; an unusable value
 is no longer retained as a validator. None of these paths is a recovery option
 for a refused guarded save or delete.
@@ -227,6 +232,8 @@ which is the only thing that write can lose.
 | Proxy, consumer, or plugin delete from its detail page | the resource the page is displaying, every field except the server-managed ones | the verification read |
 | Upstream delete from its detail page | the resource the page is displaying, minus mesh-projected fields | the verification read |
 | Every write inside a plugin membership plan | the plan's own `updated_at` preflight | the read that preflight compared |
+| Managed TLS record rotation or delete | the row the dialog was opened on: `updated_at`, `name` and `description`, plus `created_at` and `fingerprint_sha256` when it carries them | the verification read |
+| ACME certificate replacement or delete | the row the dialog was opened on: its timestamps, fingerprint, domains, directory, account and order | the verification read |
 
 ### Consumers
 
@@ -813,8 +820,9 @@ so the next successful read seeds a fresh baseline.
 `scripts/mock-admin-gateway.mjs` implements the same contract: a tag on item
 `GET`, `412` on a stale `If-Match` for `PUT`/`DELETE`, `404` before the
 precondition, strong comparison, and `400` for a malformed header or for
-`If-Match` on any other mutating route. The conflict dialog can be exercised
-without a gateway. Its tag is an unkeyed digest; Edge keys its tag so it cannot
+`If-Match` on any other mutating route. That includes `/restore` and the TLS
+creates, where Edge evaluates it. The conflict dialog can be exercised without
+a gateway. Its tag is an unkeyed digest; Edge keys its tag so it cannot
 be used to test guesses of a redacted value.
 
 ## Known limitations (1.0)
