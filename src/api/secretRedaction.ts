@@ -1172,7 +1172,7 @@ export async function redactWriteFailure(
   const committed = getCommittedWrite(error);
   if (committed) markCommittedWrite(redacted, committed);
   if (isUnobservedWrite(error)) markUnobservedWrite(redacted);
-  if (isDefiniteRefusal(error)) markDefiniteRefusal(redacted);
+  markDefiniteRefusal(redacted, isDefiniteRefusal(error));
   return redacted;
 }
 

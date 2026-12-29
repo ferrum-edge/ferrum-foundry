@@ -22,14 +22,15 @@ export class MutationOutcomeUnknownError extends Error {
   }
 }
 
-const definiteRefusals = new WeakSet<object>();
+const definiteRefusals = new WeakMap<object, boolean>();
 
 /**
- * Record that `error` replaces a definite refusal. Secret redaction may change
- * the body field that identifies one, so it is recognized before the redaction.
+ * Record whether the failure that `error` replaces was a definite refusal.
+ * Secret redaction can remove the body field that identifies one, or turn a
+ * number there into text, so the answer from before the redaction counts.
  */
-export function markDefiniteRefusal(error: object): void {
-  definiteRefusals.add(error);
+export function markDefiniteRefusal(error: object, definite: boolean): void {
+  definiteRefusals.set(error, definite);
 }
 
 /**
@@ -44,7 +45,8 @@ export function markDefiniteRefusal(error: object): void {
  */
 export function isDefiniteRefusal(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
-  if (definiteRefusals.has(error)) return true;
+  const recorded = definiteRefusals.get(error);
+  if (recorded !== undefined) return recorded;
   const { response, data } = error as Error & {
     response?: { status?: unknown };
     data?: unknown;
