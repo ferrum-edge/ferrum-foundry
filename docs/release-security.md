@@ -260,8 +260,9 @@ to a called workflow, or if it cannot read a job or its environment. Outside
 these jobs, the word `secrets` may stand only in `secrets.NAME`, with a name
 that does not start with `DOCKERHUB_`. The test refuses the word everywhere
 else, also in a comment, plain text or a string that reads nothing, because
-telling these apart would take a YAML parser. The test checks the workflow files
-only, not the settings below, and not what these jobs do with the secrets.
+telling these apart would take a YAML parser. Comments after a job, up to the
+next key, count as part of that job. The test checks the workflow files only,
+not the settings below, and not what these jobs do with the secrets.
 
 The workflow cannot stop someone with registry credentials from writing a tag
 directly. These controls live outside the repository. No file here sets them or

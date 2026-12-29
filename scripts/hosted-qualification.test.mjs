@@ -2279,7 +2279,7 @@ describe("pre-publication qualification gates", () => {
 
     describe("an `&` in a publishing job", () => {
       const environment = "    environment: main-images\n";
-      const command = "          mkdir -p /tmp/digests\n";
+      const command = "          mkdir -p /tmp/digests";
       /** `misuses` after `from` in the `docker` job of ci.yml became `to` and `end` was added to the file. */
       const misusesAfter = (from, to, end = "") =>
         misuses(workflows.map(([file, workflow]) => {
@@ -2302,7 +2302,7 @@ describe("pre-publication qualification gates", () => {
 
       it("is accepted without an alias", () => {
         assert.deepEqual(misusesAfter(environment, `${environment}    env: &login\n      A: b\n`), []);
-        assert.deepEqual(misusesAfter(command, command.replace("\n", " &>/dev/null\n")), []);
+        assert.deepEqual(misusesAfter(command, `${command} &>/dev/null`), []);
       });
     });
 
