@@ -87,6 +87,7 @@ const CONTRACTS_TAG_EDGE_VERSIONS = {
   // Foundry moved from v1.2.0 straight to v1.4.0 and never vendored
   // contracts-edge-1.2.1 or contracts-edge-1.3.0.
   "contracts-edge-1.4.0": ["v1.4.0"],
+  "contracts-edge-1.5.0": ["v1.5.0"],
 };
 
 function describeSetDrift(actual, expected, label) {
@@ -210,8 +211,8 @@ test("the PIN parser refuses every line that does not match its position", () =>
 });
 
 test("the published manifest pin retains owner status and complete canonical integrity", () => {
-  assert.equal(pin.tag, "contracts-edge-1.4.0");
-  assert.equal(pin.commit, "8f10c57c3293cae0a578bc73a908a60deaeea2f6");
+  assert.equal(pin.tag, "contracts-edge-1.5.0");
+  assert.equal(pin.commit, "@@CONTRACTS_COMMIT@@");
   const schema = JSON.parse(readFileSync(
     new URL("schemas/service-manifest/v1.schema.json", contractRoot), "utf8",
   ));
@@ -226,13 +227,13 @@ test("the published manifest pin retains owner status and complete canonical int
   assert.equal(pinnedFiles().get("schemas/service-manifest/v1.schema.json"),
     "09c5a5010b2ea07e52b48540a873c9983fc0947d121c58d5d69fbd06c7b13dfe");
   assert.equal(pinnedFiles().get("vocabularies/plugin-catalog.json"),
-    "d5fbc6349a6736cb523b975542f6d25cc4e66a48f010e8a2cbc06acbeca501c2");
+    "@@CONTRACTS_SHA256_PLUGIN_CATALOG@@");
   assert.equal(pinnedFiles().get("vocabularies/plugin-config-sensitivity.json"),
-    "5af9e8236790f74b66dba717a38133cfd64d808246e01c4e5e2147c7fbfc360f");
+    "@@CONTRACTS_SHA256_PLUGIN_CONFIG_SENSITIVITY@@");
   assert.equal(pinnedFiles().get("schemas/vocabulary-plugin-config-sensitivity/v1.schema.json"),
     "b8dc744a1f460a2e84ae37021649089c88f51a4c595f6ee8fd526fe5f4aa1d81");
   assert.equal(pinnedFiles().get("vocabularies/provisioned-by.json"),
-    "625f6f23b4c15e7816acb42c8efb7148e8b9e7f93b0b51820b02ed35f0d5485a");
+    "@@CONTRACTS_SHA256_PROVISIONED_BY@@");
   assert.equal(pinnedFiles().get("fixtures/invalid-expectations.json"),
     "1c33c89ccfe5000a7ce9a016e5cc6383b29c8719865a7dc12d70d9298bdbc69c");
 });

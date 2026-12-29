@@ -76,6 +76,19 @@ describe("getRestoreFailure", () => {
     });
   });
 
+  it("reads a data-integrity failure that also names the resource as fields", () => {
+    // Edge v1.5.0 adds `restore_error_details`; `restore_errors` names the same resource.
+    const body = {
+      error: "Restore aborted",
+      failure_class: "data_integrity",
+      restore_errors: ['data-integrity failure decoding gateway_trust_bundle resource "bundle-1"'],
+    };
+    expect(getRestoreFailure(httpError(500, {
+      ...body,
+      restore_error_details: [{ resource_type: "gateway_trust_bundle", resource_id: "bundle-1" }],
+    }))).toEqual(body);
+  });
+
   it.each([
     [400, { error: "restore failed", rollback: "incomplete" }],
     [500, { error: "restore failed", rollback: "maybe" }],
