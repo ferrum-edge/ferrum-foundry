@@ -212,7 +212,7 @@ test("the PIN parser refuses every line that does not match its position", () =>
 
 test("the published manifest pin retains owner status and complete canonical integrity", () => {
   assert.equal(pin.tag, "contracts-edge-1.5.0");
-  assert.equal(pin.commit, "@@CONTRACTS_COMMIT@@");
+  assert.equal(pin.commit, "80d0953bc4bc35a27a6a1c84fd8b2db7ae4cdce1");
   const schema = JSON.parse(readFileSync(
     new URL("schemas/service-manifest/v1.schema.json", contractRoot), "utf8",
   ));
@@ -227,13 +227,13 @@ test("the published manifest pin retains owner status and complete canonical int
   assert.equal(pinnedFiles().get("schemas/service-manifest/v1.schema.json"),
     "09c5a5010b2ea07e52b48540a873c9983fc0947d121c58d5d69fbd06c7b13dfe");
   assert.equal(pinnedFiles().get("vocabularies/plugin-catalog.json"),
-    "@@CONTRACTS_SHA256_PLUGIN_CATALOG@@");
+    "d70c017704ad4f4db5b93541f441c7c80778b28adb38a606335e963ba3d185fc");
   assert.equal(pinnedFiles().get("vocabularies/plugin-config-sensitivity.json"),
-    "@@CONTRACTS_SHA256_PLUGIN_CONFIG_SENSITIVITY@@");
+    "619e76220ce2154f72d67b04eccf0f9f908e70f77063db5fd20208fa20fe5059");
   assert.equal(pinnedFiles().get("schemas/vocabulary-plugin-config-sensitivity/v1.schema.json"),
     "b8dc744a1f460a2e84ae37021649089c88f51a4c595f6ee8fd526fe5f4aa1d81");
   assert.equal(pinnedFiles().get("vocabularies/provisioned-by.json"),
-    "@@CONTRACTS_SHA256_PROVISIONED_BY@@");
+    "ef46e62859777db28dfe36864bc6d202c63e6f47496a61e7215f6e4eb99b6c74");
   assert.equal(pinnedFiles().get("fixtures/invalid-expectations.json"),
     "1c33c89ccfe5000a7ce9a016e5cc6383b29c8719865a7dc12d70d9298bdbc69c");
 });

@@ -23,7 +23,7 @@ Foundry keeps no copy of `openapi.yaml`. It stores the reviewed descriptors and
 the SHA-256 of each source component block instead:
 
 - `PLUGIN_SCHEMA_SPEC` pins the upstream commit
-  (`ferrum-edge/ferrum-edge@@@EDGE_COMMIT@@`, Edge v1.5.0,
+  (`ferrum-edge/ferrum-edge@bb0ac8d7ef7b4730503da236ac2ec4ede0a83366`, Edge v1.5.0,
   `info.version: 1.5.0`).
 - `PLUGIN_SCHEMA_PROVENANCE` pins one digest per component.
 
@@ -222,7 +222,7 @@ JSON: `cache_verified_tokens` of `jwks_auth` and `redis_local_copy_max_bytes` of
 
 #### v1.5.0 review at Edge v1.5.0
 
-Re-read at `@@EDGE_COMMIT@@`, against the v1.4.0
+Re-read at `bb0ac8d7ef7b4730503da236ac2ec4ede0a83366`, against the v1.4.0
 blocks at `51db83be5d135b3d0351914a5555d52622a98865`:
 
 | Component | v1.4.0 digest | v1.5.0 digest |
@@ -233,7 +233,7 @@ blocks at `51db83be5d135b3d0351914a5555d52622a98865`:
 | `CorsConfig` | `e85a83a4743491dc1b7fa8e80e0d2213af269de94392c250c17de2373f8005c3` | unchanged |
 | `PrometheusMetricsConfig` | `dc406f5e376290918f45dab2b3cac64234582b52951fcbbc480216171a0ac543` | unchanged |
 
-`PLUGIN_SCHEMA_SPEC.ref` moves to `@@EDGE_COMMIT@@`
+`PLUGIN_SCHEMA_SPEC.ref` moves to `bb0ac8d7ef7b4730503da236ac2ec4ede0a83366`
 (`info.version: 1.5.0`). No guided descriptor changed. Edge v1.5.0 changes no
 plugin configuration schema.
 

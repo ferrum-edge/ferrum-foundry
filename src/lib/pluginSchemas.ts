@@ -43,7 +43,7 @@ export const PLUGIN_SCHEMA_SPEC = {
   repository: "ferrum-edge/ferrum-edge",
   path: "openapi.yaml",
   /** Released source the descriptors were last re-read against (Edge v1.5.0). */
-  ref: "@@EDGE_COMMIT@@",
+  ref: "bb0ac8d7ef7b4730503da236ac2ec4ede0a83366",
   /** `info.version` at that revision. */
   version: "1.5.0",
 } as const;
