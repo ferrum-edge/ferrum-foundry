@@ -110,6 +110,34 @@ describe('audit evidence and collection state', () => {
     expect(harness.host.textContent).not.toContain('Collection disabled');
   });
 
+  it('keeps the collection state until the first health read for another namespace fails', async () => {
+    let failRead: (() => void) | undefined;
+    stubFetch(request => {
+      if (!new URL(request.url).pathname.endsWith('/health')) {
+        return Response.json({ items: [], total: 0, limit: 50, offset: 0, next_offset: null });
+      }
+      return request.headers.get('X-Ferrum-Namespace') === 'tenant-a'
+        ? Response.json({ ...detailedHealth, audit_pipeline: auditPipeline })
+        : new Promise<Response>((_resolve, reject) => { failRead = () => reject(new TypeError('offline')); });
+    });
+    const page = () => <CapabilityProvider><AuditPage /></CapabilityProvider>;
+    await harness.render(page());
+    await settle(() => expect(harness.host.textContent).toContain('Collection is enabled'));
+
+    namespace = 'tenant-b';
+    await harness.render(page());
+    await settle(() => {
+      expect(failRead).toBeDefined();
+      expect(harness.host.textContent).toContain('Collection is enabled');
+    });
+    expect(harness.host.textContent).not.toContain('Loading health status');
+
+    await act(async () => failRead!());
+    await settle(() => expect(harness.host.textContent).toContain('Health read failed'));
+    expect(harness.host.textContent).toContain('collection status is unknown');
+    expect(harness.host.textContent).not.toContain('Collection is enabled');
+  });
+
   it('does not use a late health response from another namespace', async () => {
     let finishA: (response: Response) => void = () => {};
     stubFetch(request => {

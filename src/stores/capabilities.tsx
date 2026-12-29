@@ -18,11 +18,12 @@
 /*  mode and FERRUM_ADMIN_READ_ONLY are set at startup, but its        */
 /*  database, failover and audit state can change while it runs. A     */
 /*  proof of FERRUM_ADMIN_READ_ONLY therefore outlives its snapshot,   */
-/*  until the gateway reports that admin writes are enabled. An        */
-/*  errored background refetch is no reason to hand a user a form that */
-/*  flips from read-only to editable and back again. The provider      */
-/*  never outlives its gateway target: `GatewayTargetGate` unmounts it */
-/*  when the BFF is re-pointed at another gateway.                     */
+/*  until the gateway reports that admin writes are enabled. An outage */
+/*  in the first snapshot can hide the flag. An errored background     */
+/*  refetch is no reason to hand a user a form that flips from         */
+/*  read-only to editable and back again. The provider never outlives  */
+/*  its gateway target: `GatewayTargetGate` unmounts it when the BFF   */
+/*  is re-pointed at another gateway.                                  */
 /* ------------------------------------------------------------------ */
 
 import { createContext, useContext, useMemo, useRef, type ReactNode } from "react";
@@ -46,6 +47,8 @@ export interface CapabilityContextValue {
   facts: CapabilityFacts;
   /** The snapshot the gateway facts come from; `null` until one has loaded. */
   health: HealthResponse | null;
+  /** When that snapshot arrived, as React Query's `dataUpdatedAt`; `0` until one has loaded. */
+  healthUpdatedAt: number;
 }
 
 const NOTHING_KNOWN: CapabilityFacts = {
@@ -60,6 +63,7 @@ const PERMISSIVE: CapabilityContextValue = {
   capabilities: resolveCapabilities(NOTHING_KNOWN),
   facts: NOTHING_KNOWN,
   health: null,
+  healthUpdatedAt: 0,
 };
 
 const CapabilityContext = createContext<CapabilityContextValue | null>(null);
@@ -73,12 +77,14 @@ export function CapabilityProvider({ children }: { children: ReactNode }) {
   // transient `/health` failure is not evidence that the gateway accepts
   // writes again, so it must not silently re-enable a surface.
   const observed = useRef<
-    Omit<CapabilityFacts, "role" | "namespaceScoped"> & Pick<CapabilityContextValue, "health">
+    Omit<CapabilityFacts, "role" | "namespaceScoped"> &
+      Pick<CapabilityContextValue, "health" | "healthUpdatedAt">
   >({
     mode: null,
     adminWritesEnabled: null,
     status: null,
     health: null,
+    healthUpdatedAt: 0,
   });
   const health = resolveReadState(healthQuery) === "loaded" ? healthQuery.data : undefined;
   // Health is cached per namespace but describes the whole gateway, so a
@@ -97,6 +103,7 @@ export function CapabilityProvider({ children }: { children: ReactNode }) {
         (observed.current.adminReadOnly === true || provesAdminReadOnly(snapshot)),
       auditAloneBlocksWrites: auditAloneBlocksWrites(health),
       health,
+      healthUpdatedAt: healthQuery.dataUpdatedAt,
     };
   }
   const {
@@ -106,6 +113,7 @@ export function CapabilityProvider({ children }: { children: ReactNode }) {
     adminReadOnly,
     auditAloneBlocksWrites: auditAlone,
     health: observedHealth,
+    healthUpdatedAt,
   } = observed.current;
   // `principal.role` arrives over the network, so it is validated rather than
   // trusted: an off-enum role is `null` and concludes nothing.
@@ -135,8 +143,8 @@ export function CapabilityProvider({ children }: { children: ReactNode }) {
     return { capabilities: resolveCapabilities(facts), facts };
   }, [adminReadOnly, adminWritesEnabled, auditAlone, mode, namespaceScoped, role, status]);
   const value = useMemo<CapabilityContextValue>(
-    () => ({ ...model, health: observedHealth }),
-    [model, observedHealth],
+    () => ({ ...model, health: observedHealth, healthUpdatedAt }),
+    [healthUpdatedAt, model, observedHealth],
   );
 
   return <CapabilityContext.Provider value={value}>{children}</CapabilityContext.Provider>;
@@ -154,22 +162,30 @@ export function useCapabilities(): CapabilityContextValue {
 }
 
 /**
- * The selected namespace's health read, for a page that describes the gateway
- * itself. After a namespace switch its snapshot can be older than the one the
- * facts come from; that one is shown instead, so the page and the forms agree.
+ * The newest health read of any namespace, for a page that describes the
+ * gateway itself, so that the page and the forms agree. After a namespace
+ * switch, the selected namespace has no snapshot yet or an older one than the
+ * facts come from. The kept one is then shown with its own age, and only a
+ * failed read that started later counts against it.
  */
-export function useNewestHealth(refetchInterval?: number, staleTime?: number) {
+export function useNewestHealth(refetchInterval?: number, staleTime = 30_000) {
   const { data, dataUpdatedAt, error, isError, isFetching, isLoading, isStale, refetch } =
     useHealth(refetchInterval, staleTime);
-  const { health } = useCapabilities();
+  const { health: kept, healthUpdatedAt: keptAt } = useCapabilities();
+  if (!kept || (data && healthPosition(data) >= healthPosition(kept))) {
+    return { data, dataUpdatedAt, error, isError, isFetching, isLoading, isStale, refetch };
+  }
+  const failed = isError && healthPosition(error) >= healthPosition(kept);
   return {
-    data: data && health && healthPosition(health) > healthPosition(data) ? health : data,
-    dataUpdatedAt,
-    error,
-    isError,
-    isFetching,
-    isLoading,
-    isStale,
+    data: kept,
+    dataUpdatedAt: keptAt,
+    error: failed ? error : null,
+    isError: failed,
+    // The notice of a failed read offers a retry. Otherwise the read in flight
+    // is the selected namespace's, and does not make this snapshot uncertain.
+    isFetching: failed && isFetching,
+    isLoading: false,
+    isStale: Date.now() - keptAt >= staleTime,
     refetch,
   };
 }

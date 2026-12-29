@@ -20,7 +20,7 @@ Every verdict comes from seven facts, from two reads the UI already makes:
 | `mode` | `mode` from the authenticated gateway health snapshot (`GET /health`) |
 | `adminWritesEnabled` | `admin_writes_enabled` from the same snapshot |
 | `status` | `status` from the same snapshot (`ok` / `degraded` / `starting` / `unavailable` / `draining`) |
-| `adminReadOnly` | `true` once a snapshot proved `FERRUM_ADMIN_READ_ONLY` (`provesAdminReadOnly()`), until a newer one reports `admin_writes_enabled: true` |
+| `adminReadOnly` | `true` once a snapshot proved `FERRUM_ADMIN_READ_ONLY` (`provesAdminReadOnly()`), until a newer one reports `admin_writes_enabled: true`; anything else concludes nothing |
 | `auditAloneBlocksWrites` | `auditAloneBlocksWrites()` on the same snapshot: `true` when writes are disabled, `audit_pipeline` reports `policy: fail_closed` and `available: false`, and the snapshot shows no disconnected database or failover topology that refuses writes |
 
 `CapabilityProvider` reads one health snapshot for the whole workspace and
@@ -31,8 +31,9 @@ The **newest snapshot that loaded is kept for the life of the provider**, until
 a newer one loads. Newer means that its read started later (`healthPosition()`
 in `src/api/healthOrder.ts`), whatever the browser's clock says. The health
 cache holds one snapshot per namespace, so a namespace switch can show an older
-one; it changes no fact, and the Health Status and Audit Log pages show the kept
-snapshot in its place (`useNewestHealth()`). A gateway's mode
+one; it changes no fact. The Health Status and Audit Log pages show the kept
+snapshot instead of an older one, or of none, until a newer read ends
+(`useNewestHealth()`). A gateway's mode
 and `FERRUM_ADMIN_READ_ONLY` are fixed at startup. Its database, failover and
 audit state are not, so `adminWritesEnabled` can change while the gateway runs.
 A failed background refetch (`useHealth` has `staleTime: 30_000` and refetches
@@ -93,7 +94,9 @@ nothing.
 
 A read-only gateway also reports `degraded` when something else is wrong, for
 example its audit pipeline. The proof is therefore kept until a newer snapshot
-reports `admin_writes_enabled: true`.
+reports `admin_writes_enabled: true`. If the first snapshot already shows such a
+problem, the flag stays unknown (see
+[Audit pipeline blocks](#audit-pipeline-blocks)).
 
 A `read-only-mode` surface must **not** be gated on `admin_writes_enabled`
 alone. That flag also includes the failover gate, which does not apply to the

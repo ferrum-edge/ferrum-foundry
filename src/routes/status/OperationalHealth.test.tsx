@@ -126,6 +126,89 @@ describe('authenticated operator health', () => {
     }
   });
 
+  describe('the health read after a namespace switch', () => {
+    let clock: number;
+    let answer: (namespace: string) => Response | Promise<Response>;
+    let failRead: (() => void) | undefined;
+    const pending = () => new Promise<Response>((_resolve, reject) => {
+      failRead = () => reject(new TypeError('offline'));
+    });
+    /** Shown as the database type, which tells which snapshot the page holds. */
+    const snapshotOf = (selected: string) => Response.json({ ...detailedHealth, audit_pipeline: auditPipeline,
+      database: { status: 'connected', type: `snapshot of ${selected}` } });
+    const text = () => harness.host.textContent;
+    const open = async (selected: string) => {
+      namespace = selected;
+      await harness.render(statusPage());
+    };
+
+    beforeEach(() => {
+      clock = Date.now();
+      failRead = undefined;
+      vi.spyOn(Date, 'now').mockImplementation(() => clock);
+      stubFetch(request => answer(request.headers.get('X-Ferrum-Namespace')!));
+    });
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    it('shows the last snapshot until the first read for the namespace fails', async () => {
+      answer = selected => selected === 'tenant-a' ? snapshotOf(selected) : pending();
+      await open('tenant-a');
+      await settle(() => expect(text()).toContain('snapshot of tenant-a'));
+      const observedAt = clock;
+
+      clock += 30_000;
+      await open('tenant-b');
+      await settle(() => expect(failRead).toBeDefined());
+      expect(text()).toContain('snapshot of tenant-a');
+      expect(text()).not.toContain('Health snapshot is stale');
+      expect(region('Admin audit pipeline')?.textContent).toContain('Current backlog and limits');
+
+      clock += 30_000;
+      await act(async () => failRead!());
+      await settle(() => expect(text()).toContain('Health status could not refresh'));
+      expect(text()).toContain(`Last successful observation: ${formatDateTime(observedAt)}`);
+      expect(text()).not.toContain('snapshot of tenant-a');
+    });
+
+    it("gives the newest snapshot its own age, not that of the namespace's older one", async () => {
+      answer = snapshotOf;
+      await open('tenant-a');
+      await settle(() => expect(text()).toContain('snapshot of tenant-a'));
+      clock += 120_000;
+      await open('tenant-b');
+      await settle(() => expect(text()).toContain('snapshot of tenant-b'));
+      const observedAt = clock;
+
+      answer = pending;
+      await open('tenant-a');
+      await settle(() => expect(failRead).toBeDefined());
+      expect(text()).toContain('snapshot of tenant-b');
+      expect(text()).not.toContain('Health snapshot is stale');
+      expect(region('Admin audit pipeline')?.textContent).toContain('Current backlog and limits');
+
+      await act(async () => failRead!());
+      await settle(() => expect(text()).toContain('Health status could not refresh'));
+      expect(text()).toContain(`Last successful observation: ${formatDateTime(observedAt)}`);
+    });
+
+    it('does not count a failure that is older than the newest snapshot', async () => {
+      answer = snapshotOf;
+      await open('tenant-a');
+      await settle(() => expect(text()).toContain('snapshot of tenant-a'));
+      answer = () => Promise.reject(new TypeError('offline'));
+      await act(async () => { await harness.client.refetchQueries({ queryKey: ['health', 'tenant-a'] }); });
+      await settle(() => expect(text()).toContain('Health status could not refresh'));
+
+      answer = selected => selected === 'tenant-b' ? snapshotOf(selected) : pending();
+      await open('tenant-b');
+      await settle(() => expect(text()).toContain('snapshot of tenant-b'));
+      await open('tenant-a');
+      expect(harness.client.getQueryState(['health', 'tenant-a'])?.status).toBe('error');
+      expect(text()).toContain('snapshot of tenant-b');
+      expect(text()).not.toContain('Health status could not refresh');
+    });
+  });
+
   it('keeps omitted sections absent and distinguishes null/unknown from zero', async () => {
     stubFetch(() => Response.json({ ...detailedHealth, logging: { stdout: null, stderr: null },
       database: { status: 'connected', pool: { size: 2 } }, kafka_logging: [], ai_transcript_audit: [] }));

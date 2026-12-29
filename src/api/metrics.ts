@@ -37,6 +37,7 @@ export async function getHealth(scope: NamespaceScope): Promise<HealthResponse> 
     }
     throw new Error(`Health endpoint returned ${response.status} without a valid snapshot`);
   } catch (error) {
+    if (error && typeof error === 'object') noteHealthPosition(error, position);
     reportRequestError(
       error,
       {
