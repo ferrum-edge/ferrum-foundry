@@ -440,3 +440,25 @@ it('reports an import that succeeds after its dialog was closed', async () => {
   await settle(() => expect(document.body.textContent).toContain('Spec imported — proxy proxy-C created'));
   expect(document.querySelector('[role="dialog"]')).toBeNull();
 });
+
+it('reports an import that the audit policy refuses after its dialog was closed', async () => {
+  await mount();
+  await click('Import Spec');
+  await edit('document C');
+  const submit = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+    .find((button) => button.textContent?.trim() === 'Import Spec')!;
+  await act(async () => submit.click());
+  await settle(() => expect(writes).toHaveLength(1));
+  await click('Cancel');
+  await openReplace(0, 1);
+  await resolveRead(0, 'current A');
+  await act(async () => writes[0]!.resolve(Response.json(
+    { error: 'Admin mutations are refused', audit_unavailable_reason: 'spool_io_error' },
+    { status: 503 },
+  )));
+  await settle(() => expect(document.body.textContent).toContain('Admin mutations are refused'));
+  expect(document.body.textContent).not.toContain('outcome unknown');
+  // The editor opened meanwhile keeps its document.
+  expect(document.querySelector('[role="dialog"]')!.textContent).toContain('Replace API A');
+  expect(editor().value).toBe('current A');
+});

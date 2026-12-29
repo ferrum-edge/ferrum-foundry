@@ -37,9 +37,10 @@ export function markDefiniteRefusal(error: object): void {
  * message is the useful report, not "outcome unknown". `501 Not Implemented`
  * is the gateway refusing a feature it was built without (an Edge image
  * without the `acme` Cargo feature answers every ACME order write this way),
- * before any side effect. A `503` that carries `audit_unavailable_reason` is
- * the `fail_closed` audit policy refusing the write before it runs; any other
- * `503` proves nothing.
+ * before any side effect. A `503` whose `audit_unavailable_reason` names a
+ * reason is the `fail_closed` audit policy refusing the write before it runs;
+ * any other `503` proves nothing. The reason itself is not checked, because a
+ * later Edge release can add one.
  */
 export function isDefiniteRefusal(error: unknown): boolean {
   if (!(error instanceof Error)) return false;
@@ -53,7 +54,9 @@ export function isDefiniteRefusal(error: unknown): boolean {
     (response?.status === 503 &&
       data !== null &&
       typeof data === 'object' &&
-      'audit_unavailable_reason' in data)
+      'audit_unavailable_reason' in data &&
+      typeof data.audit_unavailable_reason === 'string' &&
+      data.audit_unavailable_reason !== '')
   );
 }
 

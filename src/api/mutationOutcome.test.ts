@@ -35,6 +35,9 @@ describe('mutation outcome classification', () => {
     [503, { error: 'Unavailable' }],
     [503, 'audit_unavailable_reason'],
     [503, null],
+    [503, { error: 'Unavailable', audit_unavailable_reason: null }],
+    [503, { error: 'Unavailable', audit_unavailable_reason: 1 }],
+    [503, { error: 'Unavailable', audit_unavailable_reason: '' }],
     [500, { error: 'Internal error', audit_unavailable_reason: 'spool_io_error' }],
   ])('treats an HTTP %s with body %j as unknown', async (status, body) => {
     await expect(observeMutation('Import', Promise.reject(httpError(status, body))))
