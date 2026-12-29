@@ -231,8 +231,7 @@ describe("stale managed TLS delete (#801)", () => {
   });
 });
 
-describe("ACME order writes against a gateway built without the acme feature", () => {
-  const refusal = "ACME order creation requires the 'acme' Cargo feature";
+describe("ACME order writes the gateway refuses before it runs them", () => {
   class BasedRequest extends Request {
     constructor(input: RequestInfo | URL, init?: RequestInit) {
       if (typeof input === "string" && input.startsWith("/")) {
@@ -242,22 +241,18 @@ describe("ACME order writes against a gateway built without the acme feature", (
     }
   }
 
-  beforeEach(() => {
-    vi.stubGlobal("Request", BasedRequest);
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () =>
-        new Response(JSON.stringify({ error: refusal }), {
-          status: 501,
-          headers: { "content-type": "application/json" },
-        }),
-      ),
-    );
-  });
+  beforeEach(() => vi.stubGlobal("Request", BasedRequest));
 
   afterEach(() => vi.unstubAllGlobals());
 
-  it("reports the gateway's 501 as a definite refusal with its message, not an unknown outcome", async () => {
+  it.each([
+    [501, { error: "ACME order creation requires the 'acme' Cargo feature" }],
+    [503, {
+      error: "Admin mutations are refused because the audit pipeline cannot durably record events",
+      audit_unavailable_reason: "spool_io_error",
+    }],
+  ])("reports the gateway's %d as a definite refusal with its message, not an unknown outcome", async (status, body) => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(body, { status })));
     const attempts: Array<[string, () => Promise<unknown>]> = [
       ["create", () => createAcmeOrder({
         id: "order-1",
@@ -275,7 +270,7 @@ describe("ACME order writes against a gateway built without the acme feature", (
       );
       expect(error, what).not.toBeInstanceOf(MutationOutcomeUnknownError);
       expect(error, what).not.toBeInstanceOf(AcmeFinalizationUnknownError);
-      expect(await getApiErrorMessage(error, "fallback"), what).toContain(refusal);
+      expect(await getApiErrorMessage(error, "fallback"), what).toContain(body.error);
     }
   });
 });

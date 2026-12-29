@@ -183,6 +183,19 @@ describe("API spec request contracts", () => {
     expect(requests).toHaveLength(1);
   });
 
+  it.each([
+    ["import", () => specs.create(scope, "openapi: 3.1.0")],
+    ["replacement", () => specs.update(scope, "orders-spec", "openapi: 3.1.0")],
+  ])("reports the gateway's own message when its audit policy refuses the %s", async (_write, attempt) => {
+    const refusal = "Admin mutations are refused because the audit pipeline cannot durably record events";
+    respond.mockImplementation(() =>
+      Response.json({ error: refusal, audit_unavailable_reason: "spool_io_error" }, { status: 503 }));
+    const error = await attempt().catch((failure: unknown) => failure);
+    expect(error).toBeInstanceOf(RedactedWriteError);
+    expect(await getApiErrorDetail(error)).toBe(refusal);
+    expect(requests).toHaveLength(1);
+  });
+
   it("reports an uncertain import once without replaying the write", async () => {
     respond.mockImplementation(() => Response.json({ error: "Unavailable" }, { status: 503 }));
     await expect(specs.create(scope, "openapi: 3.1.0")).rejects.toBeInstanceOf(MutationOutcomeUnknownError);

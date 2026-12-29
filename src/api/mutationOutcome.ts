@@ -23,13 +23,21 @@ export class MutationOutcomeUnknownError extends Error {
 }
 
 /**
- * A 5xx that still proves nothing was done: `501 Not Implemented` is the
- * gateway refusing a feature it was built without (an Edge image without the
- * `acme` Cargo feature answers every ACME order write this way), before any
- * side effect. Its own message is the useful report, not "outcome unknown".
+ * A 5xx that still proves nothing was done, so its own message is the useful
+ * report, not "outcome unknown". `501 Not Implemented` is the gateway refusing
+ * a feature it was built without (an Edge image without the `acme` Cargo
+ * feature answers every ACME order write this way), before any side effect. A
+ * `503` that carries `audit_unavailable_reason` is the `fail_closed` audit
+ * policy refusing the write before it runs; any other `503` proves nothing.
  */
-export function isDefiniteRefusal(status: number): boolean {
-  return status === 501;
+export function isDefiniteRefusal(status: number, body: unknown): boolean {
+  return (
+    status === 501 ||
+    (status === 503 &&
+      body !== null &&
+      typeof body === 'object' &&
+      'audit_unavailable_reason' in body)
+  );
 }
 
 export async function observeMutation<T>(operation: string, request: Promise<T>): Promise<T> {
@@ -62,7 +70,7 @@ export async function observeMutation<T>(operation: string, request: Promise<T>)
       !committed &&
       !localPathRefusal &&
       !uploadRejected &&
-      (status === undefined || status === 408 || (status >= 500 && !isDefiniteRefusal(status)))
+      (status === undefined || status === 408 || (status >= 500 && !isDefiniteRefusal(status, data)))
     ) {
       throw new MutationOutcomeUnknownError(operation, error);
     }

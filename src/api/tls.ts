@@ -921,7 +921,8 @@ export async function finalizeAcmeOrder(
     const status = error instanceof Error && "response" in error
       ? (error as { response: Response }).response.status
       : undefined;
-    if (status === undefined || (status >= 500 && !isDefiniteRefusal(status)) || status === 408) {
+    const data = error instanceof Error && "data" in error ? error.data : undefined;
+    if (status === undefined || (status >= 500 && !isDefiniteRefusal(status, data)) || status === 408) {
       throw new AcmeFinalizationUnknownError(id, error);
     }
     throw error;
