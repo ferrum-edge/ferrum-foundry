@@ -95,7 +95,7 @@ The lookup's failure codes, and whether Foundry's BFF or the gateway refused:
 | `FERRUM_BFF_DIAGNOSTIC_REF_INVALID` | `400` | Foundry | The reference header is missing or malformed, or the request has a query string |
 | `FERRUM_BFF_DIAGNOSTIC_NAMESPACE` | `403` | Foundry | `X-Ferrum-Namespace` is missing or invalid, or the session is not granted it |
 | `FERRUM_BFF_DIAGNOSTICS_CAPACITY` | `429` | Foundry | Two lookups for this principal, or eight overall, are already in flight |
-| `FERRUM_BFF_DIAGNOSTIC_NOT_FOUND` | `404` | Gateway | The gateway process has no such reference in this namespace, or it expired |
+| `FERRUM_BFF_DIAGNOSTIC_NOT_FOUND` | `404` | Gateway | The gateway answered `404`, for example because the process has no such reference in this namespace or it expired |
 | `FERRUM_BFF_DIAGNOSTICS_DENIED` | `403` | Gateway | The gateway answered `401` or `403` |
 | `FERRUM_BFF_DIAGNOSTICS_RATE_LIMITED` | `429` | Gateway | The gateway answered `429` |
 | `FERRUM_BFF_DIAGNOSTICS_TIMEOUT` | `504` | Foundry | The lookup did not finish within the five-second deadline |

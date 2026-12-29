@@ -518,9 +518,9 @@ resources or ACME orders before you reload or retry; the warning does not
 survive a page load.
 
 Two gateway answers are definite refusals, sent before the write runs: a `501`
-for a feature the gateway was built without, and a `503` with
-`audit_unavailable_reason` from its `fail_closed` audit policy. Foundry shows
-the gateway's error and blocks nothing. For a spec import or replacement and an
+for a feature the gateway was built without, and a `503` from its `fail_closed`
+audit policy, whose `audit_unavailable_reason` is a nonempty string. Foundry
+shows the gateway's error and blocks nothing. For a spec import or replacement and an
 ACME create or renew, a BFF timeout with `phase: "upload"` is also treated as a
 definite failure, unless redacting the submitted values also changed its code,
 `FERRUM_BFF_TIMEOUT` (a spec document can contain that text); it is then shown
