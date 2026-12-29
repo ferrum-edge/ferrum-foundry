@@ -1034,7 +1034,18 @@ jobs:
 
   docker:
     name: Docker (${{ matrix.platform }})
-    needs: [quality, gateway-contract, starter, starter-production, critical-journeys, container]
+    # Every other job of this workflow (`image` through the starter jobs that
+    # load it), so a `main` image waits for the gates a release waits for.
+    needs:
+      - qualification-source
+      - quality
+      - gateway-contract
+      - gateway-modes
+      - starter
+      - starter-production
+      - critical-journeys
+      - critical-journeys-engines
+      - container
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-26.04
     permissions:

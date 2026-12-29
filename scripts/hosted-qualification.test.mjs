@@ -2037,6 +2037,33 @@ describe("pre-publication qualification gates", () => {
     );
   });
 
+  it("publishes a main image only after every other ci.yml job", () => {
+    const workflow = readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8");
+    const jobs = splitWorkflowJobs(workflow);
+    const publishing = ["docker", "docker-manifest"];
+    const gates = new Set();
+    const queue = ["docker"];
+    while (queue.length > 0) {
+      for (const dep of parseJobNeeds(jobs.get(queue.shift()))) {
+        if (gates.has(dep)) continue;
+        gates.add(dep);
+        queue.push(dep);
+      }
+    }
+    assert.deepEqual(
+      [...gates].sort(),
+      [...jobs.keys()].filter((id) => !publishing.includes(id)).sort(),
+    );
+    assert.deepEqual(parseJobNeeds(jobs.get("docker-manifest")), ["docker"]);
+    // A condition with a status function would run the job after a failed gate.
+    for (const id of publishing) {
+      assert.equal(
+        getJobScalarProperty(jobs.get(id), "if"),
+        "github.event_name == 'push' && github.ref == 'refs/heads/main'",
+      );
+    }
+  });
+
   it("gates release builds on Pre-publication Gates running ci.yml on the tagged commit", () => {
     const releaseWorkflow = readFileSync(
       new URL("../.github/workflows/release.yml", import.meta.url),
