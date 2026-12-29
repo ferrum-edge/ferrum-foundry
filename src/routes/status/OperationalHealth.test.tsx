@@ -1,7 +1,7 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHarness, settle, stubFetch } from '@/test/__tests__/harness';
-import { adverseHealth, detailedHealth, logSink } from '@/test/__tests__/healthFixtures';
+import { adverseHealth, auditPipeline, detailedHealth, logSink } from '@/test/__tests__/healthFixtures';
 import { formatDateTime } from '@/lib/format';
 import { healthFindings } from '@/components/health/OperationalHealthCards';
 import type { HealthResponse } from '@/api/types';
@@ -53,6 +53,22 @@ describe('authenticated operator health', () => {
     await harness.render(<StatusPage />);
     await settle(() => expect(harness.host.textContent).toContain('Operational diagnostics need attention'));
     expect(region('Data plane configuration')?.className).toContain('border-warning');
+  });
+
+  it('names the audit pipeline when it alone blocks admin writes', async () => {
+    stubFetch(() => Response.json({ ...detailedHealth, status: 'degraded', admin_writes_enabled: false,
+      audit_pipeline: { ...auditPipeline, available: false } }));
+    await harness.render(<StatusPage />);
+    await settle(() => expect(harness.host.textContent).toContain('Admin writes blocked by audit'));
+    expect(harness.host.textContent).not.toContain('Read-only admin');
+    expect(region('Admin audit pipeline')?.textContent).toContain('writes resume with the first one it can record');
+  });
+
+  it('calls the admin API read-only when the gateway does', async () => {
+    stubFetch(() => Response.json({ ...detailedHealth, admin_writes_enabled: false }));
+    await harness.render(<StatusPage />);
+    await settle(() => expect(harness.host.textContent).toContain('Read-only admin'));
+    expect(harness.host.textContent).not.toContain('blocked by audit');
   });
 
   it('keeps omitted sections absent and distinguishes null/unknown from zero', async () => {

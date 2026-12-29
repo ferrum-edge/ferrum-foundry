@@ -5,7 +5,7 @@
 import { AuditPipelineCard } from '@/components/health/AuditPipelineCard';
 import { OperationalHealthCards, healthFindings } from '@/components/health/OperationalHealthCards';
 import { HealthFields, namedFields } from '@/components/health/HealthSection';
-import { isDetailedHealth } from '@/lib/auditStatus';
+import { auditAloneBlocksWrites, isDetailedHealth } from '@/lib/auditStatus';
 import { useHealth } from "@/hooks/useMetrics";
 import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
@@ -195,7 +195,9 @@ export default function StatusPage() {
               {health.ready ? "Ready" : "Not Ready"}
             </Badge>
             {health.admin_writes_enabled === false && (
-              <Badge variant="yellow">Read-only admin</Badge>
+              <Badge variant="yellow">
+                {auditAloneBlocksWrites(health) ? "Admin writes blocked by audit" : "Read-only admin"}
+              </Badge>
             )}
             {health.config_rejected && (
               <Badge variant="red">Config rejected</Badge>

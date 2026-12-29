@@ -11,6 +11,7 @@ import type { HealthResponse, Proxy, ProxyCreate } from "@/api/types";
 import { ProxyForm } from "@/components/forms/ProxyForm";
 import { CapabilityProvider, useCapabilities } from "@/stores/capabilities";
 import { NamespaceProvider, NAMESPACE_STORAGE_KEY } from "@/stores/namespace";
+import { auditPipeline } from "@/test/__tests__/healthFixtures";
 import ProxyNewPage from "./new";
 
 let principal: { subject: string; displayName: string; role: "viewer" | "operator" | "admin"; authMode: "static" } | null = null;
@@ -268,6 +269,42 @@ describe("Update Proxy capability presentation", () => {
     expect(readOnlyNotice()).toBeNull();
     await submitForm();
     expect(submit).toHaveBeenCalledOnce();
+  });
+
+  it("submits while only the audit pipeline blocks writes, so the gateway can retry it", async () => {
+    health = {
+      status: "degraded",
+      ready: true,
+      mode: "database",
+      admin_writes_enabled: false,
+      database: { status: "connected" },
+      audit_pipeline: { ...auditPipeline, available: false },
+    };
+    await renderPage(
+      <ProxyFormUnderCapability initialData={existingProxy} onSubmit={submit} />,
+    );
+
+    expect(readOnlyNotice()).toBeNull();
+    await submitForm();
+    expect(submit).toHaveBeenCalledOnce();
+  });
+
+  it("stays read-only when the database blocks writes as well as the audit pipeline", async () => {
+    health = {
+      status: "degraded",
+      ready: true,
+      mode: "database",
+      admin_writes_enabled: false,
+      database: { status: "disconnected" },
+      audit_pipeline: { ...auditPipeline, available: false },
+    };
+    await renderPage(
+      <ProxyFormUnderCapability initialData={existingProxy} onSubmit={submit} />,
+    );
+
+    expect(readOnlyNotice()?.textContent).toContain("admin writes are disabled");
+    await submitForm();
+    expect(submit).not.toHaveBeenCalled();
   });
 
   it("submits normally once the gateway accepts writes", async () => {

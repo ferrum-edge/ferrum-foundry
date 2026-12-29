@@ -22,8 +22,10 @@ Stored historical records can still exist. Keep these limits in mind:
 - Enabled collection does not mean every mutation already appears: delivery
   can lag, and policy can allow unaudited writes.
 - `available: false` with `policy: fail_closed` means audited mutations are
-  refused with HTTP 503 before they run. With `fail_open`, they proceed and
-  can leave an audit gap.
+  refused with HTTP 503 before they run. Edge tries again on every mutation, so
+  writes resume with the first one it can record (see
+  [Audit pipeline blocks](capabilities.md#audit-pipeline-blocks)). With
+  `fail_open`, they proceed and can leave an audit gap.
 - Sticky `degraded` and `evidence_lost` are separate from current availability.
 
 Health Status shows a card for each section the gateway supplies: gateway

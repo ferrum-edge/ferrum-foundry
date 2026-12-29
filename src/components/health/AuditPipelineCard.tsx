@@ -27,7 +27,7 @@ function PipelineDetails({ pipeline: p }: { pipeline: AuditPipelineStatus }) {
     status={p.evidence_lost ? 'Evidence lost' : p.available === false ? 'Unavailable' : p.degraded ? 'Degraded' : historicalLoss ? 'Recorded failures / audit gaps' : p.available === true ? 'Available' : 'Unknown'}>
     <HealthFields fields={namedFields(p, ['enabled', 'durability', 'policy', 'available', 'degraded', 'evidence_lost', 'last_unavailable_reason', 'degraded_reason'])} />
     {p.policy === 'fail_closed' && p.available === false && <p role="alert" className="text-danger text-sm">
-      FERRUM_ADMIN_AUDIT_UNAVAILABLE_POLICY=fail_closed: audited admin mutations are refused with HTTP 503 before they run because durable audit preparation is unavailable.
+      FERRUM_ADMIN_AUDIT_UNAVAILABLE_POLICY=fail_closed: audited admin mutations are refused with HTTP 503 before they run because durable audit preparation is unavailable. The gateway tries again on every mutation, so writes resume with the first one it can record.
     </p>}
     {p.policy === 'fail_open' && p.available === false && <p className="text-warning text-sm">
       The fail_open policy allows audited mutations to proceed without durable pre-mutation evidence. Successful writes can have an audit gap.

@@ -1,4 +1,5 @@
 import type { HealthResponse } from '@/api/types';
+import { resolveReadOnlyModeState } from './capabilities';
 import type { ReadQuery } from './readState';
 
 export type HealthObservation = Pick<ReadQuery, 'isError' | 'isLoading'> & {
@@ -24,6 +25,25 @@ export function auditCollectionState(query: HealthObservation): 'unknown' | 'dis
   // A malformed/null section is not absence. Only the detailed tier's omission proves off.
   if (!('audit_pipeline' in query.data) && isDetailedHealth(query.data)) return 'disabled';
   return 'unknown';
+}
+
+/**
+ * Whether the unavailable `fail_closed` audit pipeline is the only cause this
+ * snapshot shows for `admin_writes_enabled: false`. Edge retries the audit
+ * handoff on every mutation, but not while the admin API is read-only, the
+ * configuration database is unavailable, or the failover topology refuses writes.
+ */
+export function auditAloneBlocksWrites(health: HealthResponse): boolean {
+  if (health.admin_writes_enabled !== false) return false;
+  const pipeline = health.audit_pipeline;
+  if (pipeline?.enabled !== true || pipeline.policy !== 'fail_closed' || pipeline.available !== false) return false;
+  const readOnly = resolveReadOnlyModeState({
+    role: null, namespaceScoped: null, mode: health.mode ?? null,
+    adminWritesEnabled: false, status: health.status,
+  });
+  if (readOnly.state === 'read-only' || health.database?.status === 'disconnected') return false;
+  const topology = health.database?.failover_topology;
+  return !(topology?.primary_active === false && topology.allow_writes !== true);
 }
 
 export function auditEmptyDescription(query: HealthObservation): string {

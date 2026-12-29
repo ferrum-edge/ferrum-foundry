@@ -172,8 +172,10 @@ The BFF and Ferrum Edge remain the only enforcement points. See
   `projectHealthSummary` (`server/health-summary.ts`).
 - A fact that was never read is `null` and concludes nothing, so a failed health
   read never downgrades a surface. The last snapshot that *did* load is kept for
-  the provider's lifetime, because a gateway's mode and write policy only change
-  on restart.
+  the provider's lifetime, until a newer one loads. A gateway's mode only
+  changes on restart; its database, failover and audit state can change while it
+  runs. A block by the `fail_closed` audit pipeline alone leaves the surfaces
+  enabled, because Edge retries the audit handoff on every mutation.
 - Each surface names the upstream write gate it mirrors: `config-store`,
   `read-only-mode`, or `none`. They are not interchangeable. For example,
   managed TLS/ACME is refused in a read-only mode even though

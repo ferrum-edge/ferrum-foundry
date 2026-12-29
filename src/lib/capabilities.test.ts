@@ -107,6 +107,24 @@ describe("gateway write state", () => {
     const state = resolveGatewayWriteState(facts("admin", "database", false));
     expect(state.state).toBe("read-only");
     expect(state.state === "read-only" && state.explanation).toContain("admin writes are disabled");
+    expect(state.state === "read-only" && state.explanation).toContain("audit pipeline");
+  });
+
+  it("leaves the write to the gateway when only the audit pipeline blocks it", () => {
+    const blocked = { ...facts("admin", "database", false, "degraded"), auditAloneBlocksWrites: true };
+    expect(resolveGatewayWriteState(blocked)).toEqual({ state: "unknown" });
+    const capabilities = resolveCapabilities(blocked);
+    for (const surface of CONFIG_STORE_SURFACES) {
+      expect(capabilities[surface].allowed, surface).toBe(true);
+    }
+  });
+
+  it("still names a read-only mode ahead of the audit pipeline", () => {
+    const state = resolveGatewayWriteState({
+      ...facts("admin", "file", false, "degraded"),
+      auditAloneBlocksWrites: true,
+    });
+    expect(state.state === "read-only" && state.explanation).toContain("file mode");
   });
 });
 

@@ -14,16 +14,18 @@
 /*  never claims a denial it has not observed.                         */
 /*                                                                     */
 /*  The last snapshot that actually loaded is retained for the life of */
-/*  the provider. A gateway's mode and write policy are set at start-  */
-/*  up, so a past observation of them stays true for this session,     */
-/*  while an errored background refetch is no reason to hand a user a  */
-/*  form that flips from read-only to editable and back again. The     */
-/*  provider never outlives its gateway target: `GatewayTargetGate`    */
-/*  unmounts it when the BFF is re-pointed at another gateway.         */
+/*  the provider, and the next one that loads replaces it. A gateway's */
+/*  mode and FERRUM_ADMIN_READ_ONLY are set at startup, but its        */
+/*  database, failover and audit state can change while it runs. An    */
+/*  errored background refetch is no reason to hand a user a form that */
+/*  flips from read-only to editable and back again. The provider      */
+/*  never outlives its gateway target: `GatewayTargetGate` unmounts it */
+/*  when the BFF is re-pointed at another gateway.                     */
 /* ------------------------------------------------------------------ */
 
 import { createContext, useContext, useMemo, useRef, type ReactNode } from "react";
 import { useHealth } from "@/hooks/useMetrics";
+import { auditAloneBlocksWrites } from "@/lib/auditStatus";
 import {
   isGatewayRole,
   resolveCapabilities,
@@ -45,6 +47,7 @@ const NOTHING_KNOWN: CapabilityFacts = {
   mode: null,
   adminWritesEnabled: null,
   status: null,
+  auditAloneBlocksWrites: false,
 };
 
 const PERMISSIVE: CapabilityContextValue = {
@@ -59,18 +62,19 @@ export function CapabilityProvider({ children }: { children: ReactNode }) {
   const healthQuery = useHealth();
 
   // Only a `loaded` read contributes gateway facts; a stale or errored refetch
-  // contributes nothing new. What it observed last, however, is kept: the mode
-  // and the write policy do not change without a gateway restart, and a
-  // transient `/health` failure must not silently re-enable a surface the
-  // gateway is still refusing.
+  // contributes nothing new. What it observed last, however, is kept: a
+  // transient `/health` failure is not evidence that the gateway accepts
+  // writes again, so it must not silently re-enable a surface.
   const observed = useRef<{
     mode: string | null;
     adminWritesEnabled: boolean | null;
     status: string | null;
+    auditAloneBlocksWrites: boolean;
   }>({
     mode: null,
     adminWritesEnabled: null,
     status: null,
+    auditAloneBlocksWrites: false,
   });
   const health = resolveReadState(healthQuery) === "loaded" ? healthQuery.data : undefined;
   if (health) {
@@ -79,9 +83,15 @@ export function CapabilityProvider({ children }: { children: ReactNode }) {
       adminWritesEnabled:
         typeof health.admin_writes_enabled === "boolean" ? health.admin_writes_enabled : null,
       status: typeof health.status === "string" ? health.status : null,
+      auditAloneBlocksWrites: auditAloneBlocksWrites(health),
     };
   }
-  const { mode, adminWritesEnabled, status } = observed.current;
+  const {
+    mode,
+    adminWritesEnabled,
+    status,
+    auditAloneBlocksWrites: auditAlone,
+  } = observed.current;
   // `principal.role` arrives over the network, so it is validated rather than
   // trusted: an off-enum role is `null` and concludes nothing.
   const sessionRole: unknown = principal?.role;
@@ -98,9 +108,16 @@ export function CapabilityProvider({ children }: { children: ReactNode }) {
         : null;
 
   const value = useMemo<CapabilityContextValue>(() => {
-    const facts: CapabilityFacts = { role, namespaceScoped, mode, adminWritesEnabled, status };
+    const facts: CapabilityFacts = {
+      role,
+      namespaceScoped,
+      mode,
+      adminWritesEnabled,
+      status,
+      auditAloneBlocksWrites: auditAlone,
+    };
     return { capabilities: resolveCapabilities(facts), facts };
-  }, [adminWritesEnabled, mode, namespaceScoped, role, status]);
+  }, [adminWritesEnabled, auditAlone, mode, namespaceScoped, role, status]);
 
   return <CapabilityContext.Provider value={value}>{children}</CapabilityContext.Provider>;
 }

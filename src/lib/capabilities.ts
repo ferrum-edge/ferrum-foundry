@@ -11,8 +11,9 @@
 /*    * the Foundry session principal: its role (`viewer` /            */
 /*      `operator` / `admin`) and whether it holds namespace grants,   */
 /*      and                                                            */
-/*    * the gateway's operating mode, `admin_writes_enabled`, and      */
-/*      `status` from the authenticated `/health` snapshot.            */
+/*    * the gateway's operating mode, `admin_writes_enabled`,          */
+/*      `status`, and what blocks writes from the authenticated        */
+/*      `/health` snapshot.                                            */
 /*                                                                     */
 /*  Read truthfulness applies: a fact that has not been read is `null` */
 /*  and never concludes anything. An unknown role or an unread health  */
@@ -62,8 +63,9 @@ const MODE_EXPLANATIONS: Record<string, string> = {
 
 const WRITES_DISABLED_EXPLANATION =
   "The gateway reports that admin writes are disabled — a read-only admin API, " +
-  "an unavailable configuration database, or a failover topology that does not " +
-  "allow writes.";
+  "an unavailable configuration database, a failover topology that does not " +
+  "allow writes, or an audit pipeline that cannot record events under the " +
+  "fail_closed policy.";
 
 const ADMIN_READ_ONLY_FLAG_EXPLANATION =
   "The gateway was started with FERRUM_ADMIN_READ_ONLY, so the admin API is read-only.";
@@ -145,6 +147,12 @@ export interface CapabilityFacts {
   adminWritesEnabled: boolean | null;
   /** `health.status`, or `null` when the health snapshot has not been read. */
   status: string | null;
+  /**
+   * True when the snapshot shows the unavailable `fail_closed` audit pipeline
+   * as the only cause of `admin_writes_enabled: false`
+   * (`auditAloneBlocksWrites`). Absent or false concludes nothing.
+   */
+  auditAloneBlocksWrites?: boolean;
 }
 
 /**
@@ -153,8 +161,9 @@ export interface CapabilityFacts {
  *
  * - `config-store` — `AdminState::admit_write`, reported observably as
  *   `admin_writes_enabled`. It folds read-only mode, an unavailable
- *   configuration database, **and** the sticky failover topology gate
- *   (`FERRUM_DB_FAILOVER_ALLOW_WRITES`) together.
+ *   configuration database, the sticky failover topology gate
+ *   (`FERRUM_DB_FAILOVER_ALLOW_WRITES`) **and** an unavailable `fail_closed`
+ *   audit pipeline together.
  * - `read-only-mode` — `AdminState::admit_non_config_db_write`, which the
  *   managed TLS / ACME handlers call. It applies the read-only gate and the
  *   database-availability gate but deliberately **not** the failover-topology
@@ -382,12 +391,19 @@ export function resolveReadOnlyModeState(facts: CapabilityFacts): GatewayWriteSt
 
 /**
  * Classify whether the gateway will accept configuration-store writes at all.
- * `unknown` is the honest answer whenever neither signal was observed.
+ * `unknown` is the honest answer whenever neither signal was observed, or when
+ * only the audit pipeline blocks writes: the next write may be accepted.
  */
 export function resolveGatewayWriteState(facts: CapabilityFacts): GatewayWriteState {
   const readOnlyMode = resolveReadOnlyModeState(facts);
   // The mode check runs first because it names a cause the operator can act on.
   if (readOnlyMode.state === "read-only") return readOnlyMode;
+  // The flag repeats the result of the last audit handoff, while Edge retries
+  // the handoff for every mutation. After a spool error only another mutation
+  // clears it, so a form that sent none would keep the gateway blocked.
+  if (facts.adminWritesEnabled === false && facts.auditAloneBlocksWrites === true) {
+    return { state: "unknown" };
+  }
   if (facts.adminWritesEnabled === false) {
     return { state: "read-only", explanation: WRITES_DISABLED_EXPLANATION };
   }
