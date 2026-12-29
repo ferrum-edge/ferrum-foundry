@@ -494,8 +494,8 @@ package managers are removed, while a shell and `apt`/`dpkg` remain until the
 return to distroless. It runs as the numeric non-root user `65532` with Node at
 `/nodejs/bin/node` as its entrypoint. Build inputs are allowlisted by
 `.dockerignore`, base images are pinned by digest (the upgraded Debian 13
-`libssl3t64`, `openssl-provider-legacy`, and `libzstd1` packages are pinned by
-version at build time), and published images carry provenance and SBOM
+packages are pinned by version at build time; see
+[Build inputs](docs/release-security.md#build-inputs)), and published images carry provenance and SBOM
 attestations. Release version tags are never reassigned:
 the release workflow refuses to publish over an existing `vX.Y.Z` or `X.Y.Z`
 image with a different digest. See

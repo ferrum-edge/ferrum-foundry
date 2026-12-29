@@ -92,8 +92,9 @@ distroless image: Node package managers (`npm`, `npx`, `corepack`, `yarn`) are
 removed, but a shell and `apt`/`dpkg` remain until distroless ships the fixed
 OpenSSL. The runtime stage upgrades only `libssl3t64` and
 `openssl-provider-legacy` (pinned to `3.5.10-1~deb13u1`), `libzstd1`
-(pinned to `1.5.7+dfsg-1+deb13u1`) and `libc6`/`libc-bin` (pinned to
-`2.41-12+deb13u6`, `CVE-2026-136270`) from the live Debian security feed at build
+(pinned to `1.5.7+dfsg-1+deb13u1`), `libc6`/`libc-bin` (pinned to
+`2.41-12+deb13u6`, `CVE-2026-136270`) and `login.defs`/`passwd` (pinned to
+`1:4.17.5-0+deb13u1`) from the live Debian security feed at build
 time, exposes Node at the distroless path `/nodejs/bin/node` as its entrypoint,
 and runs as numeric UID/GID `65532:65532`. While this workaround is in place,
 the base digest alone does not identify those pinned OS packages; the SBOM
