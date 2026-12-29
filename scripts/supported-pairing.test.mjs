@@ -1,5 +1,13 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
@@ -21,6 +29,9 @@ import {
 } from "./supported-pairing.mjs";
 
 const RELEASE_ENVIRONMENT_PATTERN = /^ {4}environment: release$/m;
+const JOB_ENVIRONMENT_PATTERN = /^ {4}environment: (\S+)$/m;
+const JOB_BOUNDARY_PATTERN = /\n {2}(?=[\w-]+:\n)/;
+const DOCKERHUB_SECRET_NAME_PATTERN = /DOCKERHUB_/;
 const FERRUMEDGE_FERRUM_EDGE_SHA256_PATTERN = /^ferrumedge\/ferrum-edge@sha256:[0-9a-f]{64}$/;
 const SEMVER_TAG_PATTERN = /^v\d+\.\d+\.\d+$/;
 const V1_4_0_PATTERN = /v1\.4\.0/;
@@ -1116,6 +1127,37 @@ describe("repository alignment", () => {
     );
     assert.match(manifest, MANIFEST_PERMISSIONS_PATTERN);
     assert.match(manifest, WAIT_RELEASE_RUN_ORDER_PATTERN);
+  });
+
+  it("keeps the Docker Hub secrets to the publishing jobs, each in its environment", () => {
+    // An environment's deployment policy and secrets apply only to the jobs
+    // that name it.
+    const environments = {
+      "ci.yml docker": "main-images",
+      "ci.yml docker-manifest": "main-images",
+      "release.yml docker": "release",
+      "release.yml docker-manifest": "release",
+      "release.yml create-release": "release",
+    };
+    const directory = ".github/workflows";
+    const publishing = [];
+    for (const file of readdirSync(join(REPO_ROOT, directory))) {
+      const workflow = repoFile(`${directory}/${file}`);
+      const jobsStart = workflow.indexOf("\njobs:\n");
+      assert.ok(jobsStart >= 0, `${file} has a jobs section`);
+      assert.doesNotMatch(workflow.slice(0, jobsStart), DOCKERHUB_SECRET_NAME_PATTERN);
+      const [, ...blocks] = workflow.slice(jobsStart).split(JOB_BOUNDARY_PATTERN);
+      for (const block of blocks) {
+        const job = `${file} ${block.slice(0, block.indexOf(":"))}`;
+        if (job in environments) {
+          publishing.push(job);
+          assert.equal(JOB_ENVIRONMENT_PATTERN.exec(block)?.[1], environments[job], job);
+        } else {
+          assert.doesNotMatch(block, DOCKERHUB_SECRET_NAME_PATTERN, `${job} reads no Docker Hub secret`);
+        }
+      }
+    }
+    assert.deepEqual(publishing.sort(), Object.keys(environments).sort());
   });
 
   describe("the release workflow never reassigns a release (GHSA-rw8r-hrr2-vpc2)", () => {

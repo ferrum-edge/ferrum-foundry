@@ -1047,6 +1047,10 @@ jobs:
       - critical-journeys-engines
       - container
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Both `main` publishing jobs name the `main-images` environment, so its
+    # deployment policy and registry secrets apply to them, as those of
+    # `release` do to the release jobs; docs/release-security.md.
+    environment: main-images
     runs-on: ubuntu-26.04
     permissions:
       contents: read
@@ -1119,6 +1123,7 @@ jobs:
     name: Docker Manifest
     needs: docker
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    environment: main-images
     runs-on: ubuntu-26.04
     permissions:
       contents: read

@@ -244,20 +244,32 @@ succeeds, and the release notes name it once the release exists. The record
 survives 90 days — `retention-days: 90` in the workflow equals GitHub's maximum
 for a public repository.
 
-Every job that holds registry credentials or publishes (`docker`,
-`docker-manifest`, `create-release`) runs in the `release` environment, which
-enforces the `v*` tag deployment policy and holds the environment-scoped Docker
-Hub secrets; `scripts/supported-pairing.test.mjs` fails if one of them stops
-naming it.
+Every job that holds registry credentials or publishes runs in a GitHub
+environment:
+
+| Environment | Jobs | Deployment policy (owner setting) |
+| --- | --- | --- |
+| `release` | `docker`, `docker-manifest` and `create-release` in `release.yml` | `v*` tags only |
+| `main-images` | `docker` and `docker-manifest` in `ci.yml` | the `main` branch only |
+
+`scripts/supported-pairing.test.mjs` fails if one of them stops naming its
+environment, or if any other job reads a Docker Hub secret. It checks the
+workflow files only, not the settings below.
 
 The workflow cannot stop someone with registry credentials from writing a tag
 directly. These controls live outside the repository and are owner settings:
-immutable-tag rules on Docker Hub for release version tags (never for `main`,
-`X.Y`, or `latest`, which must move), the `release` environment's protection
-(the `v*` tag deployment branch policy, optional required reviewers, and the
-Docker Hub secrets held as environment secrets rather than repository secrets),
-and the bypass list on the tag ruleset that blocks updating or deleting `v*`
-tags.
+
+- Immutable-tag rules on Docker Hub for release version tags (never for `main`,
+  `X.Y`, or `latest`, which must move).
+- The deployment policy of each environment in the table, and optional required
+  reviewers for `release`. GitHub creates a missing environment when a job first
+  names it, without a policy.
+- The Docker Hub secrets (`DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`), held as
+  environment secrets with a separate token in each environment, and not as
+  repository secrets. A job reads its environment's secret before a repository
+  secret of the same name, so set both environments up before removing a
+  repository secret; a job that finds neither cannot log in to Docker Hub.
+- The bypass list on the tag ruleset that blocks updating or deleting `v*` tags.
 
 ## Coverage floors
 
