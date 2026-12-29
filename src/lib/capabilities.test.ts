@@ -1,8 +1,12 @@
 import { describe, expect, it } from "vitest";
+import type { HealthResponse } from "@/api/types";
+import { auditPipeline, detailedHealth } from "@/test/__tests__/healthFixtures";
 import {
+  auditAloneBlocksWrites,
   CAPABILITY_SURFACES,
   capabilityRequirement,
   isGatewayRole,
+  provesAdminReadOnly,
   resolveCapabilities,
   resolveCapability,
   resolveFleetView,
@@ -217,7 +221,7 @@ describe("role x mode capability matrix", () => {
     // `admin_writes_enabled` is `!admin_writes_currently_blocked()`, which also
     // folds in the sticky config-DB failover gate. That gate does not reach the
     // independent TLS/ACME stores, so denying them from writes-disabled alone
-    // (no non-degraded status) would be invented.
+    // (no `ok` status) would be invented.
     const capabilities = resolveCapabilities(facts("admin", "database", false));
     expect(capabilities.tlsMaterial.allowed).toBe(true);
     expect(capabilities.proxies.allowed).toBe(false);
@@ -388,7 +392,7 @@ describe("read-only-mode gate", () => {
   });
 
   it("treats writes-disabled plus status ok as admin read-only on database/cp", () => {
-    // handle_health forces status: "degraded" when writes are blocked AND the
+    // handle_health never answers status: "ok" when writes are blocked and the
     // process is not read-only. status: "ok" with admin_writes_enabled: false
     // on a writable mode is therefore FERRUM_ADMIN_READ_ONLY.
     for (const mode of ["database", "cp"] as const) {
@@ -416,6 +420,38 @@ describe("read-only-mode gate", () => {
     expect(capabilities.proxies.allowed).toBe(false);
   });
 
+  it.each(["unavailable", "starting", "draining"])(
+    "does not read writes-disabled plus status %s as read-only mode",
+    (status) => {
+      // A gateway that is not ready reports its readiness in place of the
+      // "degraded" that the write block set.
+      const notReady = facts("admin", "database", false, status);
+      expect(resolveReadOnlyModeState(notReady)).toEqual({ state: "unknown" });
+      expect(resolveCapabilities(notReady).tlsMaterial.allowed).toBe(true);
+      expect(resolveCapabilities(notReady).proxies.allowed).toBe(false);
+      expect(resolveCapabilities({ ...notReady, auditAloneBlocksWrites: true }).proxies.allowed).toBe(true);
+    },
+  );
+
+  it("keeps an earlier read-only proof ahead of the audit pipeline", () => {
+    const later = {
+      ...facts("admin", "database", false, "degraded"),
+      adminReadOnly: true,
+      auditAloneBlocksWrites: true,
+    };
+    const state = resolveReadOnlyModeState(later);
+    expect(state.state === "read-only" && state.explanation).toContain("FERRUM_ADMIN_READ_ONLY");
+    expect(resolveCapabilities(later).proxies.allowed).toBe(false);
+    expect(resolveCapabilities(later).tlsMaterial.allowed).toBe(false);
+  });
+
+  it("proves the flag from an ok snapshot only, and never on a read-only mode", () => {
+    expect(provesAdminReadOnly({ mode: "database", adminWritesEnabled: false, status: "ok" })).toBe(true);
+    expect(provesAdminReadOnly({ mode: "database", adminWritesEnabled: true, status: "ok" })).toBe(false);
+    expect(provesAdminReadOnly({ mode: "database", adminWritesEnabled: false, status: "unavailable" })).toBe(false);
+    expect(provesAdminReadOnly({ mode: "file", adminWritesEnabled: false, status: "ok" })).toBe(false);
+  });
+
   it("still reports file mode read-only regardless of health status", () => {
     expect(resolveReadOnlyModeState(facts("admin", "file", false, "ok")).state).toBe("read-only");
     expect(resolveReadOnlyModeState(facts("admin", "file", false, "degraded")).state).toBe(
@@ -424,6 +460,42 @@ describe("read-only-mode gate", () => {
     const capabilities = resolveCapabilities(facts("admin", "file", false, "ok"));
     expect(capabilities.tlsMaterial.allowed).toBe(false);
     expect(capabilities.tlsMaterial.explanation).toContain("file mode");
+  });
+});
+
+describe("writes blocked by the audit pipeline alone", () => {
+  const blocked: HealthResponse = {
+    ...detailedHealth,
+    status: "degraded",
+    admin_writes_enabled: false,
+    database: { status: "connected" },
+    audit_pipeline: { ...auditPipeline, available: false, last_unavailable_reason: "spool_io_error" },
+  };
+  const failover = {
+    primary_active: false,
+    allow_writes: false,
+    opt_in_writes_enabled_during_window: false,
+    primary_failback_fenced: false,
+  };
+
+  it("is the only cause the snapshot shows", () => {
+    expect(auditAloneBlocksWrites(blocked)).toBe(true);
+    // A failover topology that allows writes does not block them.
+    expect(auditAloneBlocksWrites({
+      ...blocked,
+      database: { status: "connected", failover_topology: { ...failover, allow_writes: true } },
+    })).toBe(true);
+  });
+
+  it.each<[string, Partial<HealthResponse>]>([
+    ["writes are enabled", { admin_writes_enabled: true }],
+    ["the snapshot has no audit section", { audit_pipeline: undefined }],
+    ["the pipeline is available", { audit_pipeline: auditPipeline }],
+    ["the policy lets writes through", { audit_pipeline: { ...auditPipeline, available: false, policy: "fail_open" } }],
+    ["the database is unavailable", { database: { status: "disconnected" } }],
+    ["the failover topology refuses writes", { database: { status: "connected", failover_topology: failover } }],
+  ])("is not when %s", (_cause, change) => {
+    expect(auditAloneBlocksWrites({ ...blocked, ...change })).toBe(false);
   });
 });
 

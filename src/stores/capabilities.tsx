@@ -16,7 +16,9 @@
 /*  The last snapshot that actually loaded is retained for the life of */
 /*  the provider, and the next one that loads replaces it. A gateway's */
 /*  mode and FERRUM_ADMIN_READ_ONLY are set at startup, but its        */
-/*  database, failover and audit state can change while it runs. An    */
+/*  database, failover and audit state can change while it runs. A     */
+/*  proof of FERRUM_ADMIN_READ_ONLY therefore outlives its snapshot,   */
+/*  until the gateway reports that admin writes are enabled. An        */
 /*  errored background refetch is no reason to hand a user a form that */
 /*  flips from read-only to editable and back again. The provider      */
 /*  never outlives its gateway target: `GatewayTargetGate` unmounts it */
@@ -25,9 +27,10 @@
 
 import { createContext, useContext, useMemo, useRef, type ReactNode } from "react";
 import { useHealth } from "@/hooks/useMetrics";
-import { auditAloneBlocksWrites } from "@/lib/auditStatus";
 import {
+  auditAloneBlocksWrites,
   isGatewayRole,
+  provesAdminReadOnly,
   resolveCapabilities,
   type CapabilityFacts,
   type CapabilitySet,
@@ -47,7 +50,6 @@ const NOTHING_KNOWN: CapabilityFacts = {
   mode: null,
   adminWritesEnabled: null,
   status: null,
-  auditAloneBlocksWrites: false,
 };
 
 const PERMISSIVE: CapabilityContextValue = {
@@ -65,24 +67,24 @@ export function CapabilityProvider({ children }: { children: ReactNode }) {
   // contributes nothing new. What it observed last, however, is kept: a
   // transient `/health` failure is not evidence that the gateway accepts
   // writes again, so it must not silently re-enable a surface.
-  const observed = useRef<{
-    mode: string | null;
-    adminWritesEnabled: boolean | null;
-    status: string | null;
-    auditAloneBlocksWrites: boolean;
-  }>({
+  const observed = useRef<Omit<CapabilityFacts, "role" | "namespaceScoped">>({
     mode: null,
     adminWritesEnabled: null,
     status: null,
-    auditAloneBlocksWrites: false,
   });
   const health = resolveReadState(healthQuery) === "loaded" ? healthQuery.data : undefined;
   if (health) {
-    observed.current = {
+    const snapshot = {
       mode: typeof health.mode === "string" ? health.mode : null,
       adminWritesEnabled:
         typeof health.admin_writes_enabled === "boolean" ? health.admin_writes_enabled : null,
       status: typeof health.status === "string" ? health.status : null,
+    };
+    observed.current = {
+      ...snapshot,
+      adminReadOnly:
+        snapshot.adminWritesEnabled !== true &&
+        (observed.current.adminReadOnly === true || provesAdminReadOnly(snapshot)),
       auditAloneBlocksWrites: auditAloneBlocksWrites(health),
     };
   }
@@ -90,6 +92,7 @@ export function CapabilityProvider({ children }: { children: ReactNode }) {
     mode,
     adminWritesEnabled,
     status,
+    adminReadOnly,
     auditAloneBlocksWrites: auditAlone,
   } = observed.current;
   // `principal.role` arrives over the network, so it is validated rather than
@@ -114,10 +117,11 @@ export function CapabilityProvider({ children }: { children: ReactNode }) {
       mode,
       adminWritesEnabled,
       status,
+      adminReadOnly,
       auditAloneBlocksWrites: auditAlone,
     };
     return { capabilities: resolveCapabilities(facts), facts };
-  }, [adminWritesEnabled, auditAlone, mode, namespaceScoped, role, status]);
+  }, [adminReadOnly, adminWritesEnabled, auditAlone, mode, namespaceScoped, role, status]);
 
   return <CapabilityContext.Provider value={value}>{children}</CapabilityContext.Provider>;
 }

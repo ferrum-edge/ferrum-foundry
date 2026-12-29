@@ -174,8 +174,12 @@ The BFF and Ferrum Edge remain the only enforcement points. See
   read never downgrades a surface. The last snapshot that *did* load is kept for
   the provider's lifetime, until a newer one loads. A gateway's mode only
   changes on restart; its database, failover and audit state can change while it
-  runs. A block by the `fail_closed` audit pipeline alone leaves the surfaces
-  enabled, because Edge retries the audit handoff on every mutation.
+  runs. `FERRUM_ADMIN_READ_ONLY` is proven only by writes disabled with
+  `status: "ok"`, and that proof is kept until writes are reported enabled.
+  When the detailed snapshot shows the `fail_closed` audit pipeline as the only
+  block, the surfaces stay enabled, because Edge retries the audit handoff on
+  every mutation. A namespace-scoped session gets no `audit_pipeline` and stays
+  read-only.
 - Each surface names the upstream write gate it mirrors: `config-store`,
   `read-only-mode`, or `none`. They are not interchangeable. For example,
   managed TLS/ACME is refused in a read-only mode even though

@@ -5,8 +5,10 @@ import { adverseHealth, auditPipeline, detailedHealth, logSink } from '@/test/__
 import { formatDateTime } from '@/lib/format';
 import { healthFindings } from '@/components/health/OperationalHealthCards';
 import type { HealthResponse } from '@/api/types';
+import { CapabilityProvider } from '@/stores/capabilities';
 import StatusPage from './index';
 
+vi.mock('@/stores/auth', () => ({ useAuth: () => ({ principal: null }) }));
 vi.mock('@/stores/namespace', () => ({ useNamespace: () => ({ scope: { namespace: 'tenant-a' } }) }));
 vi.mock('@/components/shared/BffConnectionCard', () => ({ BffConnectionCard: () => null }));
 vi.mock('@/components/diagnostics/DiagnosticLookupCard', () => ({ DiagnosticLookupCard: () => null }));
@@ -64,10 +66,26 @@ describe('authenticated operator health', () => {
     expect(region('Admin audit pipeline')?.textContent).toContain('writes resume with the first one it can record');
   });
 
-  it('calls the admin API read-only when the gateway does', async () => {
-    stubFetch(() => Response.json({ ...detailedHealth, admin_writes_enabled: false }));
+  it.each<[string, Partial<HealthResponse>]>([
+    ['reports ok', {}],
+    ['runs in a read-only mode', { mode: 'file', status: 'degraded', audit_pipeline: { ...auditPipeline, available: false } }],
+  ])('calls the admin API read-only when the gateway %s', async (_cause, change) => {
+    stubFetch(() => Response.json({ ...detailedHealth, admin_writes_enabled: false, ...change }));
     await harness.render(<StatusPage />);
     await settle(() => expect(harness.host.textContent).toContain('Read-only admin'));
+    expect(harness.host.textContent).not.toContain('blocked by audit');
+  });
+
+  it('keeps calling a read-only gateway read-only through an audit outage', async () => {
+    let health: HealthResponse = { ...detailedHealth, admin_writes_enabled: false };
+    stubFetch(() => Response.json(health));
+    await harness.render(<CapabilityProvider><StatusPage /></CapabilityProvider>);
+    await settle(() => expect(harness.host.textContent).toContain('Read-only admin'));
+
+    health = { ...health, status: 'degraded', audit_pipeline: { ...auditPipeline, available: false } };
+    await act(async () => { await harness.client.refetchQueries({ queryKey: ['health'] }); });
+    await settle(() => expect(region('Admin audit pipeline')?.textContent).toContain('writes resume with the first one it can record'));
+    expect(harness.host.textContent).toContain('Read-only admin');
     expect(harness.host.textContent).not.toContain('blocked by audit');
   });
 

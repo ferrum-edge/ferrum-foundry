@@ -11,7 +11,7 @@ The model lives in `src/lib/capabilities.ts`, is published by
 
 ## Inputs
 
-Every verdict comes from six facts, from two reads the UI already makes:
+Every verdict comes from seven facts, from two reads the UI already makes:
 
 | Fact | Source |
 | --- | --- |
@@ -20,19 +20,20 @@ Every verdict comes from six facts, from two reads the UI already makes:
 | `mode` | `mode` from the authenticated gateway health snapshot (`GET /health`) |
 | `adminWritesEnabled` | `admin_writes_enabled` from the same snapshot |
 | `status` | `status` from the same snapshot (`ok` / `degraded` / `starting` / `unavailable` / `draining`) |
-| `auditAloneBlocksWrites` | `auditAloneBlocksWrites()` (`src/lib/auditStatus.ts`) on the same snapshot: `true` when `audit_pipeline` reports `policy: fail_closed` and `available: false`, and the snapshot shows no read-only mode, disconnected database or failover topology that refuses writes |
+| `adminReadOnly` | `true` once a snapshot proved `FERRUM_ADMIN_READ_ONLY` (`provesAdminReadOnly()`), until one reports `admin_writes_enabled: true` |
+| `auditAloneBlocksWrites` | `auditAloneBlocksWrites()` on the same snapshot: `true` when writes are disabled, `audit_pipeline` reports `policy: fail_closed` and `available: false`, and the snapshot shows no disconnected database or failover topology that refuses writes |
 
 `CapabilityProvider` reads one health snapshot for the whole workspace and
 accepts it only while `resolveReadState` reports `loaded`. A stale or failed
 read adds nothing.
 
 The **last snapshot that loaded is kept for the life of the provider**, and the
-next one that loads replaces it. A gateway's mode and `FERRUM_ADMIN_READ_ONLY`
-are fixed at startup. Its database, failover and audit state are not, so
-`adminWritesEnabled` can change while the gateway runs. A failed background
-refetch (`useHealth` has `staleTime: 30_000` and refetches on window focus)
-must not flip a form between read-only and editable. Until a read has loaded,
-the facts are `null`. If the
+next one that loads replaces it, except for `adminReadOnly`. A gateway's mode
+and `FERRUM_ADMIN_READ_ONLY` are fixed at startup. Its database, failover and
+audit state are not, so `adminWritesEnabled` can change while the gateway runs.
+A failed background refetch (`useHealth` has `staleTime: 30_000` and refetches
+on window focus) must not flip a form between read-only and editable. Until a
+read has loaded, the facts are `null`. If the
 BFF is pointed at another gateway, `GatewayTargetGate` unmounts the provider
 with the rest of the workspace, so one gateway's mode is never shown as
 another's (see [Gateway target binding](authentication.md#gateway-target-binding)).
@@ -64,9 +65,9 @@ below are in Ferrum Edge's `src/admin/mod.rs`.
 | Observation | `read-only-mode` | `config-store` |
 | --- | --- | --- |
 | `mode` is `file`, `dp`, `mesh`, or `node_agent` | `read-only` | `read-only` |
-| any other mode, `admin_writes_enabled === false`, observed `status !== "degraded"` | `read-only` | `read-only` |
-| `admin_writes_enabled === false`, `status` unread or `"degraded"`, and only the audit pipeline blocks writes | `unknown` | `unknown` |
-| `admin_writes_enabled === false`, `status` unread or `"degraded"`, otherwise | `unknown` | `read-only` |
+| any other mode, `admin_writes_enabled === false`, `status === "ok"` now or in an earlier snapshot that `adminReadOnly` keeps | `read-only` | `read-only` |
+| `admin_writes_enabled === false`, otherwise, and only the audit pipeline blocks writes | `unknown` | `unknown` |
+| `admin_writes_enabled === false`, otherwise | `unknown` | `read-only` |
 | `admin_writes_enabled === true` | `unknown` | `enabled` |
 | neither observed | `unknown` | `unknown` |
 
@@ -76,14 +77,18 @@ Those four modes always set `read_only: true` when they build `AdminState`
 `database` and `cp` take the flag from `FERRUM_ADMIN_READ_ONLY`
 (`database.rs`, `control_plane.rs`), which the mode string does not reveal.
 
-On those two modes the flag can still be observed. `handle_health` forces
+On those two modes the flag can still be observed. `handle_health` sets
 `status: "degraded"` when writes are blocked **and** the process is not
 read-only. Edge's OpenAPI `HealthResponse` schema says the same: intentional
-read-only mode does **not** set `degraded`. So on a mode outside the read-only
-set, `admin_writes_enabled === false` with an observed `status` other than
-`"degraded"` positively identifies `FERRUM_ADMIN_READ_ONLY`, and cannot be
-caused by a failover-topology denial (that reports `degraded`). An unread
-`status` concludes nothing.
+read-only mode does **not** set `degraded`. While the gateway is not ready,
+`unavailable`, `starting` or `draining` replaces that value. So on a mode
+outside the read-only set, `admin_writes_enabled === false` with
+`status: "ok"` positively identifies `FERRUM_ADMIN_READ_ONLY`. Any other or
+unread `status` concludes nothing.
+
+A read-only gateway also reports `degraded` when something else is wrong, for
+example its audit pipeline. The proof is therefore kept until a snapshot
+reports `admin_writes_enabled: true`.
 
 A `read-only-mode` surface must **not** be gated on `admin_writes_enabled`
 alone. That flag also includes the failover gate, which does not apply to the
@@ -99,10 +104,11 @@ cannot record, with a `503` that names the policy. `/health` then reports
 retries the handoff for every mutation. After a spool I/O error, the block ends
 only when another mutation succeeds in recording its event.
 
-So when the audit pipeline is the only cause the snapshot shows, the
-`config-store` surfaces stay **enabled** and Edge decides. A refused save shows
-Edge's error, and the first one Edge can record goes through. The Status page
-shows "Admin writes blocked by audit" instead of "Read-only admin".
+So when the audit pipeline is the only cause the snapshot shows, and no
+read-only mode is known, the `config-store` surfaces stay **enabled** and Edge
+decides. A refused save shows Edge's error, and the first one Edge can record
+goes through. The Status page shows "Admin writes blocked by audit" instead of
+"Read-only admin".
 
 A namespace-scoped session's health summary carries no `audit_pipeline`
 (see [Namespace route ceiling](authentication.md#namespace-route-ceiling)), so
@@ -155,7 +161,7 @@ mutation handlers calls `admit_non_config_db_write`, which starts with the
 read-only gate. On a `file`, `dp`, `mesh`, or `node_agent` gateway they return
 `403 {"error":"Admin API is in read-only mode"}`, and so do `database` and `cp`
 started with `FERRUM_ADMIN_READ_ONLY=true`, which the model detects as writes
-disabled plus a non-`degraded` status. Rotate and validate are exceptions:
+disabled plus an `ok` status. Rotate and validate are exceptions:
 rotate goes through `admit_audited_operation` and validate has no gate, so
 neither applies the read-only gate and both stay available in every mode.
 

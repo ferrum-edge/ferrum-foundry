@@ -5,7 +5,8 @@
 import { AuditPipelineCard } from '@/components/health/AuditPipelineCard';
 import { OperationalHealthCards, healthFindings } from '@/components/health/OperationalHealthCards';
 import { HealthFields, namedFields } from '@/components/health/HealthSection';
-import { auditAloneBlocksWrites, isDetailedHealth } from '@/lib/auditStatus';
+import { isDetailedHealth } from '@/lib/auditStatus';
+import { auditAloneBlocksWrites, resolveReadOnlyModeState, type CapabilityFacts } from '@/lib/capabilities';
 import { useHealth } from "@/hooks/useMetrics";
 import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
@@ -15,7 +16,8 @@ import { DiagnosticLookupCard } from "@/components/diagnostics/DiagnosticLookupC
 import { PageHeader } from "@/components/shared/PageHeader";
 import { ReadStateNotice } from "@/components/shared/ReadState";
 import { formatDateTime } from "@/lib/format";
-import type { DatabaseMtlsDnsAdmissionFence } from "@/api/types";
+import { useCapabilities } from "@/stores/capabilities";
+import type { DatabaseMtlsDnsAdmissionFence, HealthResponse } from "@/api/types";
 import { isNamespaceName } from "../../../shared/namespace.js";
 
 /**
@@ -35,6 +37,12 @@ function statusVariant(
   if (status === "ok") return "green";
   if (status === 'degraded' || status === 'starting' || status === 'draining') return 'yellow';
   return "red";
+}
+
+/** Whether to name the audit pipeline, not read-only mode, as what blocks admin writes. */
+function auditBlocksWrites(health: HealthResponse, facts: CapabilityFacts): boolean {
+  const readOnly = resolveReadOnlyModeState({ ...facts, mode: health.mode ?? null });
+  return readOnly.state !== "read-only" && auditAloneBlocksWrites(health);
 }
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
@@ -121,6 +129,7 @@ export default function StatusPage() {
   // unknown" over a healthy gateway whenever that read ran a little slower.
   const query = useHealth(REFRESH_MS, 2 * REFRESH_MS);
   const { data: health, isLoading, isError } = query;
+  const { facts } = useCapabilities();
 
   const header = (
     <PageHeader
@@ -196,7 +205,7 @@ export default function StatusPage() {
             </Badge>
             {health.admin_writes_enabled === false && (
               <Badge variant="yellow">
-                {auditAloneBlocksWrites(health) ? "Admin writes blocked by audit" : "Read-only admin"}
+                {auditBlocksWrites(health, facts) ? "Admin writes blocked by audit" : "Read-only admin"}
               </Badge>
             )}
             {health.config_rejected && (
