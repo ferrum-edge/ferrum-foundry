@@ -48,7 +48,12 @@ const YAML_LIST_ITEM_PATTERN = /^(\s*)-\s+(.+)$/;
 const YAML_LIST_ITEM_OPEN_PATTERN = /^(\s*-\s+)(.+)$/;
 const BARE_LIST_ITEM_PATTERN = /^(\s*)-\s*(?:#.*)?$/;
 const ENVIRONMENT_NAME_PATTERN = /^[A-Za-z0-9_.-]+$/;
-const DOCKERHUB_SECRET_REFERENCE_PATTERN = /\bsecrets\s*[.[][\s'"]*DOCKERHUB_/gi;
+// An expression ends at the first `}}` that is not inside a string.
+const EXPRESSION_PATTERN = /\$\{\{(?:'[^']*'|[^'])*?\}\}/g;
+const SECRETS_CONTEXT_PATTERN = /\bsecrets\b/i;
+const OTHER_SECRET_PATTERN = /\bsecrets\.(?!DOCKERHUB_)[A-Za-z_][A-Za-z0-9_-]*/gi;
+const YAML_ESCAPE_PATTERN = /\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|U([0-9a-fA-F]{8})|\r?\n[ \t]*)/g;
+const YAML_ANCHOR_PATTERN = /(?:^|[\s,[{])&[^\s&]/;
 const NODE_MAJOR_PATTERN = /^\d+$/;
 const ENGINE_NODE_FLOOR_PATTERN = /\^(\d+)\.(\d+\.\d+)/g;
 const LINUX_PLATFORM_PATTERN = /^linux\/([a-z0-9]+)$/;
@@ -2109,7 +2114,20 @@ describe("pre-publication qualification gates", () => {
     const directory = new URL("../.github/workflows/", import.meta.url);
     const workflows = readdirSync(directory)
       .map((file) => [file, readFileSync(new URL(file, directory), "utf8")]);
-    const secretReferences = (text) => (text.match(DOCKERHUB_SECRET_REFERENCE_PATTERN) ?? []).length;
+
+    /**
+     * How many expressions in `text` can read a Docker Hub secret: all that use
+     * the `secrets` context, except for another secret by its plain name.
+     */
+    function dockerHubReads(text) {
+      const unescaped = text.replace(YAML_ESCAPE_PATTERN, (_escape, ...codes) => {
+        const code = codes.slice(0, 3).find(Boolean);
+        return code ? String.fromCodePoint(Math.min(Number.parseInt(code, 16), 0x10ffff)) : "";
+      });
+      return (unescaped.match(EXPRESSION_PATTERN) ?? [])
+        .filter((expression) => SECRETS_CONTEXT_PATTERN.test(expression.replace(OTHER_SECRET_PATTERN, "")))
+        .length;
+    }
 
     function misuses(files) {
       const found = [];
@@ -2119,16 +2137,20 @@ describe("pre-publication qualification gates", () => {
         for (const [name, block] of splitWorkflowJobs(workflow)) {
           const id = `${file} ${name}`;
           const environment = jobEnvironment(id, block);
-          const secrets = secretReferences(block);
-          inJobs += secrets;
+          const reads = dockerHubReads(block);
+          inJobs += reads;
           if (missing.delete(id)) {
             if (environment !== environments[id]) found.push(`${id} does not run in ${environments[id]}`);
+            if (YAML_ANCHOR_PATTERN.test(block)) found.push(`${id} has a YAML anchor another job could use`);
             continue;
           }
           if (reserved.has(environment)) found.push(`${id} runs in ${environment}`);
-          if (secrets > 0) found.push(`${id} names a Docker Hub secret`);
+          // `secrets: inherit` hands every secret to the called workflow.
+          if (reads > 0 || extractJobPropertyBlock(block, "secrets") !== "") {
+            found.push(`${id} can read a Docker Hub secret`);
+          }
         }
-        if (secretReferences(workflow) > inJobs) found.push(`${file} names a Docker Hub secret outside its jobs`);
+        if (dockerHubReads(workflow) > inJobs) found.push(`${file} can read a Docker Hub secret outside its jobs`);
       }
       return [...found, ...[...missing].map((id) => `${id} is missing`)];
     }
@@ -2168,16 +2190,16 @@ describe("pre-publication qualification gates", () => {
       [
         "a comment on the job's key",
         ["jobs:", "  # first", "  other: # publishes nothing", "    environment: release", "    env:", "      TOKEN: ${{ secrets.dockerhub_token }}"],
-        ["other.yml other runs in release", "other.yml other names a Docker Hub secret"],
+        ["other.yml other runs in release", "other.yml other can read a Docker Hub secret"],
       ],
       [
-        "a secret in index notation",
-        ["jobs:", "  other:", "    runs-on: ubuntu-26.04", "    env:", "      TOKEN: ${{ secrets['DOCKERHUB_TOKEN'] }}"],
-        ["other.yml other names a Docker Hub secret"],
+        "secrets given to a called workflow",
+        ["jobs:", "  other:", "    uses: ./.github/workflows/ci.yml", "    secrets: inherit"],
+        ["other.yml other can read a Docker Hub secret"],
       ],
       [
         "a variable that only looks like a secret",
-        ["jobs:", "  other:", "    # not DOCKERHUB_TOKEN", "    runs-on: ubuntu-26.04", "    env:", "      DOCKERHUB_REPOSITORY: example/image"],
+        ["jobs:", "  other:", "    # not secrets.DOCKERHUB_TOKEN", "    runs-on: ubuntu-26.04", "    env:", "      DOCKERHUB_REPOSITORY: example/image"],
         [],
       ],
       [
@@ -2188,12 +2210,44 @@ describe("pre-publication qualification gates", () => {
       [
         "a secret after the jobs",
         ["jobs:", "  other:", "    runs-on: ubuntu-26.04", "env:", "  TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}"],
-        ["other.yml names a Docker Hub secret outside its jobs"],
+        ["other.yml can read a Docker Hub secret outside its jobs"],
       ],
       ["another environment", ["jobs:", "  other:", "    environment: branch-pruning", "    env:", "      NAME: release"], []],
     ]) {
       it(`reads ${form}`, () => assert.deepEqual(misusesWith(lines), expected));
     }
+
+    const jobWithToken = (value) =>
+      ["jobs:", "  other:", "    runs-on: ubuntu-26.04", "    env:", `      TOKEN: ${value}`];
+
+    for (const value of [
+      "${{ secrets['DOCKERHUB_TOKEN'] }}",
+      "'${{ secrets[''DOCKERHUB_TOKEN''] }}'",
+      "${{ secrets[matrix.secret] }}",
+      "${{ secrets[format('DOCKERHUB_{0}', 'TOKEN')] }}",
+      "${{ toJSON(secrets) }}",
+      "${{ join(secrets.*, ' ') }}",
+      "${{ format('}}{0}', secrets.DOCKERHUB_TOKEN) }}",
+      "${{ secrets.GITHUB_TOKEN || secrets.DOCKERHUB_TOKEN }}",
+      '"${{ s\\x65crets.DOCKERHUB_TOKEN }}"',
+      '"\\u0024{{ secrets.DOCKERHUB_TOKEN }}"',
+    ]) {
+      it(`finds the read in ${value}`, () =>
+        assert.deepEqual(misusesWith(jobWithToken(value)), ["other.yml other can read a Docker Hub secret"]));
+    }
+
+    for (const value of ["${{ secrets.GITHUB_TOKEN }}", "${{ github.token }}", "the secrets are elsewhere"]) {
+      it(`accepts ${value}`, () => assert.deepEqual(misusesWith(jobWithToken(value)), []));
+    }
+
+    it("reports a YAML anchor in a publishing job", () => {
+      const environment = "    environment: main-images\n";
+      const changed = workflows.map(([file, workflow]) => [
+        file,
+        file === "ci.yml" ? workflow.replace(environment, `${environment}    env: &login\n      A: b\n`) : workflow,
+      ]);
+      assert.deepEqual(misuses(changed), ["ci.yml docker has a YAML anchor another job could use"]);
+    });
 
     for (const [form, lines, message] of [
       ["an expression", ["jobs:", "  other:", "    environment: ${{ inputs.target }}"], /cannot read the environment/],

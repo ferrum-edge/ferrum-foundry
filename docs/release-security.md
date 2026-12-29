@@ -254,11 +254,12 @@ environment:
 | `main-images` | `docker` and `docker-manifest` in `ci.yml` | the `main` branch only |
 
 `scripts/hosted-qualification.test.mjs` fails if one of them stops naming its
-environment, if any other job names one of the two, if a workflow refers to
-`secrets.DOCKERHUB_*` or `secrets['DOCKERHUB_*']` outside these jobs, or if it
-cannot read a job or its environment. It does not find a secret that a workflow
-reaches in another way, such as a computed name, `secrets: inherit` or a YAML
-escape. It checks the workflow files only, not the settings below.
+environment or has a YAML anchor, if any other job names one of the two or
+passes secrets to a called workflow, or if it cannot read a job or its
+environment. Outside these jobs, an expression may read a secret only as
+`secrets.NAME`, with a name that does not start with `DOCKERHUB_`: a computed
+name or the whole `secrets` context fails the test. The test checks the workflow
+files only, not the settings below, and not what these jobs do with the secrets.
 
 The workflow cannot stop someone with registry credentials from writing a tag
 directly. These controls live outside the repository. No file here sets them or
