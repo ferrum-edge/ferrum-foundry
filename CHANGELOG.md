@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Recorded the Foundry v1.5.0 publication and updated the starter default.**
+  `deploy/starter/compose.yaml` now defaults `FOUNDRY_IMAGE` (both `foundry`
+  and `demo-backend`) to the published v1.5.0 multi-arch index
+  (`ferrumedge/ferrum-foundry@sha256:8cb67683cf25e9f00e2332bcc50cc6b47b63c70b24bc674cbd95527a178e4167`).
+  `docs/compatibility.json` records the publication: `status: released`, the
+  tag source (`e50f3bc3a26ff9d82930c53483e20cc7bd8fce62`), image index, platform
+  manifests, registries, and GitHub release `502211109`, with the qualifying
+  `Release` run `52498493611` (attempt 1, `Pre-publication Gates`) in
+  `qualification`. The finalized copy is
+  `docs/release-notes/v1.5.0.compatibility.json`, which
+  `docs/release-notes/v1.5.0.md` now links to. The compatibility guide, README,
+  getting started, starter README, and release-security docs no longer describe
+  v1.5.0 as a pending candidate.
+
 ## [1.5.0] - 2026-12-29
 
 ### Changed
