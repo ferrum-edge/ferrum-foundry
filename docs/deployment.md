@@ -520,11 +520,12 @@ survive a page load.
 Two gateway answers are definite refusals, sent before the write runs: a `501`
 for a feature the gateway was built without, and a `503` with
 `audit_unavailable_reason` from its `fail_closed` audit policy. Foundry shows
-the gateway's error and blocks nothing. Of the timeouts, only a BFF timeout
-with `phase: "upload"` is treated as a definite failure: the BFF streams the
-body, so the gateway may already have the request headers and part of the body,
-but the complete body never reached it, and the gateway acts on a write only
-once it has the whole body. A response-phase timeout, bare `504`, network
+the gateway's error and blocks nothing. For a spec import or replacement and an
+ACME create or renew, a BFF timeout with `phase: "upload"` is also treated as a
+definite failure; a finalize shows every timeout as unknown. The BFF streams
+the body, so the gateway may already have the request headers and part of the
+body, but the complete body never reached it, and the gateway acts on a write
+only once it has the whole body. A response-phase timeout, bare `504`, network
 error, or any other upstream `5xx` does not prove nothing was created.
 
 ## 4. Docker Compose example
