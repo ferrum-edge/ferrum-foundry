@@ -522,10 +522,12 @@ for a feature the gateway was built without, and a `503` with
 `audit_unavailable_reason` from its `fail_closed` audit policy. Foundry shows
 the gateway's error and blocks nothing. For a spec import or replacement and an
 ACME create or renew, a BFF timeout with `phase: "upload"` is also treated as a
-definite failure; a finalize shows every timeout as unknown. The BFF streams
-the body, so the gateway may already have the request headers and part of the
-body, but the complete body never reached it, and the gateway acts on a write
-only once it has the whole body. A response-phase timeout, bare `504`, network
+definite failure, unless redacting the submitted values also changed its code,
+`FERRUM_BFF_TIMEOUT` (a spec document can contain that text); it is then shown
+as unknown. A finalize shows every timeout as unknown. The BFF streams the
+body, so the gateway may already have the request headers and part of the body,
+but the complete body never reached it, and the gateway acts on a write only
+once it has the whole body. A response-phase timeout, bare `504`, network
 error, or any other upstream `5xx` does not prove nothing was created.
 
 ## 4. Docker Compose example
