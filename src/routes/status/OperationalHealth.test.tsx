@@ -257,6 +257,33 @@ describe('authenticated operator health', () => {
       expect(text()).toContain('snapshot of tenant-a');
       expect(harness.client.getQueryState(['health', 'tenant-b'])?.status).toBe('pending');
     });
+
+    it('does not take a newer snapshot with the same arrival time for the expired one', async () => {
+      let finishRead: ((response: Response) => void) | undefined;
+      answer = selected => selected === 'tenant-a' ? snapshotOf(selected)
+        : new Promise<Response>(resolve => { finishRead = resolve; });
+      await open('tenant-a');
+      await settle(() => expect(text()).toContain('snapshot of tenant-a'));
+      const observedAt = clock;
+      clock += 59_950;
+      await open('tenant-b');
+      await settle(() => {
+        expect(finishRead).toBeDefined();
+        expect(text()).toContain('Health snapshot is stale');
+      });
+
+      clock = observedAt;
+      await act(async () => finishRead!(snapshotOf('tenant-b')));
+      await settle(() => expect(text()).toContain('snapshot of tenant-b'));
+      answer = pending;
+      await open('tenant-c');
+      await settle(() => expect(failRead).toBeDefined());
+      for (const selected of ['tenant-a', 'tenant-b']) {
+        expect(harness.client.getQueryState(['health', selected])?.dataUpdatedAt).toBe(observedAt);
+      }
+      expect(text()).toContain('snapshot of tenant-b');
+      expect(text()).not.toContain('Health snapshot is stale');
+    });
   });
 
   it('keeps omitted sections absent and distinguishes null/unknown from zero', async () => {

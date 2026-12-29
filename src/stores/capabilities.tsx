@@ -185,9 +185,10 @@ export function useCapabilities(): CapabilityContextValue {
  * The newest health read of any namespace, for a page that describes the
  * gateway itself, so that the page and the forms agree. After a namespace
  * switch, the selected namespace has no snapshot yet or an older one than the
- * facts come from. The kept one is then shown with its own age. An observed
- * failure for any namespace makes the snapshot uncertain until a read that
- * started later succeeds.
+ * facts come from. The kept one is then shown with its own age. The provider
+ * sees only the reads of the selected namespace. A failure it saw makes the
+ * snapshot uncertain, also after a switch, until a read that started later
+ * succeeds.
  */
 export function useNewestHealth(refetchInterval?: number, staleTime = 30_000) {
   const { data, dataUpdatedAt, error, isError, isFetching, isLoading, isStale, refetch } =
@@ -197,13 +198,13 @@ export function useNewestHealth(refetchInterval?: number, staleTime = 30_000) {
 
   // React Query tracks only the age of the selected namespace's snapshot, and
   // its read can stay pending past the moment at which the kept one expires.
-  // That one is named by the time it arrived.
-  const [expired, setExpired] = useState(0);
+  // The clock can be set back, so `keptAt` does not identify a snapshot.
+  const [expired, setExpired] = useState<HealthResponse | null>(null);
   useEffect(() => {
     if (!showsKept) return;
-    const timer = setTimeout(() => setExpired(keptAt), keptAt + staleTime - Date.now());
+    const timer = setTimeout(() => setExpired(kept), keptAt + staleTime - Date.now());
     return () => clearTimeout(timer);
-  }, [keptAt, showsKept, staleTime]);
+  }, [kept, keptAt, showsKept, staleTime]);
 
   if (!showsKept) {
     // Without a snapshot there is nothing that a failure for another namespace
@@ -229,7 +230,7 @@ export function useNewestHealth(refetchInterval?: number, staleTime = 30_000) {
     // is the selected namespace's, and does not make this snapshot uncertain.
     isFetching: healthError !== null && isFetching,
     isLoading: false,
-    isStale: expired === keptAt || Date.now() - keptAt >= staleTime,
+    isStale: expired === kept || Date.now() - keptAt >= staleTime,
     refetch,
   };
 }
