@@ -29,9 +29,13 @@ import {
 } from "./supported-pairing.mjs";
 
 const RELEASE_ENVIRONMENT_PATTERN = /^ {4}environment: release$/m;
-const JOB_ENVIRONMENT_PATTERN = /^ {4}environment: (\S+)$/m;
+// The whole property, in its scalar and its mapping form.
+const JOB_ENVIRONMENT_PATTERN = /^ {4}environment:.*(?:\n(?: {5,}.*)?)*/m;
+// GitHub compares environment and secret names without case. An expression
+// can evaluate to either name.
+const PUBLISHING_ENVIRONMENT_PATTERN = /(?<![\w-])(?:release|main-images)(?![\w-])|\$\{\{/i;
 const JOB_BOUNDARY_PATTERN = /\n {2}(?=[\w-]+:\n)/;
-const DOCKERHUB_SECRET_NAME_PATTERN = /DOCKERHUB_/;
+const DOCKERHUB_SECRET_NAME_PATTERN = /DOCKERHUB_/i;
 const FERRUMEDGE_FERRUM_EDGE_SHA256_PATTERN = /^ferrumedge\/ferrum-edge@sha256:[0-9a-f]{64}$/;
 const SEMVER_TAG_PATTERN = /^v\d+\.\d+\.\d+$/;
 const V1_5_0_PATTERN = /v1\.5\.0/;
@@ -1129,7 +1133,7 @@ describe("repository alignment", () => {
     assert.match(manifest, WAIT_RELEASE_RUN_ORDER_PATTERN);
   });
 
-  it("keeps the Docker Hub secrets to the publishing jobs, each in its environment", () => {
+  describe("the publishing environments and their Docker Hub secrets", () => {
     // An environment's deployment policy and secrets apply only to the jobs
     // that name it.
     const environments = {
@@ -1140,24 +1144,69 @@ describe("repository alignment", () => {
       "release.yml create-release": "release",
     };
     const directory = ".github/workflows";
-    const publishing = [];
-    for (const file of readdirSync(join(REPO_ROOT, directory))) {
-      const workflow = repoFile(`${directory}/${file}`);
-      const jobsStart = workflow.indexOf("\njobs:\n");
-      assert.ok(jobsStart >= 0, `${file} has a jobs section`);
-      assert.doesNotMatch(workflow.slice(0, jobsStart), DOCKERHUB_SECRET_NAME_PATTERN);
-      const [, ...blocks] = workflow.slice(jobsStart).split(JOB_BOUNDARY_PATTERN);
-      for (const block of blocks) {
-        const job = `${file} ${block.slice(0, block.indexOf(":"))}`;
-        if (job in environments) {
-          publishing.push(job);
-          assert.equal(JOB_ENVIRONMENT_PATTERN.exec(block)?.[1], environments[job], job);
-        } else {
-          assert.doesNotMatch(block, DOCKERHUB_SECRET_NAME_PATTERN, `${job} reads no Docker Hub secret`);
+    const workflows = readdirSync(join(REPO_ROOT, directory))
+      .map((file) => [file, repoFile(`${directory}/${file}`)]);
+
+    function misuses(files) {
+      const found = [];
+      const missing = new Set(Object.keys(environments));
+      for (const [file, workflow] of files) {
+        const jobsStart = workflow.indexOf("\njobs:\n");
+        assert.ok(jobsStart >= 0, `${file} has a jobs section`);
+        if (DOCKERHUB_SECRET_NAME_PATTERN.test(workflow.slice(0, jobsStart))) {
+          found.push(`${file} names a Docker Hub secret outside its jobs`);
+        }
+        const [, ...blocks] = workflow.slice(jobsStart).split(JOB_BOUNDARY_PATTERN);
+        for (const block of blocks) {
+          const job = `${file} ${block.slice(0, block.indexOf(":"))}`;
+          const environment = JOB_ENVIRONMENT_PATTERN.exec(block)?.[0].trim() ?? "";
+          if (missing.delete(job)) {
+            if (environment !== `environment: ${environments[job]}`) {
+              found.push(`${job} does not run in ${environments[job]}`);
+            }
+            continue;
+          }
+          if (PUBLISHING_ENVIRONMENT_PATTERN.test(environment)) found.push(`${job} names a publishing environment`);
+          if (DOCKERHUB_SECRET_NAME_PATTERN.test(block)) found.push(`${job} names a Docker Hub secret`);
         }
       }
+      return [...found, ...[...missing].map((job) => `${job} is missing`)];
     }
-    assert.deepEqual(publishing.sort(), Object.keys(environments).sort());
+
+    it("are used by the publishing jobs only, each in its environment", () => {
+      assert.deepEqual(misuses(workflows), []);
+    });
+
+    for (const [form, lines, expected] of [
+      ["a scalar environment", ["environment: main-images"], ["names a publishing environment"]],
+      ["a quoted name in another case", ['environment: "Release"'], ["names a publishing environment"]],
+      ["a mapping", ["environment:", "  url: https://example.com", "  name: release"], ["names a publishing environment"]],
+      ["a flow mapping", ["environment: { name: main-images }"], ["names a publishing environment"]],
+      ["an expression", ["environment: ${{ inputs.target }}"], ["names a publishing environment"]],
+      ["a secret in another case", ["env:", "  TOKEN: ${{ secrets.dockerhub_token }}"], ["names a Docker Hub secret"]],
+      ["another environment", ["environment: branch-pruning", "env:", "  NAME: release"], []],
+    ]) {
+      it(`checks ${form} on a job that does not publish`, () => {
+        const start = ["name: Other", "on: push", "jobs:", "  other:", "    runs-on: ubuntu-26.04"];
+        const workflow = [...start, ...lines.map((line) => `    ${line}`), "    steps: []", ""].join("\n");
+        assert.deepEqual(
+          misuses([...workflows, ["other.yml", workflow]]),
+          expected.map((what) => `other.yml other ${what}`),
+        );
+      });
+    }
+
+    it("reports a publishing job that is missing or in another environment", () => {
+      const changed = workflows.map(([file, workflow]) => [
+        file,
+        file === "ci.yml" ? workflow.replace("    environment: main-images\n", "    environment: release\n") : workflow,
+      ]);
+      assert.deepEqual(misuses(changed), ["ci.yml docker does not run in main-images"]);
+      assert.deepEqual(
+        misuses(workflows.filter(([file]) => file !== "ci.yml")),
+        ["ci.yml docker is missing", "ci.yml docker-manifest is missing"],
+      );
+    });
   });
 
   describe("the release workflow never reassigns a release (GHSA-rw8r-hrr2-vpc2)", () => {

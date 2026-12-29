@@ -256,8 +256,8 @@ environment:
 | `main-images` | `docker` and `docker-manifest` in `ci.yml` | the `main` branch only |
 
 `scripts/supported-pairing.test.mjs` fails if one of them stops naming its
-environment, or if any other job reads a Docker Hub secret. It checks the
-workflow files only, not the settings below.
+environment, or if any other job names one of the two or reads a Docker Hub
+secret. It checks the workflow files only, not the settings below.
 
 The workflow cannot stop someone with registry credentials from writing a tag
 directly. These controls live outside the repository and are owner settings:
@@ -269,9 +269,10 @@ directly. These controls live outside the repository and are owner settings:
   names it, without a policy.
 - The Docker Hub secrets (`DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN`), held as
   environment secrets with a separate token in each environment, and not as
-  repository secrets. A job reads its environment's secret before a repository
-  secret of the same name, so set both environments up before removing a
-  repository secret; a job that finds neither cannot log in to Docker Hub.
+  repository secrets or organization secrets this repository can read. A job
+  reads its environment's secret before a repository or organization secret of
+  the same name, so set both environments up before removing those; a job that
+  finds none cannot log in to Docker Hub.
 - The bypass list on the tag ruleset that blocks updating or deleting `v*` tags.
 
 ## Coverage floors
