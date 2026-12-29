@@ -87,6 +87,24 @@ deployment's `FERRUM_ADMIN_URL`, within this decision:
   codes; a gateway body never reaches the browser. A miss stays a miss (`404`,
   with the owning replica when Edge names one), a refusal stays a denial.
 
+The lookup's failure codes, and whether Foundry's BFF or the gateway refused:
+
+| Code | Status | Refused by | When |
+| --- | --- | --- | --- |
+| `FERRUM_BFF_DIAGNOSTICS_NOT_PERMITTED` | `403` | Foundry | The session's role is not in `FERRUM_DIAGNOSTICS_ROLES` |
+| `FERRUM_BFF_DIAGNOSTIC_REF_INVALID` | `400` | Foundry | The reference header is missing or malformed, or the request has a query string |
+| `FERRUM_BFF_DIAGNOSTIC_NAMESPACE` | `403` | Foundry | `X-Ferrum-Namespace` is missing or invalid, or the session is not granted it |
+| `FERRUM_BFF_DIAGNOSTICS_CAPACITY` | `429` | Foundry | Two lookups for this principal, or eight overall, are already in flight |
+| `FERRUM_BFF_DIAGNOSTIC_NOT_FOUND` | `404` | Gateway | The gateway answered `404`, for example because the process has no such reference in this namespace or it expired |
+| `FERRUM_BFF_DIAGNOSTICS_DENIED` | `403` | Gateway | The gateway answered `401` or `403` |
+| `FERRUM_BFF_DIAGNOSTICS_RATE_LIMITED` | `429` | Gateway | The gateway answered `429` |
+| `FERRUM_BFF_DIAGNOSTICS_TIMEOUT` | `504` | Foundry | The lookup did not finish within the five-second deadline |
+| `FERRUM_BFF_DIAGNOSTICS_UNAVAILABLE` | `502` | Foundry | The gateway was unreachable, answered another status, or sent an answer outside the budgets or the reviewed shape |
+
+A lookup from a tab loaded against an earlier gateway target is refused with
+`409 FERRUM_BFF_GATEWAY_TARGET_CHANGED`
+([gateway target binding](../authentication.md#gateway-target-binding)).
+
 The pinned `contracts-edge-1.5.0` metadata (unchanged from `contracts-edge-1.0.1`) marks the shared manifest and
 diagnostic report EXISTING/implemented after root's accepted owner/consumer
 qualification, with Alloy v0.1.0 (`c949978d`) recorded as the released owner.

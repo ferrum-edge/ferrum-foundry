@@ -26,6 +26,24 @@ describe('mutation outcome classification', () => {
     await expect(observeMutation('Import', Promise.reject(error))).rejects.toBe(error);
   });
 
+  it('preserves a 503 that refuses the write for want of an audit record', async () => {
+    const error = httpError(503, { error: 'Admin mutations are refused', audit_unavailable_reason: 'spool_io_error' });
+    await expect(observeMutation('Import', Promise.reject(error))).rejects.toBe(error);
+  });
+
+  it.each([
+    [503, { error: 'Unavailable' }],
+    [503, 'audit_unavailable_reason'],
+    [503, null],
+    [503, { error: 'Unavailable', audit_unavailable_reason: null }],
+    [503, { error: 'Unavailable', audit_unavailable_reason: 1 }],
+    [503, { error: 'Unavailable', audit_unavailable_reason: '' }],
+    [500, { error: 'Internal error', audit_unavailable_reason: 'spool_io_error' }],
+  ])('treats an HTTP %s with body %j as unknown', async (status, body) => {
+    await expect(observeMutation('Import', Promise.reject(httpError(status, body))))
+      .rejects.toBeInstanceOf(MutationOutcomeUnknownError);
+  });
+
   it('treats a lost connection as unknown', async () => {
     await expect(observeMutation('Import', Promise.reject(new TypeError('Failed to fetch'))))
       .rejects.toBeInstanceOf(MutationOutcomeUnknownError);

@@ -106,8 +106,8 @@ Edge bounds (ferrum-contracts#74, Alloy `validate()`), as of this pin:
 - Enforced by the vendored schema and preview: `api.public_path` at most 500
   characters (bytes, as paths are ASCII-only), `api.service_base_path` at most
   2,049 characters (its stripped trailing `/` leaves a `backend_path` of at most
-  2,048 bytes, matching Edge; Alloy `main` currently refuses more than 2,048
-  including the slash), `upstream.host` at most 255 code points (excluding ASCII
+  2,048 bytes, matching Edge and Alloy),
+  `upstream.host` at most 255 code points (excluding ASCII
   space, `/`, `@` and C0 control characters), `health.path` at most 2,048
   characters, `health.interval_seconds` at most 3,600, and `health.timeout_ms`
   and `timeouts.*` at most 86,400,000. The precheck and schema refuse C0 control

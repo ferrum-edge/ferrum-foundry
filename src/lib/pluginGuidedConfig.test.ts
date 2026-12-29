@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  guidedConfigWarnings,
   readGuidedConfig,
   unmodelledEnumSpelling,
   validateGuidedConfig,
@@ -462,9 +463,28 @@ describe("validation", () => {
     expect(issues.map((issue) => issue.path)).toContain("redis_url");
   });
 
-  it("refuses credentials beside a wildcard origin", () => {
-    const issues = issuesFor(cors, { allowed_origins: ["*"], allow_credentials: true });
-    expect(issues[0]?.message).toContain("wildcard origin");
+  it.each([[["*"]], [["https://app.example.com", "*"]]])(
+    "warns about credentials beside a wildcard origin without refusing them (%j)",
+    (allowed_origins) => {
+      const config = { allowed_origins, allow_credentials: true };
+      expect(issuesFor(cors, config)).toEqual([]);
+      expect(guidedConfigWarnings(cors, config)).toEqual([
+        { path: "allow_credentials", message: expect.stringContaining("wildcard origin") },
+      ]);
+    },
+  );
+
+  it("gives no warning when the gateway applies the policy as written", () => {
+    expect(
+      guidedConfigWarnings(cors, {
+        allowed_origins: ["https://app.example.com"],
+        allow_credentials: true,
+      }),
+    ).toEqual([]);
+    expect(
+      guidedConfigWarnings(cors, { allowed_origins: ["*"], allow_credentials: false }),
+    ).toEqual([]);
+    expect(guidedConfigWarnings(keyAuth, {})).toEqual([]);
   });
 
   it("accepts a valid configuration", () => {

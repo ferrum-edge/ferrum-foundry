@@ -473,9 +473,8 @@ export async function createManagedRecord(
 
 /**
  * What the operator saw of a managed record when they chose to rotate or
- * delete it. A rotation passes the fields it must not silently revert; a
- * delete passes the whole row, so a changed fingerprint or a same-id
- * re-creation is caught too.
+ * delete it. The page passes the whole row, so a changed fingerprint or a
+ * same-id re-creation is caught too.
  */
 export type ManagedRecordBasis = Pick<ManagedTlsRecord, "updated_at" | "name" | "description"> &
   Partial<Pick<ManagedTlsRecord, "created_at" | "fingerprint_sha256">>;
@@ -917,11 +916,12 @@ export async function finalizeAcmeOrder(
       .json<AcmeOrderFinalizeResponse>();
   } catch (error) {
     if (error instanceof Error && error.name === "PathSegmentError") throw error;
-    // A transport failure or upstream 5xx cannot prove the mutation stopped.
+    // A transport failure, or a 5xx that is not a definite refusal, cannot
+    // prove the mutation stopped.
     const status = error instanceof Error && "response" in error
       ? (error as { response: Response }).response.status
       : undefined;
-    if (status === undefined || (status >= 500 && !isDefiniteRefusal(status)) || status === 408) {
+    if (status === undefined || (status >= 500 && !isDefiniteRefusal(error)) || status === 408) {
       throw new AcmeFinalizationUnknownError(id, error);
     }
     throw error;

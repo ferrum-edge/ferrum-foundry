@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
 import {
   fieldPath,
+  guidedConfigWarnings,
   readGuidedConfig,
   validateGuidedConfig,
   writeGuidedConfig,
@@ -92,6 +93,7 @@ export function PluginGuidedConfig({
     () => validateGuidedConfig(schema, draft.values, draft.written, seededRef.current),
     [schema, draft],
   );
+  const warnings = useMemo(() => guidedConfigWarnings(schema, draft.written), [schema, draft]);
 
   const reportRef = useRef(onIssuesChange);
   reportRef.current = onIssuesChange;
@@ -108,6 +110,7 @@ export function PluginGuidedConfig({
   };
 
   const issueFor = (path: string) => issues.find((issue) => issue.path === path)?.message;
+  const warningFor = (path: string) => warnings.find((warning) => warning.path === path)?.message;
   const secretStatusFor = (section: GuidedSection, field: GuidedField, path: string): SecretStatus | undefined => {
     if (!field.secret) return undefined;
     if (!seededRef.current[path]?.present) return "new";
@@ -124,6 +127,7 @@ export function PluginGuidedConfig({
           values={values}
           readOnly={readOnly}
           issueFor={issueFor}
+          warningFor={warningFor}
           secretStatusFor={secretStatusFor}
           onUpdate={update}
         />
@@ -137,6 +141,7 @@ function SectionFields({
   values,
   readOnly,
   issueFor,
+  warningFor,
   secretStatusFor,
   onUpdate,
 }: {
@@ -144,6 +149,7 @@ function SectionFields({
   values: GuidedValues;
   readOnly: boolean;
   issueFor: (path: string) => string | undefined;
+  warningFor: (path: string) => string | undefined;
   secretStatusFor: (section: GuidedSection, field: GuidedField, path: string) => SecretStatus | undefined;
   onUpdate: (path: string, next: FieldState) => void;
 }) {
@@ -166,6 +172,7 @@ function SectionFields({
               state={state}
               readOnly={readOnly}
               error={issueFor(path)}
+              warning={warningFor(path)}
               secretStatus={secretStatusFor(section, field, path)}
               onUpdate={onUpdate}
             />
@@ -196,6 +203,7 @@ function FieldControl({
   state,
   readOnly,
   error,
+  warning,
   secretStatus,
   onUpdate,
 }: {
@@ -204,14 +212,20 @@ function FieldControl({
   state: FieldState;
   readOnly: boolean;
   error?: string;
+  warning?: string;
   secretStatus?: SecretStatus;
   onUpdate: (path: string, next: FieldState) => void;
 }) {
   const controlId = `guided-${path.replace(NON_ALPHANUMERIC_PATTERN, "-")}`;
   const errorId = `${controlId}-error`;
+  const warningId = `${controlId}-warning`;
   const labelId = `${controlId}-label`;
   const noteId = `${controlId}-note`;
-  const describedBy = [error ? errorId : null, field.prerequisite ? noteId : null]
+  const describedBy = [
+    error ? errorId : null,
+    warning ? warningId : null,
+    field.prerequisite ? noteId : null,
+  ]
     .filter(Boolean)
     .join(" ");
 
@@ -364,6 +378,12 @@ function FieldControl({
       {field.prerequisite && (
         <p id={noteId} className="text-warning text-xs">
           Deployment prerequisite (Foundry cannot confirm it): {field.prerequisite}
+        </p>
+      )}
+
+      {warning && (
+        <p id={warningId} role="status" className="text-warning text-xs">
+          {warning}
         </p>
       )}
 

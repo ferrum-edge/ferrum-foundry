@@ -12,9 +12,12 @@ import {
 } from './client';
 import type { AdminMetrics, HealthResponse } from "./types";
 import { noteAdminMetricsRequestStart } from "./adminMetricsTiming";
+import { nextHealthPosition, noteHealthPosition } from "./healthOrder";
 import { isGatewayHealthAnswer } from "../../shared/health-snapshot.js";
 
+/** Records when each read started relative to the others (`healthPosition`). */
 export async function getHealth(scope: NamespaceScope): Promise<HealthResponse> {
+  const position = nextHealthPosition();
   let response: Response | undefined;
   try {
     // A documented 503 is an observation; classify its body before reporting errors.
@@ -28,10 +31,13 @@ export async function getHealth(scope: NamespaceScope): Promise<HealthResponse> 
     );
     const body: unknown = await response.clone().json().catch(() => null);
     if (isGatewayHealthAnswer(response.status, body)) {
-      return body as HealthResponse;
+      const health = body as HealthResponse;
+      noteHealthPosition(health, position);
+      return health;
     }
     throw new Error(`Health endpoint returned ${response.status} without a valid snapshot`);
   } catch (error) {
+    if (error && typeof error === 'object') noteHealthPosition(error, position);
     reportRequestError(
       error,
       {

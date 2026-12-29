@@ -11,14 +11,18 @@
 /*    * the Foundry session principal: its role (`viewer` /            */
 /*      `operator` / `admin`) and whether it holds namespace grants,   */
 /*      and                                                            */
-/*    * the gateway's operating mode, `admin_writes_enabled`, and      */
-/*      `status` from the authenticated `/health` snapshot.            */
+/*    * the gateway's operating mode, `admin_writes_enabled`,          */
+/*      `status`, and what blocks writes from the authenticated        */
+/*      `/health` snapshot.                                            */
 /*                                                                     */
 /*  Read truthfulness applies: a fact that has not been read is `null` */
 /*  and never concludes anything. An unknown role or an unread health  */
 /*  snapshot leaves the surface enabled and lets the server answer.    */
 /*  Only a positively observed denial renders a surface read-only.     */
 /* ------------------------------------------------------------------ */
+
+// Type-only: the capability parity contract loads this file with plain Node.
+import type { HealthResponse } from "@/api/types";
 
 export type GatewayRole = "viewer" | "operator" | "admin";
 
@@ -41,7 +45,7 @@ export function isGatewayRole(value: unknown): value is GatewayRole {
  * node agent rather than by an admin-writable store. `database` and `cp` set
  * the same flag from `FERRUM_ADMIN_READ_ONLY`, which the mode string cannot
  * reveal. There they are observed through `admin_writes_enabled === false`
- * together with a health `status` that is not `"degraded"`.
+ * together with a health `status` of `"ok"`.
  */
 const READ_ONLY_MODES = new Set(["file", "dp", "mesh", "node_agent"]);
 
@@ -62,8 +66,9 @@ const MODE_EXPLANATIONS: Record<string, string> = {
 
 const WRITES_DISABLED_EXPLANATION =
   "The gateway reports that admin writes are disabled — a read-only admin API, " +
-  "an unavailable configuration database, or a failover topology that does not " +
-  "allow writes.";
+  "an unavailable configuration database, a failover topology that does not " +
+  "allow writes, or an audit pipeline that cannot record events under the " +
+  "fail_closed policy.";
 
 const ADMIN_READ_ONLY_FLAG_EXPLANATION =
   "The gateway was started with FERRUM_ADMIN_READ_ONLY, so the admin API is read-only.";
@@ -145,6 +150,14 @@ export interface CapabilityFacts {
   adminWritesEnabled: boolean | null;
   /** `health.status`, or `null` when the health snapshot has not been read. */
   status: string | null;
+  /**
+   * True once a snapshot of this gateway proved `FERRUM_ADMIN_READ_ONLY`
+   * (`provesAdminReadOnly`) and no newer one reported
+   * `admin_writes_enabled: true`. Absent or false concludes nothing.
+   */
+  adminReadOnly?: boolean;
+  /** `auditAloneBlocksWrites()` of the snapshot. Absent or false concludes nothing. */
+  auditAloneBlocksWrites?: boolean;
 }
 
 /**
@@ -153,15 +166,16 @@ export interface CapabilityFacts {
  *
  * - `config-store` — `AdminState::admit_write`, reported observably as
  *   `admin_writes_enabled`. It folds read-only mode, an unavailable
- *   configuration database, **and** the sticky failover topology gate
- *   (`FERRUM_DB_FAILOVER_ALLOW_WRITES`) together.
+ *   configuration database, the sticky failover topology gate
+ *   (`FERRUM_DB_FAILOVER_ALLOW_WRITES`) **and** an unavailable `fail_closed`
+ *   audit pipeline together.
  * - `read-only-mode` — `AdminState::admit_non_config_db_write`, which the
  *   managed TLS / ACME handlers call. It applies the read-only gate and the
  *   database-availability gate but deliberately **not** the failover-topology
  *   gate, because those stores are independent of the config database. An
  *   observed read-only *mode* denies it. On `database`/`cp`, so does
- *   `admin_writes_enabled === false` together with a health `status` that is
- *   not `"degraded"` (intentional `FERRUM_ADMIN_READ_ONLY`). Gating it on
+ *   `admin_writes_enabled === false` together with a health `status` of
+ *   `"ok"` (intentional `FERRUM_ADMIN_READ_ONLY`). Gating it on
  *   `admin_writes_enabled` alone would invent a failover-topology denial the
  *   gateway does not make.
  * - `none` — no gateway write gate at all: reads, operational actions
@@ -343,25 +357,54 @@ export type GatewayWriteState =
   | { state: "read-only"; explanation: string }
   | { state: "unknown" };
 
-function observedMode(facts: CapabilityFacts): string | null {
+function observedMode(facts: Pick<CapabilityFacts, "mode">): string | null {
   return typeof facts.mode === "string" ? facts.mode.trim().toLowerCase() : null;
 }
 
-function observedStatus(facts: CapabilityFacts): string | null {
+function observedStatus(facts: Pick<CapabilityFacts, "status">): string | null {
   return typeof facts.status === "string" ? facts.status.trim().toLowerCase() : null;
+}
+
+/**
+ * Whether one snapshot proves `FERRUM_ADMIN_READ_ONLY` on a mode that is not
+ * read-only by itself. `/health` never answers `"ok"` when anything else
+ * blocks writes or while the gateway is not ready. Every other status can have
+ * another cause, so only `"ok"` is proof. The reverse does not hold: a
+ * read-only gateway with an audit outage, for example, reports `"degraded"`.
+ */
+export function provesAdminReadOnly(
+  facts: Pick<CapabilityFacts, "mode" | "adminWritesEnabled" | "status">,
+): boolean {
+  if (READ_ONLY_MODES.has(observedMode(facts) ?? "")) return false;
+  return facts.adminWritesEnabled === false && observedStatus(facts) === "ok";
+}
+
+/**
+ * Whether the unavailable `fail_closed` audit pipeline is the only cause this
+ * snapshot shows for `admin_writes_enabled: false`. Read-only mode is the
+ * caller's to exclude (`resolveReadOnlyModeState`): the snapshot does not
+ * always show it.
+ */
+export function auditAloneBlocksWrites(health: HealthResponse): boolean {
+  const pipeline = health.audit_pipeline;
+  const topology = health.database?.failover_topology;
+  return (
+    health.admin_writes_enabled === false &&
+    pipeline?.enabled === true &&
+    pipeline.policy === "fail_closed" &&
+    pipeline.available === false &&
+    health.database?.status !== "disconnected" &&
+    !(topology?.primary_active === false && topology.allow_writes !== true)
+  );
 }
 
 /**
  * Classify only the read-only-mode gate — the one Ferrum Edge applies to every
  * admin mutation, including the independent managed TLS / ACME stores.
  *
- * `unknown` when neither an unconditional read-only mode nor the
- * `FERRUM_ADMIN_READ_ONLY` observation has been read. On `database`/`cp` the
- * mode string cannot reveal that flag; `handle_health` forces `status:
- * "degraded"` only when writes are blocked **and** the process is not
- * read-only, so `admin_writes_enabled === false` together with an observed
- * `status` other than `"degraded"` is a positive observation of admin
- * read-only mode and cannot fire on a failover-topology denial.
+ * `unknown` when neither an unconditional read-only mode nor
+ * `FERRUM_ADMIN_READ_ONLY` has been observed. On `database`/`cp` the mode
+ * string cannot reveal that flag; see `provesAdminReadOnly`.
  */
 export function resolveReadOnlyModeState(facts: CapabilityFacts): GatewayWriteState {
   const mode = observedMode(facts);
@@ -373,8 +416,7 @@ export function resolveReadOnlyModeState(facts: CapabilityFacts): GatewayWriteSt
         `The gateway runs in ${mode} mode, where the admin API is read-only.`,
     };
   }
-  const status = observedStatus(facts);
-  if (facts.adminWritesEnabled === false && status && status !== "degraded") {
+  if (facts.adminReadOnly === true || provesAdminReadOnly(facts)) {
     return { state: "read-only", explanation: ADMIN_READ_ONLY_FLAG_EXPLANATION };
   }
   return { state: "unknown" };
@@ -382,12 +424,21 @@ export function resolveReadOnlyModeState(facts: CapabilityFacts): GatewayWriteSt
 
 /**
  * Classify whether the gateway will accept configuration-store writes at all.
- * `unknown` is the honest answer whenever neither signal was observed.
+ * `unknown` is the honest answer whenever neither signal was observed, or when
+ * the audit pipeline is the only block a snapshot shows: the next write may be
+ * accepted, unless the outage hides `FERRUM_ADMIN_READ_ONLY`.
  */
 export function resolveGatewayWriteState(facts: CapabilityFacts): GatewayWriteState {
   const readOnlyMode = resolveReadOnlyModeState(facts);
   // The mode check runs first because it names a cause the operator can act on.
   if (readOnlyMode.state === "read-only") return readOnlyMode;
+  // The flag repeats the result of the last audit handoff, while Edge retries
+  // the handoff for every mutation that nothing else blocks. After a spool
+  // error only such a mutation clears it, so a form that sent none would keep
+  // the gateway blocked.
+  if (facts.adminWritesEnabled === false && facts.auditAloneBlocksWrites === true) {
+    return { state: "unknown" };
+  }
   if (facts.adminWritesEnabled === false) {
     return { state: "read-only", explanation: WRITES_DISABLED_EXPLANATION };
   }

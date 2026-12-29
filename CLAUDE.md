@@ -172,8 +172,16 @@ The BFF and Ferrum Edge remain the only enforcement points. See
   `projectHealthSummary` (`server/health-summary.ts`).
 - A fact that was never read is `null` and concludes nothing, so a failed health
   read never downgrades a surface. The last snapshot that *did* load is kept for
-  the provider's lifetime, because a gateway's mode and write policy only change
-  on restart.
+  the provider's lifetime, until a newer one loads. A gateway's mode only
+  changes on restart; its database, failover and audit state can change while it
+  runs. `FERRUM_ADMIN_READ_ONLY` is proven only by writes disabled with
+  `status: "ok"`, and that proof is kept until a newer snapshot reports writes
+  enabled. Without that proof, when the detailed snapshot shows the
+  `fail_closed` audit pipeline as the only block, the surfaces stay enabled,
+  because Edge retries the audit handoff on every mutation that nothing else
+  blocks. An outage in the first snapshot hides `FERRUM_ADMIN_READ_ONLY`: the
+  surfaces are then enabled on a read-only gateway too, and Edge answers `403`.
+  A namespace-scoped session gets no `audit_pipeline` and stays read-only.
 - Each surface names the upstream write gate it mirrors: `config-store`,
   `read-only-mode`, or `none`. They are not interchangeable. For example,
   managed TLS/ACME is refused in a read-only mode even though

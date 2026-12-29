@@ -15,6 +15,9 @@ export function useHealth(refetchInterval?: number, staleTime = 30_000) {
   return useQuery({
     queryKey: ["health", scope.namespace],
     queryFn: () => metrics.getHealth(queryScope(scope)),
+    // Each response keeps its own object, so its position among the health
+    // reads (`healthPosition`) stays attached to it.
+    structuralSharing: false,
     staleTime,
     refetchInterval,
   });

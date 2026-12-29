@@ -135,6 +135,13 @@ export interface PluginGuidedSchema {
   readonly crossFieldErrors?: (
     config: Readonly<Record<string, JsonValue>>,
   ) => readonly { readonly path: string; readonly message: string }[];
+  /**
+   * Combinations the gateway admits but does not apply as written. Shown beside
+   * the field, and never a reason to refuse a save the gateway accepts.
+   */
+  readonly crossFieldWarnings?: (
+    config: Readonly<Record<string, JsonValue>>,
+  ) => readonly { readonly path: string; readonly message: string }[];
 }
 
 /* ------------------------------------------------------------------ */
@@ -486,7 +493,7 @@ const CORS: PluginGuidedSchema = {
     }
     return null;
   },
-  crossFieldErrors: (config) => {
+  crossFieldWarnings: (config) => {
     const origins = asArray(config.allowed_origins) ?? [];
     if (
       config.allow_credentials === true &&
@@ -496,7 +503,7 @@ const CORS: PluginGuidedSchema = {
         {
           path: "allow_credentials",
           message:
-            "Credentials cannot be combined with a wildcard origin: the gateway logs a warning and disables credentials.",
+            "Credentials have no effect with a wildcard origin: the gateway accepts this policy, logs a warning and disables credentials. List explicit origins to use them.",
         },
       ];
     }
@@ -522,7 +529,7 @@ const CORS: PluginGuidedSchema = {
           label: "Allow credentials",
           kind: "boolean",
           description:
-            "Send Access-Control-Allow-Credentials: true. Incompatible with wildcard origins, which the gateway refuses or silently disables rather than weakening.",
+            "Send Access-Control-Allow-Credentials: true. With a wildcard origin (*) the gateway disables credentials; it refuses them for an entry that is effectively as broad, such as *.com.",
           omissionMeans: "false",
         },
       ],

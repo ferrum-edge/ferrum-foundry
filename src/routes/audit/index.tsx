@@ -4,7 +4,6 @@
 
 import { AuditPipelineCard } from '@/components/health/AuditPipelineCard';
 import { auditEmptyDescription } from '@/lib/auditStatus';
-import { useHealth } from '@/hooks/useMetrics';
 import { ReadState } from '@/components/shared/ReadState';
 import { useState } from "react";
 import { Card } from "@/components/ui/Card";
@@ -15,6 +14,7 @@ import { Select } from "@/components/ui/Select";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { PageHeader } from "@/components/shared/PageHeader";
 import { useAuditEvents } from "@/hooks/useOps";
+import { useNewestHealth } from "@/stores/capabilities";
 import { useNamespace } from "@/stores/namespace";
 import type { AuditEvent } from "@/api/ops";
 import { formatDateTime } from "@/lib/format";
@@ -49,7 +49,7 @@ export default function AuditPage() {
 }
 
 function AuditLog() {
-  const healthQuery = useHealth(30_000);
+  const healthQuery = useNewestHealth(30_000);
   const [actor, setActor] = useState("");
   const [action, setAction] = useState("");
   const [resourceType, setResourceType] = useState("");

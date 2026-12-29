@@ -7,10 +7,14 @@
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { observeGatewayTarget, resetGatewayTarget } from "@/api/gatewayTarget";
 import type { HealthResponse, Proxy, ProxyCreate } from "@/api/types";
+import { GatewayTargetGate } from "@/components/auth/GatewayTargetGate";
 import { ProxyForm } from "@/components/forms/ProxyForm";
 import { CapabilityProvider, useCapabilities } from "@/stores/capabilities";
 import { NamespaceProvider, NAMESPACE_STORAGE_KEY } from "@/stores/namespace";
+import { auditPipeline } from "@/test/__tests__/healthFixtures";
 import ProxyNewPage from "./new";
 
 let principal: { subject: string; displayName: string; role: "viewer" | "operator" | "admin"; authMode: "static" } | null = null;
@@ -65,6 +69,23 @@ const existingProxy: Proxy = {
   allowed_ws_origins: [],
   response_body_mode: "stream",
   listen_port: null,
+};
+
+/** Admin writes blocked by the audit pipeline alone. */
+const auditOutage: HealthResponse = {
+  status: "degraded",
+  ready: true,
+  mode: "database",
+  admin_writes_enabled: false,
+  database: { status: "connected" },
+  audit_pipeline: { ...auditPipeline, available: false },
+};
+
+/** Started with `FERRUM_ADMIN_READ_ONLY`, with nothing else wrong. */
+const readOnlyGateway: HealthResponse = {
+  ...auditOutage,
+  status: "ok",
+  audit_pipeline: auditPipeline,
 };
 
 let host: HTMLDivElement;
@@ -268,6 +289,120 @@ describe("Update Proxy capability presentation", () => {
     expect(readOnlyNotice()).toBeNull();
     await submitForm();
     expect(submit).toHaveBeenCalledOnce();
+  });
+
+  it.each(["degraded", "unavailable"] as const)(
+    "submits while only the audit pipeline blocks writes and the status is %s",
+    async (status) => {
+      health = { ...auditOutage, status, ready: status === "degraded" };
+      await renderPage(
+        <ProxyFormUnderCapability initialData={existingProxy} onSubmit={submit} />,
+      );
+
+      expect(readOnlyNotice()).toBeNull();
+      await submitForm();
+      expect(submit).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("submits when a gateway that accepted writes loses its audit pipeline", async () => {
+    await renderPage(
+      <ProxyFormUnderCapability initialData={existingProxy} onSubmit={submit} />,
+    );
+
+    health = auditOutage;
+    await renderPage(
+      <ProxyFormUnderCapability initialData={existingProxy} onSubmit={submit} />,
+    );
+
+    expect(readOnlyNotice()).toBeNull();
+    await submitForm();
+    expect(submit).toHaveBeenCalledOnce();
+  });
+
+  it("stays read-only through an audit outage until the gateway reports writes enabled", async () => {
+    health = readOnlyGateway;
+    await renderPage(
+      <ProxyFormUnderCapability initialData={existingProxy} onSubmit={submit} />,
+    );
+    expect(readOnlyNotice()?.textContent).toContain("FERRUM_ADMIN_READ_ONLY");
+
+    // Two snapshots, so the proof is carried past the one that gave it.
+    for (let snapshot = 0; snapshot < 2; snapshot += 1) {
+      health = { ...auditOutage };
+      await renderPage(
+        <ProxyFormUnderCapability initialData={existingProxy} onSubmit={submit} />,
+      );
+      expect(readOnlyNotice()?.textContent).toContain("FERRUM_ADMIN_READ_ONLY");
+    }
+    await submitForm();
+    expect(submit).not.toHaveBeenCalled();
+
+    writableAdmin();
+    await renderPage(
+      <ProxyFormUnderCapability initialData={existingProxy} onSubmit={submit} />,
+    );
+    expect(readOnlyNotice()).toBeNull();
+
+    health = auditOutage;
+    await renderPage(
+      <ProxyFormUnderCapability initialData={existingProxy} onSubmit={submit} />,
+    );
+    expect(readOnlyNotice()).toBeNull();
+    await submitForm();
+    expect(submit).toHaveBeenCalledOnce();
+  });
+
+  it("does not carry a read-only gateway over to the next gateway target", async () => {
+    resetGatewayTarget();
+    observeGatewayTarget("target-a");
+    const page = (
+      <GatewayTargetGate>
+        <CapabilityProvider>
+          <ProxyFormUnderCapability initialData={existingProxy} onSubmit={submit} />
+        </CapabilityProvider>
+      </GatewayTargetGate>
+    );
+    const client = new QueryClient();
+    const render = () => act(async () => {
+      root.render(
+        <QueryClientProvider client={client}>
+          <NamespaceProvider>{page}</NamespaceProvider>
+        </QueryClientProvider>,
+      );
+    });
+    try {
+      health = readOnlyGateway;
+      await render();
+      expect(readOnlyNotice()?.textContent).toContain("FERRUM_ADMIN_READ_ONLY");
+
+      await act(async () => observeGatewayTarget("target-b"));
+      expect(host.querySelector("form")).toBeNull();
+
+      // The reload Foundry asks for binds the new target.
+      await act(async () => root.unmount());
+      resetGatewayTarget();
+      observeGatewayTarget("target-b");
+      root = createRoot(host);
+      health = auditOutage;
+      await render();
+      expect(readOnlyNotice()).toBeNull();
+      await submitForm();
+      expect(submit).toHaveBeenCalledOnce();
+    } finally {
+      resetGatewayTarget();
+    }
+  });
+
+  it("stays read-only when the database blocks writes as well as the audit pipeline", async () => {
+    health = { ...auditOutage, database: { status: "disconnected" } };
+    await renderPage(
+      <ProxyFormUnderCapability initialData={existingProxy} onSubmit={submit} />,
+    );
+
+    expect(readOnlyNotice()?.textContent).toContain("admin writes are disabled");
+    await submitForm();
+    expect(submit).not.toHaveBeenCalled();
   });
 
   it("submits normally once the gateway accepts writes", async () => {

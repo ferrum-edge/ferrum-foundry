@@ -26,7 +26,7 @@ import {
   useUpdateApiSpec,
   useDeleteApiSpec,
 } from "@/hooks/useApiSpecs";
-import { MutationOutcomeUnknownError } from '@/api/mutationOutcome';
+import { isDefiniteRefusal, MutationOutcomeUnknownError } from '@/api/mutationOutcome';
 import * as apiSpecsApi from "@/api/apiSpecs";
 import type { ApiSpecSummary } from "@/api/apiSpecs";
 import { usePaginationParams } from "@/hooks/usePagination";
@@ -279,7 +279,9 @@ function ApiSpecsWorkspace({ initialSpec, linkedProxy }: { initialSpec: string; 
         latchOutcome({ kind: "api_spec_write", namespace, message: err.message });
       }
       const message = await getApiErrorMessage(err, "Spec import failed");
-      if (generation === importGeneration.current) toast("error", message);
+      // The gateway's refusal of the write is reported, as its success is, even
+      // if the dialog was closed meanwhile.
+      if (generation === importGeneration.current || isDefiniteRefusal(err)) toast("error", message);
     } finally {
       release();
     }

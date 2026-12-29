@@ -92,8 +92,9 @@ distroless image: Node package managers (`npm`, `npx`, `corepack`, `yarn`) are
 removed, but a shell and `apt`/`dpkg` remain until distroless ships the fixed
 OpenSSL. The runtime stage upgrades only `libssl3t64` and
 `openssl-provider-legacy` (pinned to `3.5.10-1~deb13u1`), `libzstd1`
-(pinned to `1.5.7+dfsg-1+deb13u1`) and `libc6`/`libc-bin` (pinned to
-`2.41-12+deb13u6`, `CVE-2026-136270`) from the live Debian security feed at build
+(pinned to `1.5.7+dfsg-1+deb13u1`), `libc6`/`libc-bin` (pinned to
+`2.41-12+deb13u6`, `CVE-2026-136270`) and `login.defs`/`passwd` (pinned to
+`1:4.17.5-0+deb13u1`) from the live Debian security feed at build
 time, exposes Node at the distroless path `/nodejs/bin/node` as its entrypoint,
 and runs as numeric UID/GID `65532:65532`. While this workaround is in place,
 the base digest alone does not identify those pinned OS packages; the SBOM
@@ -244,20 +245,43 @@ succeeds, and the release notes name it once the release exists. The record
 survives 90 days — `retention-days: 90` in the workflow equals GitHub's maximum
 for a public repository.
 
-Every job that holds registry credentials or publishes (`docker`,
-`docker-manifest`, `create-release`) runs in the `release` environment, which
-enforces the `v*` tag deployment policy and holds the environment-scoped Docker
-Hub secrets; `scripts/supported-pairing.test.mjs` fails if one of them stops
-naming it.
+Every job that holds registry credentials or publishes runs in a GitHub
+environment:
+
+| Environment | Jobs | Deployment policy the owner must set |
+| --- | --- | --- |
+| `release` | `docker`, `docker-manifest` and `create-release` in `release.yml` | `v*` tags only |
+| `main-images` | `docker` and `docker-manifest` in `ci.yml` | the `main` branch only |
+
+`scripts/hosted-qualification.test.mjs` fails if one of them stops naming its
+environment, if an `&name` in one of them has a `*name` outside that job (a YAML
+anchor and its alias), if any other job names one of the two or passes secrets
+to a called workflow, or if it cannot read a job or its environment. Outside
+these jobs, the word `secrets` may stand only in `secrets.NAME`, with a name
+that does not start with `DOCKERHUB_`. The test refuses the word everywhere
+else, also in a comment, plain text or a string that reads nothing, because
+telling these apart would take a YAML parser. Comments after a job, up to the
+next key, count as part of that job. The test checks the workflow files only,
+not the settings below, and not what these jobs do with the secrets.
 
 The workflow cannot stop someone with registry credentials from writing a tag
-directly. These controls live outside the repository and are owner settings:
-immutable-tag rules on Docker Hub for release version tags (never for `main`,
-`X.Y`, or `latest`, which must move), the `release` environment's protection
-(the `v*` tag deployment branch policy, optional required reviewers, and the
-Docker Hub secrets held as environment secrets rather than repository secrets),
-and the bypass list on the tag ruleset that blocks updating or deleting `v*`
-tags.
+directly. These controls live outside the repository. No file here sets them or
+shows whether they are set; the owner has to do each of these:
+
+- Set immutable-tag rules on Docker Hub for release version tags (never for
+  `main`, `X.Y`, or `latest`, which must move).
+- Set the deployment policy of each environment in the table, and optional
+  required reviewers for `release`. GitHub creates a missing environment when a
+  job first names it, without a policy.
+- Store `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` as environment secrets, with a
+  separate token in each environment. Naming an environment in a workflow does
+  not move a secret into it. Then remove the repository secrets of the same
+  names and this repository's access to organization secrets of the same names,
+  and revoke the token they held. A job reads its environment's secret first,
+  so set both environments up before removing the others; a job that finds none
+  cannot log in to Docker Hub.
+- Limit the bypass list on the tag ruleset that blocks updating or deleting `v*`
+  tags.
 
 ## Coverage floors
 

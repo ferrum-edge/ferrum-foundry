@@ -231,8 +231,7 @@ describe("stale managed TLS delete (#801)", () => {
   });
 });
 
-describe("ACME order writes against a gateway built without the acme feature", () => {
-  const refusal = "ACME order creation requires the 'acme' Cargo feature";
+describe("ACME order writes the gateway refuses before it runs them", () => {
   class BasedRequest extends Request {
     constructor(input: RequestInfo | URL, init?: RequestInit) {
       if (typeof input === "string" && input.startsWith("/")) {
@@ -242,32 +241,29 @@ describe("ACME order writes against a gateway built without the acme feature", (
     }
   }
 
-  beforeEach(() => {
-    vi.stubGlobal("Request", BasedRequest);
-    vi.stubGlobal(
-      "fetch",
-      vi.fn(async () =>
-        new Response(JSON.stringify({ error: refusal }), {
-          status: 501,
-          headers: { "content-type": "application/json" },
-        }),
-      ),
-    );
-  });
+  beforeEach(() => vi.stubGlobal("Request", BasedRequest));
 
   afterEach(() => vi.unstubAllGlobals());
 
-  it("reports the gateway's 501 as a definite refusal with its message, not an unknown outcome", async () => {
-    const attempts: Array<[string, () => Promise<unknown>]> = [
-      ["create", () => createAcmeOrder({
-        id: "order-1",
-        domains: ["a.example.com"],
-        directory_url: "https://ca.example/directory",
-        terms_of_service_agreed: true,
-      })],
-      ["finalize", () => finalizeAcmeOrder("order-1")],
-      ["renew", () => renewAcmeCertificate("cert-1", { id: "renew-1", terms_of_service_agreed: true })],
-    ];
+  const attempts: Array<[string, () => Promise<unknown>]> = [
+    ["create", () => createAcmeOrder({
+      id: "order-1",
+      domains: ["a.example.com"],
+      directory_url: "https://ca.example/directory",
+      terms_of_service_agreed: true,
+    })],
+    ["finalize", () => finalizeAcmeOrder("order-1")],
+    ["renew", () => renewAcmeCertificate("cert-1", { id: "renew-1", terms_of_service_agreed: true })],
+  ];
+
+  it.each([
+    [501, { error: "ACME order creation requires the 'acme' Cargo feature" }],
+    [503, {
+      error: "Admin mutations are refused because the audit pipeline cannot durably record events",
+      audit_unavailable_reason: "spool_io_error",
+    }],
+  ])("reports the gateway's %d as a definite refusal with its message, not an unknown outcome", async (status, body) => {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(body, { status })));
     for (const [what, attempt] of attempts) {
       const error = await attempt().then(
         () => { throw new Error(`${what} unexpectedly succeeded`); },
@@ -275,7 +271,17 @@ describe("ACME order writes against a gateway built without the acme feature", (
       );
       expect(error, what).not.toBeInstanceOf(MutationOutcomeUnknownError);
       expect(error, what).not.toBeInstanceOf(AcmeFinalizationUnknownError);
-      expect(await getApiErrorMessage(error, "fallback"), what).toContain(refusal);
+      expect(await getApiErrorMessage(error, "fallback"), what).toContain(body.error);
+    }
+  });
+
+  it.each([null, 1, ""])("keeps the outcome unknown when a 503 gives %j as the audit reason", async (reason) => {
+    vi.stubGlobal("fetch", vi.fn(async () =>
+      Response.json({ error: "Unavailable", audit_unavailable_reason: reason }, { status: 503 })));
+    for (const [what, attempt] of attempts) {
+      await expect(attempt(), what).rejects.toBeInstanceOf(
+        what === "finalize" ? AcmeFinalizationUnknownError : MutationOutcomeUnknownError,
+      );
     }
   });
 });

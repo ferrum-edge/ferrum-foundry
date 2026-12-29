@@ -6,7 +6,7 @@ import { AuditPipelineCard } from '@/components/health/AuditPipelineCard';
 import { OperationalHealthCards, healthFindings } from '@/components/health/OperationalHealthCards';
 import { HealthFields, namedFields } from '@/components/health/HealthSection';
 import { isDetailedHealth } from '@/lib/auditStatus';
-import { useHealth } from "@/hooks/useMetrics";
+import { resolveGatewayWriteState } from '@/lib/capabilities';
 import { Card } from "@/components/ui/Card";
 import { Badge } from "@/components/ui/Badge";
 import { SkeletonCard } from "@/components/ui/Skeleton";
@@ -15,6 +15,7 @@ import { DiagnosticLookupCard } from "@/components/diagnostics/DiagnosticLookupC
 import { PageHeader } from "@/components/shared/PageHeader";
 import { ReadStateNotice } from "@/components/shared/ReadState";
 import { formatDateTime } from "@/lib/format";
+import { useCapabilities, useNewestHealth } from "@/stores/capabilities";
 import type { DatabaseMtlsDnsAdmissionFence } from "@/api/types";
 import { isNamespaceName } from "../../../shared/namespace.js";
 
@@ -119,8 +120,9 @@ export default function StatusPage() {
   // missed refreshes: with staleTime equal to the interval it went stale on
   // every cycle while the next read was in flight, flashing "Current state is
   // unknown" over a healthy gateway whenever that read ran a little slower.
-  const query = useHealth(REFRESH_MS, 2 * REFRESH_MS);
+  const query = useNewestHealth(REFRESH_MS, 2 * REFRESH_MS);
   const { data: health, isLoading, isError } = query;
+  const { facts } = useCapabilities();
 
   const header = (
     <PageHeader
@@ -194,8 +196,12 @@ export default function StatusPage() {
             <Badge variant={query.isStale ? "default" : health.ready ? "green" : "red"}>
               {health.ready ? "Ready" : "Not Ready"}
             </Badge>
-            {health.admin_writes_enabled === false && (
-              <Badge variant="yellow">Read-only admin</Badge>
+            {facts.adminWritesEnabled === false && (
+              <Badge variant="yellow">
+                {resolveGatewayWriteState(facts).state === "read-only"
+                  ? "Read-only admin"
+                  : "Admin writes blocked by audit"}
+              </Badge>
             )}
             {health.config_rejected && (
               <Badge variant="red">Config rejected</Badge>

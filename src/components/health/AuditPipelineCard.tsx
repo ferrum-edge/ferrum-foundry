@@ -1,5 +1,7 @@
 import type { AuditPipelineStatus } from '@/api/health';
 import { auditCollectionState, type HealthObservation } from '@/lib/auditStatus';
+import { resolveGatewayWriteState } from '@/lib/capabilities';
+import { useCapabilities } from '@/stores/capabilities';
 import { CounterNote, HealthFields, HealthSection, namedFields } from './HealthSection';
 
 export function AuditPipelineCard({ query }: { query: HealthObservation }) {
@@ -17,6 +19,9 @@ export function AuditPipelineCard({ query }: { query: HealthObservation }) {
 }
 
 function PipelineDetails({ pipeline: p }: { pipeline: AuditPipelineStatus }) {
+  // Any other cause makes Edge refuse a configuration write before it tries the
+  // audit handoff, so a recovered audit pipeline would not let that write through.
+  const otherwiseBlocked = resolveGatewayWriteState(useCapabilities().facts).state === 'read-only';
   const failed = p.available === false || p.evidence_lost === true;
   const historicalLoss = p.fail_open_unaudited_mutations_total > 0 || p.delivery_failures_total > 0 ||
     p.dropped_durable_handoff_failed_total > 0 || p.dropped_no_durable_spool_total > 0 ||
@@ -28,6 +33,7 @@ function PipelineDetails({ pipeline: p }: { pipeline: AuditPipelineStatus }) {
     <HealthFields fields={namedFields(p, ['enabled', 'durability', 'policy', 'available', 'degraded', 'evidence_lost', 'last_unavailable_reason', 'degraded_reason'])} />
     {p.policy === 'fail_closed' && p.available === false && <p role="alert" className="text-danger text-sm">
       FERRUM_ADMIN_AUDIT_UNAVAILABLE_POLICY=fail_closed: audited admin mutations are refused with HTTP 503 before they run because durable audit preparation is unavailable.
+      {!otherwiseBlocked && ' The gateway tries again on every mutation that nothing else blocks, so those writes resume with the first one it can record.'}
     </p>}
     {p.policy === 'fail_open' && p.available === false && <p className="text-warning text-sm">
       The fail_open policy allows audited mutations to proceed without durable pre-mutation evidence. Successful writes can have an audit gap.

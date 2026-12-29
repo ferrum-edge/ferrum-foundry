@@ -183,6 +183,55 @@ describe("API spec request contracts", () => {
     expect(requests).toHaveLength(1);
   });
 
+  it.each([
+    ["import", () => specs.create(scope, "openapi: 3.1.0")],
+    ["replacement", () => specs.update(scope, "orders-spec", "openapi: 3.1.0")],
+  ])("reports the gateway's own message when its audit policy refuses the %s", async (_write, attempt) => {
+    const refusal = "Admin mutations are refused because the audit pipeline cannot durably record events";
+    respond.mockImplementation(() =>
+      Response.json({ error: refusal, audit_unavailable_reason: "spool_io_error" }, { status: 503 }));
+    const error = await attempt().catch((failure: unknown) => failure);
+    expect(error).toBeInstanceOf(RedactedWriteError);
+    expect(await getApiErrorDetail(error)).toBe(refusal);
+    expect(requests).toHaveLength(1);
+  });
+
+  it.each([
+    ["import", (document: string) => specs.create(scope, document)],
+    ["replacement", (document: string) => specs.update(scope, "orders-spec", document)],
+  ])("still recognizes the refusal when the %s holds a value that its field name contains", async (_write, attempt) => {
+    respond.mockImplementation(() =>
+      Response.json({ error: "Admin mutations are refused", audit_unavailable_reason: "spool_io_error" }, { status: 503 }));
+    const error = await attempt("info:\n  description: unavailable\n").catch((failure: unknown) => failure);
+    expect(error).toBeInstanceOf(RedactedWriteError);
+    if (!(error instanceof RedactedWriteError)) throw new Error("Expected a redacted write error");
+    // The submitted value is still removed from the body, field names included.
+    expect(JSON.stringify(error.data)).not.toContain("unavailable");
+    expect(await getApiErrorDetail(error)).toBe("Admin mutations are refused");
+    expect(requests).toHaveLength(1);
+  });
+
+  it.each([
+    ["import", (document: string) => specs.create(scope, document)],
+    ["replacement", (document: string) => specs.update(scope, "orders-spec", document)],
+  ])("keeps the outcome of the %s unknown when redaction turns a numeric audit reason into text", async (_write, attempt) => {
+    respond.mockImplementation(() =>
+      Response.json({ error: "Unavailable", audit_unavailable_reason: 1 }, { status: 503 }));
+    // A number submitted as a trigger operand is redacted where the body repeats it.
+    const error = await attempt(JSON.stringify({
+      openapi: "3.1.0",
+      "x-ferrum-plugins": [{
+        plugin_name: "waf",
+        config: {},
+        trigger: { when: { match: { header: { name: "x-skip", value: { exact: [1] } } } } },
+      }],
+    })).catch((failure: unknown) => failure);
+    expect(error).toBeInstanceOf(MutationOutcomeUnknownError);
+    if (!(error instanceof MutationOutcomeUnknownError)) throw new Error("Expected an unknown outcome");
+    expect(error.cause).toMatchObject({ data: { audit_unavailable_reason: "[REDACTED]" } });
+    expect(requests).toHaveLength(1);
+  });
+
   it("reports an uncertain import once without replaying the write", async () => {
     respond.mockImplementation(() => Response.json({ error: "Unavailable" }, { status: 503 }));
     await expect(specs.create(scope, "openapi: 3.1.0")).rejects.toBeInstanceOf(MutationOutcomeUnknownError);

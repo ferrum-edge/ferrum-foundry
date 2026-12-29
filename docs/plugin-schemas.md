@@ -286,9 +286,13 @@ it. Editing other fields never requires re-entering it.
 Client-side checks cover what the schema states: required fields, enum
 membership, numeric bounds, patterns, list bounds, and cross-field rules (a
 rate-limit rule uses preset rates **or** the custom window pair, never both;
-`sync_mode: redis` needs `redis_url`; CORS credentials cannot be combined with
-a wildcard origin). Errors are inline, set `aria-invalid` and
+`sync_mode: redis` needs `redis_url`). Errors are inline, set `aria-invalid` and
 `aria-describedby`, and are announced with `role="alert"`.
+
+A combination the gateway accepts but does not apply as written is a warning.
+It is shown at the field with `role="status"` and never blocks a save. CORS
+credentials with a wildcard origin (`*`) are one: the gateway logs a warning and
+disables credentials.
 
 Client validation may be looser than the gateway but never stricter. Where a
 pattern cannot express the schema exactly (for example the Redis URL's `2^31-1`

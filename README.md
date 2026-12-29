@@ -381,6 +381,10 @@ Other inputs:
 - `FERRUM_DEMO_BACKEND_HOST`: host of the demo backends (default
   `127.0.0.1`); use a Docker host alias for a containerized gateway.
 - `FERRUM_DEMO_PROXY_URL`: data-plane origin (default `http://127.0.0.1:8000`).
+- `FERRUM_DEMO_MANIFEST`: file the seeder writes its manifest to (default
+  `/tmp/ferrum-foundry-demo-manifest.json`). It holds the seeded demo
+  credentials, and each seed run overwrites it. Use a different file for each
+  gateway, and give the demo scripts that read it the same value.
 - `FERRUM_ADMIN_URL` (default `http://127.0.0.1:9000`) must be `https`, or
   `http` to a loopback address (`127.0.0.0/8`, `::1`, or `localhost`). The
   seeder and the helpers that share its configuration (verify, route smoke,
@@ -392,7 +396,8 @@ Other inputs:
 
 `scripts/verify-demo-gateway.mjs` and `scripts/demo-route-smoke.mjs` read the
 manifest the seeder writes, so they check the same basic-auth and Prometheus
-choices it made.
+choices it made. `scripts/demo-traffic-client.mjs` reads it for its routes and
+credentials.
 
 ### Production Build
 
@@ -494,8 +499,8 @@ package managers are removed, while a shell and `apt`/`dpkg` remain until the
 return to distroless. It runs as the numeric non-root user `65532` with Node at
 `/nodejs/bin/node` as its entrypoint. Build inputs are allowlisted by
 `.dockerignore`, base images are pinned by digest (the upgraded Debian 13
-`libssl3t64`, `openssl-provider-legacy`, and `libzstd1` packages are pinned by
-version at build time), and published images carry provenance and SBOM
+packages are pinned by version at build time; see
+[Build inputs](docs/release-security.md#build-inputs)), and published images carry provenance and SBOM
 attestations. Release version tags are never reassigned:
 the release workflow refuses to publish over an existing `vX.Y.Z` or `X.Y.Z`
 image with a different digest. See

@@ -239,9 +239,9 @@ function conditionalOptions(ifMatch: string | null) {
  * so it is kept out of the global error popup; every other failure is not.
  * `redactErrors` defers that report to `withRedactedFailure`, which raises it
  * with the secrets a secret-bearing body submitted removed.
- * `If-Match` is only ever sent to routes that evaluate it (the four resource
- * item paths, and the consumer credential endpoints, which take the
- * consumer's tag) — Edge answers `400` to one on any other mutating route.
+ * Callers of this helper send `If-Match` only to routes that evaluate it (the
+ * four resource item paths, and the consumer credential endpoints, which take
+ * the consumer's tag) — Edge answers `400` to one on a route that does not.
  */
 export function conditionalPut<TResource>(
   scope: NamespaceScope,

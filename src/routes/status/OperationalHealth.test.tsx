@@ -1,17 +1,20 @@
 import { act } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHarness, settle, stubFetch } from '@/test/__tests__/harness';
-import { adverseHealth, detailedHealth, logSink } from '@/test/__tests__/healthFixtures';
+import { adverseHealth, auditPipeline, detailedHealth, logSink } from '@/test/__tests__/healthFixtures';
 import { formatDateTime } from '@/lib/format';
 import { healthFindings } from '@/components/health/OperationalHealthCards';
 import type { HealthResponse } from '@/api/types';
+import { CapabilityProvider } from '@/stores/capabilities';
 import StatusPage from './index';
 
-vi.mock('@/stores/namespace', () => ({ useNamespace: () => ({ scope: { namespace: 'tenant-a' } }) }));
+vi.mock('@/stores/auth', () => ({ useAuth: () => ({ principal: null }) }));
+let namespace = 'tenant-a';
+vi.mock('@/stores/namespace', () => ({ useNamespace: () => ({ scope: { namespace } }) }));
 vi.mock('@/components/shared/BffConnectionCard', () => ({ BffConnectionCard: () => null }));
 vi.mock('@/components/diagnostics/DiagnosticLookupCard', () => ({ DiagnosticLookupCard: () => null }));
 let harness: ReturnType<typeof createHarness>;
-beforeEach(() => { harness = createHarness(); });
+beforeEach(() => { harness = createHarness(); namespace = 'tenant-a'; });
 afterEach(async () => { await harness.dispose(); vi.unstubAllGlobals(); });
 
 const region = (name: string) => harness.host.querySelector(`[role="region"][aria-label="${name}"]`);
@@ -53,6 +56,234 @@ describe('authenticated operator health', () => {
     await harness.render(<StatusPage />);
     await settle(() => expect(harness.host.textContent).toContain('Operational diagnostics need attention'));
     expect(region('Data plane configuration')?.className).toContain('border-warning');
+  });
+
+  const auditOutage: HealthResponse = { ...detailedHealth, status: 'degraded', admin_writes_enabled: false,
+    audit_pipeline: { ...auditPipeline, available: false } };
+  const statusPage = () => <CapabilityProvider><StatusPage /></CapabilityProvider>;
+
+  it('names the audit pipeline when it alone blocks admin writes', async () => {
+    stubFetch(() => Response.json(auditOutage));
+    await harness.render(statusPage());
+    await settle(() => expect(harness.host.textContent).toContain('Admin writes blocked by audit'));
+    expect(harness.host.textContent).not.toContain('Read-only admin');
+    expect(region('Admin audit pipeline')?.textContent).toContain('those writes resume with the first one it can record');
+  });
+
+  it.each<[string, Partial<HealthResponse>]>([
+    ['reports ok', {}],
+    ['runs in a read-only mode', { ...auditOutage, mode: 'file' }],
+    ['has an audit outage and no database', { ...auditOutage, database: { status: 'disconnected' } }],
+  ])('calls the admin API read-only when the gateway %s', async (_cause, change) => {
+    stubFetch(() => Response.json({ ...detailedHealth, admin_writes_enabled: false, ...change }));
+    await harness.render(statusPage());
+    await settle(() => expect(harness.host.textContent).toContain('Read-only admin'));
+    expect(harness.host.textContent).not.toContain('blocked by audit');
+    expect(harness.host.textContent).not.toContain('writes resume');
+  });
+
+  it('keeps calling a read-only gateway read-only through an audit outage', async () => {
+    let health: HealthResponse = { ...detailedHealth, admin_writes_enabled: false };
+    stubFetch(() => Response.json(health));
+    await harness.render(statusPage());
+    await settle(() => expect(harness.host.textContent).toContain('Read-only admin'));
+
+    health = auditOutage;
+    await act(async () => { await harness.client.refetchQueries({ queryKey: ['health'] }); });
+    await settle(() => expect(region('Admin audit pipeline')?.textContent).toContain('HTTP 503 before they run'));
+    expect(harness.host.textContent).toContain('Read-only admin');
+    expect(harness.host.textContent).not.toContain('blocked by audit');
+    // Read-only mode refuses the write first, so audit recovery resumes nothing.
+    expect(harness.host.textContent).not.toContain('writes resume');
+  });
+
+  it.each<[string, HealthResponse, HealthResponse, boolean]>([
+    ['an audit outage that ended', auditOutage, { ...detailedHealth, audit_pipeline: auditPipeline }, false],
+    ['an audit outage that began', { ...detailedHealth, audit_pipeline: auditPipeline }, auditOutage, true],
+  ])('keeps showing %s after a switch back to a namespace read earlier', async (_what, older, newer, outage) => {
+    // The database type is shown as sent, so it tells which snapshot the page holds.
+    stubFetch(request => Response.json(request.headers.get('X-Ferrum-Namespace') === 'tenant-a'
+      ? { ...older, database: { status: 'connected', type: 'older-snapshot' } }
+      : { ...newer, database: { status: 'connected', type: 'newer-snapshot' } }));
+    for (const [selected, shown] of [
+      ['tenant-a', 'older-snapshot'], ['tenant-b', 'newer-snapshot'], ['tenant-a', 'newer-snapshot'],
+    ]) {
+      namespace = selected;
+      await harness.render(statusPage());
+      await settle(() => expect(harness.host.textContent).toContain(shown));
+    }
+    expect(harness.host.textContent).not.toContain('older-snapshot');
+    const card = region('Admin audit pipeline')?.textContent;
+    if (outage) {
+      expect(harness.host.textContent).toContain('Admin writes blocked by audit');
+      expect(card).toContain('HTTP 503 before they run');
+      expect(card).toContain('those writes resume with the first one it can record');
+    } else {
+      expect(harness.host.textContent).not.toContain('Admin writes blocked by audit');
+      expect(card).toContain('Current backlog and limits');
+      expect(card).not.toContain('HTTP 503 before they run');
+      expect(card).not.toContain('writes resume');
+    }
+  });
+
+  describe('the health read after a namespace switch', () => {
+    let clock: number;
+    let answer: (namespace: string) => Response | Promise<Response>;
+    let failRead: (() => void) | undefined;
+    const pending = () => new Promise<Response>((_resolve, reject) => {
+      failRead = () => reject(new TypeError('offline'));
+    });
+    /** Shown as the database type, which tells which snapshot the page holds. */
+    const snapshotOf = (selected: string) => Response.json({ ...detailedHealth, audit_pipeline: auditPipeline,
+      database: { status: 'connected', type: `snapshot of ${selected}` } });
+    const text = () => harness.host.textContent;
+    const open = async (selected: string) => {
+      namespace = selected;
+      await harness.render(statusPage());
+    };
+
+    beforeEach(() => {
+      clock = Date.now();
+      failRead = undefined;
+      vi.spyOn(Date, 'now').mockImplementation(() => clock);
+      stubFetch(request => answer(request.headers.get('X-Ferrum-Namespace')!));
+    });
+    afterEach(() => { vi.restoreAllMocks(); });
+
+    it('shows the last snapshot until the first read for the namespace fails', async () => {
+      answer = selected => selected === 'tenant-a' ? snapshotOf(selected) : pending();
+      await open('tenant-a');
+      await settle(() => expect(text()).toContain('snapshot of tenant-a'));
+      const observedAt = clock;
+
+      clock += 30_000;
+      await open('tenant-b');
+      await settle(() => expect(failRead).toBeDefined());
+      expect(text()).toContain('snapshot of tenant-a');
+      expect(text()).not.toContain('Health snapshot is stale');
+      expect(region('Admin audit pipeline')?.textContent).toContain('Current backlog and limits');
+
+      clock += 30_000;
+      await act(async () => failRead!());
+      await settle(() => expect(text()).toContain('Health status could not refresh'));
+      expect(text()).toContain(`Last successful observation: ${formatDateTime(observedAt)}`);
+      expect(text()).not.toContain('snapshot of tenant-a');
+    });
+
+    it("gives the newest snapshot its own age, not that of the namespace's older one", async () => {
+      answer = snapshotOf;
+      await open('tenant-a');
+      await settle(() => expect(text()).toContain('snapshot of tenant-a'));
+      clock += 120_000;
+      await open('tenant-b');
+      await settle(() => expect(text()).toContain('snapshot of tenant-b'));
+      const observedAt = clock;
+
+      answer = pending;
+      await open('tenant-a');
+      await settle(() => expect(failRead).toBeDefined());
+      expect(text()).toContain('snapshot of tenant-b');
+      expect(text()).not.toContain('Health snapshot is stale');
+      expect(region('Admin audit pipeline')?.textContent).toContain('Current backlog and limits');
+
+      await act(async () => failRead!());
+      await settle(() => expect(text()).toContain('Health status could not refresh'));
+      expect(text()).toContain(`Last successful observation: ${formatDateTime(observedAt)}`);
+    });
+
+    it('does not count a failure that is older than the newest snapshot', async () => {
+      answer = snapshotOf;
+      await open('tenant-a');
+      await settle(() => expect(text()).toContain('snapshot of tenant-a'));
+      answer = () => Promise.reject(new TypeError('offline'));
+      await act(async () => { await harness.client.refetchQueries({ queryKey: ['health', 'tenant-a'] }); });
+      await settle(() => expect(text()).toContain('Health status could not refresh'));
+
+      answer = selected => selected === 'tenant-b' ? snapshotOf(selected) : pending();
+      await open('tenant-b');
+      await settle(() => expect(text()).toContain('snapshot of tenant-b'));
+      await open('tenant-a');
+      expect(harness.client.getQueryState(['health', 'tenant-a'])?.status).toBe('error');
+      expect(text()).toContain('snapshot of tenant-b');
+      expect(text()).not.toContain('Health status could not refresh');
+    });
+
+    it('counts a failure across further switches until a newer read succeeds', async () => {
+      const observedAt = clock;
+      const expectFailure = () => {
+        expect(text()).toContain('Health status could not refresh');
+        expect(text()).toContain(`Last successful observation: ${formatDateTime(observedAt)}`);
+        expect(text()).not.toContain('snapshot of tenant-a');
+      };
+      answer = selected => selected === 'tenant-a'
+        ? snapshotOf(selected) : Promise.reject(new TypeError('offline'));
+      await open('tenant-a');
+      await settle(() => expect(text()).toContain('snapshot of tenant-a'));
+      await open('tenant-b');
+      await settle(expectFailure);
+
+      // Another read for the same namespace, then the first one for a third.
+      answer = pending;
+      await act(async () => { void harness.client.refetchQueries({ queryKey: ['health', 'tenant-b'] }); });
+      await settle(() => expect(failRead).toBeDefined());
+      expectFailure();
+      failRead = undefined;
+      await open('tenant-c');
+      await settle(() => expect(failRead).toBeDefined());
+      expectFailure();
+      // The snapshot itself, from its own namespace, is still the older read.
+      await open('tenant-a');
+      expectFailure();
+
+      answer = snapshotOf;
+      await act(async () => { await harness.client.refetchQueries({ queryKey: ['health', 'tenant-a'] }); });
+      await settle(() => expect(text()).toContain('snapshot of tenant-a'));
+      expect(text()).not.toContain('Health status could not refresh');
+    });
+
+    it('marks the last snapshot stale when it expires during a pending read', async () => {
+      answer = selected => selected === 'tenant-a' ? snapshotOf(selected) : pending();
+      await open('tenant-a');
+      await settle(() => expect(text()).toContain('snapshot of tenant-a'));
+
+      // 50 ms before the page's limit of two refreshes. The clock then stands
+      // still, so no other render could find the snapshot expired.
+      clock += 59_950;
+      await open('tenant-b');
+      await settle(() => {
+        expect(failRead).toBeDefined();
+        expect(text()).toContain('Health snapshot is stale');
+      });
+      expect(text()).toContain('snapshot of tenant-a');
+      expect(harness.client.getQueryState(['health', 'tenant-b'])?.status).toBe('pending');
+    });
+
+    it('does not take a newer snapshot with the same arrival time for the expired one', async () => {
+      let finishRead: ((response: Response) => void) | undefined;
+      answer = selected => selected === 'tenant-a' ? snapshotOf(selected)
+        : new Promise<Response>(resolve => { finishRead = resolve; });
+      await open('tenant-a');
+      await settle(() => expect(text()).toContain('snapshot of tenant-a'));
+      const observedAt = clock;
+      clock += 59_950;
+      await open('tenant-b');
+      await settle(() => {
+        expect(finishRead).toBeDefined();
+        expect(text()).toContain('Health snapshot is stale');
+      });
+
+      clock = observedAt;
+      await act(async () => finishRead!(snapshotOf('tenant-b')));
+      await settle(() => expect(text()).toContain('snapshot of tenant-b'));
+      answer = pending;
+      await open('tenant-c');
+      await settle(() => expect(failRead).toBeDefined());
+      for (const selected of ['tenant-a', 'tenant-b']) {
+        expect(harness.client.getQueryState(['health', selected])?.dataUpdatedAt).toBe(observedAt);
+      }
+      expect(text()).toContain('snapshot of tenant-b');
+      expect(text()).not.toContain('Health snapshot is stale');
+    });
   });
 
   it('keeps omitted sections absent and distinguishes null/unknown from zero', async () => {
