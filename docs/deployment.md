@@ -493,10 +493,10 @@ for ACME finalize. The starter's 180 s `proxy_read_timeout` is too short for a
 finalize that requests more than 175 s. A shorter infrastructure timeout can
 cut the response off; it does not stop the gateway from issuing.
 
-When a finalize times out, disconnects, or gets a server error, Foundry shows
-it as **in progress / unknown** and replaces Finalize with **Re-check status**,
-which reads the order without repeating the POST. Keep checking until the
-gateway reports a terminal state.
+When a finalize times out, disconnects, or gets a server error that is not a
+definite refusal (below), Foundry shows it as **in progress / unknown** and
+replaces Finalize with **Re-check status**, which reads the order without
+repeating the POST. Keep checking until the gateway reports a terminal state.
 
 An interrupted spec import or replacement, or an ACME create or renew, shows
 **outcome unknown** and blocks resubmission. The block outlives a tab switch
@@ -514,12 +514,18 @@ existed), so no read ends it: check the spec list and the resources the
 document manages, then choose **Allow another import or replacement** and
 confirm; this stays unavailable while any spec write for the namespace is
 still running, even one started before you left the page. Inspect the spec
-resources or ACME orders before you reload or retry; the warning does not survive a page load. Only a BFF timeout with `phase: "upload"` is treated as
-a definite failure: the BFF streams the body, so the gateway may already have
-the request headers and part of the body, but the complete body never reached
-it, and the gateway acts on a write only once it has the whole body. A
-response-phase timeout, bare `504`, network error, or upstream `5xx` does not
-prove nothing was created.
+resources or ACME orders before you reload or retry; the warning does not
+survive a page load.
+
+Two gateway answers are definite refusals, sent before the write runs: a `501`
+for a feature the gateway was built without, and a `503` with
+`audit_unavailable_reason` from its `fail_closed` audit policy. Foundry shows
+the gateway's error and blocks nothing. Of the timeouts, only a BFF timeout
+with `phase: "upload"` is treated as a definite failure: the BFF streams the
+body, so the gateway may already have the request headers and part of the body,
+but the complete body never reached it, and the gateway acts on a write only
+once it has the whole body. A response-phase timeout, bare `504`, network
+error, or any other upstream `5xx` does not prove nothing was created.
 
 ## 4. Docker Compose example
 

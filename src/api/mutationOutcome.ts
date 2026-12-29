@@ -22,21 +22,38 @@ export class MutationOutcomeUnknownError extends Error {
   }
 }
 
+const definiteRefusals = new WeakSet<object>();
+
 /**
- * A 5xx that still proves nothing was done, so its own message is the useful
- * report, not "outcome unknown". `501 Not Implemented` is the gateway refusing
- * a feature it was built without (an Edge image without the `acme` Cargo
- * feature answers every ACME order write this way), before any side effect. A
- * `503` that carries `audit_unavailable_reason` is the `fail_closed` audit
- * policy refusing the write before it runs; any other `503` proves nothing.
+ * Record that `error` replaces a definite refusal. Secret redaction may change
+ * the body field that identifies one, so it is recognized before the redaction.
  */
-export function isDefiniteRefusal(status: number, body: unknown): boolean {
+export function markDefiniteRefusal(error: object): void {
+  definiteRefusals.add(error);
+}
+
+/**
+ * Whether `error` is a 5xx that still proves nothing was done, so its own
+ * message is the useful report, not "outcome unknown". `501 Not Implemented`
+ * is the gateway refusing a feature it was built without (an Edge image
+ * without the `acme` Cargo feature answers every ACME order write this way),
+ * before any side effect. A `503` that carries `audit_unavailable_reason` is
+ * the `fail_closed` audit policy refusing the write before it runs; any other
+ * `503` proves nothing.
+ */
+export function isDefiniteRefusal(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  if (definiteRefusals.has(error)) return true;
+  const { response, data } = error as Error & {
+    response?: { status?: unknown };
+    data?: unknown;
+  };
   return (
-    status === 501 ||
-    (status === 503 &&
-      body !== null &&
-      typeof body === 'object' &&
-      'audit_unavailable_reason' in body)
+    response?.status === 501 ||
+    (response?.status === 503 &&
+      data !== null &&
+      typeof data === 'object' &&
+      'audit_unavailable_reason' in data)
   );
 }
 
@@ -70,7 +87,7 @@ export async function observeMutation<T>(operation: string, request: Promise<T>)
       !committed &&
       !localPathRefusal &&
       !uploadRejected &&
-      (status === undefined || status === 408 || (status >= 500 && !isDefiniteRefusal(status, data)))
+      (status === undefined || status === 408 || (status >= 500 && !isDefiniteRefusal(error)))
     ) {
       throw new MutationOutcomeUnknownError(operation, error);
     }

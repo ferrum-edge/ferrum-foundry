@@ -26,6 +26,7 @@ import {
   onApiError,
   takeHeldReport,
 } from "./client";
+import { isDefiniteRefusal, markDefiniteRefusal } from "./mutationOutcome";
 import {
   KAFKA_SAFE_PRODUCER_PROPERTIES,
   pluginSensitivityRules,
@@ -1092,7 +1093,8 @@ export async function redactedErrorDetail(
  * by `[REDACTED]` — so `getApiErrorDetail`, `isPreconditionFailed` and the
  * outcome classifiers read it exactly as they read a ky `HTTPError`. It keeps
  * no `request`, no `options` and no `cause`: those hold the request body.
- * The committed-write and unobserved-write markers are carried over.
+ * The committed-write, unobserved-write and definite-refusal markers are
+ * carried over.
  */
 export class RedactedWriteError extends Error {
   // Declared, not initialized: an absent status or body must not be an own
@@ -1170,6 +1172,7 @@ export async function redactWriteFailure(
   const committed = getCommittedWrite(error);
   if (committed) markCommittedWrite(redacted, committed);
   if (isUnobservedWrite(error)) markUnobservedWrite(redacted);
+  if (isDefiniteRefusal(error)) markDefiniteRefusal(redacted);
   return redacted;
 }
 

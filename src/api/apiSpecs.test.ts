@@ -196,6 +196,21 @@ describe("API spec request contracts", () => {
     expect(requests).toHaveLength(1);
   });
 
+  it.each([
+    ["import", (document: string) => specs.create(scope, document)],
+    ["replacement", (document: string) => specs.update(scope, "orders-spec", document)],
+  ])("still recognizes the refusal when the %s holds a value that its field name contains", async (_write, attempt) => {
+    respond.mockImplementation(() =>
+      Response.json({ error: "Admin mutations are refused", audit_unavailable_reason: "spool_io_error" }, { status: 503 }));
+    const error = await attempt("info:\n  description: unavailable\n").catch((failure: unknown) => failure);
+    expect(error).toBeInstanceOf(RedactedWriteError);
+    if (!(error instanceof RedactedWriteError)) throw new Error("Expected a redacted write error");
+    // The submitted value is still removed from the body, field names included.
+    expect(JSON.stringify(error.data)).not.toContain("unavailable");
+    expect(await getApiErrorDetail(error)).toBe("Admin mutations are refused");
+    expect(requests).toHaveLength(1);
+  });
+
   it("reports an uncertain import once without replaying the write", async () => {
     respond.mockImplementation(() => Response.json({ error: "Unavailable" }, { status: 503 }));
     await expect(specs.create(scope, "openapi: 3.1.0")).rejects.toBeInstanceOf(MutationOutcomeUnknownError);

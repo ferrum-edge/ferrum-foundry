@@ -917,12 +917,12 @@ export async function finalizeAcmeOrder(
       .json<AcmeOrderFinalizeResponse>();
   } catch (error) {
     if (error instanceof Error && error.name === "PathSegmentError") throw error;
-    // A transport failure or upstream 5xx cannot prove the mutation stopped.
+    // A transport failure, or a 5xx that is not a definite refusal, cannot
+    // prove the mutation stopped.
     const status = error instanceof Error && "response" in error
       ? (error as { response: Response }).response.status
       : undefined;
-    const data = error instanceof Error && "data" in error ? error.data : undefined;
-    if (status === undefined || (status >= 500 && !isDefiniteRefusal(status, data)) || status === 408) {
+    if (status === undefined || (status >= 500 && !isDefiniteRefusal(error)) || status === 408) {
       throw new AcmeFinalizationUnknownError(id, error);
     }
     throw error;
