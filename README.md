@@ -381,6 +381,10 @@ Other inputs:
 - `FERRUM_DEMO_BACKEND_HOST`: host of the demo backends (default
   `127.0.0.1`); use a Docker host alias for a containerized gateway.
 - `FERRUM_DEMO_PROXY_URL`: data-plane origin (default `http://127.0.0.1:8000`).
+- `FERRUM_DEMO_MANIFEST`: file the seeder writes its manifest to (default
+  `/tmp/ferrum-foundry-demo-manifest.json`). It holds the seeded demo
+  credentials, and each seed run overwrites it. Use a different file for each
+  gateway, and give the demo scripts that read it the same value.
 - `FERRUM_ADMIN_URL` (default `http://127.0.0.1:9000`) must be `https`, or
   `http` to a loopback address (`127.0.0.0/8`, `::1`, or `localhost`). The
   seeder and the helpers that share its configuration (verify, route smoke,
@@ -392,7 +396,8 @@ Other inputs:
 
 `scripts/verify-demo-gateway.mjs` and `scripts/demo-route-smoke.mjs` read the
 manifest the seeder writes, so they check the same basic-auth and Prometheus
-choices it made.
+choices it made. `scripts/demo-traffic-client.mjs` reads it for its routes and
+credentials.
 
 ### Production Build
 
