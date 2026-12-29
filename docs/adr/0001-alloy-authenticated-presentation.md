@@ -102,7 +102,7 @@ The lookup's failure codes, and whether Foundry's BFF or the gateway refused:
 | `FERRUM_BFF_DIAGNOSTICS_UNAVAILABLE` | `502` | Foundry | The gateway was unreachable, answered another status, or sent an answer outside the budgets or the reviewed shape |
 
 A lookup from a tab loaded against an earlier gateway target is refused with
-`409 FERRUM_BFF_GATEWAY_TARGET_CHANGED`, as on every gateway-facing route
+`409 FERRUM_BFF_GATEWAY_TARGET_CHANGED`
 ([gateway target binding](../authentication.md#gateway-target-binding)).
 
 The pinned `contracts-edge-1.5.0` metadata (unchanged from `contracts-edge-1.0.1`) marks the shared manifest and

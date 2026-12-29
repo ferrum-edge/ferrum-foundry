@@ -796,8 +796,8 @@ describe('authenticated service manifest preview through the registered BFF rout
     const { desired: limitsDesired } = limitsResponse.json();
     expect(limitsDesired.proxy.listen_path).toHaveLength(500);
     // edge-limits.json uses a 2,048-char service_base_path (1 leading '/' + 2,046 'b's + 1
-    // trailing '/') so Alloy main (which currently caps service_base_path at 2,048 including '/')
-    // also accepts it; stripping the single trailing '/' leaves a 2,047-byte backend_path.
+    // trailing '/'), one below the schema's maximum; stripping the single trailing '/' leaves a
+    // 2,047-byte backend_path.
     expect(limits.api.service_base_path).toHaveLength(2048);
     expect(limitsDesired.proxy.backend_path).toHaveLength(2047);
     expect(limitsDesired.proxy.backend_path).toBe(limits.api.service_base_path.slice(0, -1));
