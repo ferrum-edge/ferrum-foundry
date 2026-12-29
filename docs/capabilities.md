@@ -28,8 +28,10 @@ accepts it only while `resolveReadState` reports `loaded`. A stale or failed
 read adds nothing.
 
 The **newest snapshot that loaded is kept for the life of the provider**, until
-a newer one loads. The health cache holds one snapshot per namespace, so a
-namespace switch can show an older one; it changes no fact. A gateway's mode
+a newer one loads. Newer means that its read started later (`healthPosition()`
+in `src/api/healthOrder.ts`), whatever the browser's clock says. The health
+cache holds one snapshot per namespace, so a namespace switch can show an older
+one; it changes no fact. A gateway's mode
 and `FERRUM_ADMIN_READ_ONLY` are fixed at startup. Its database, failover and
 audit state are not, so `adminWritesEnabled` can change while the gateway runs.
 A failed background refetch (`useHealth` has `staleTime: 30_000` and refetches

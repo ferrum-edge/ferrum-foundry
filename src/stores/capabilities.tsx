@@ -26,6 +26,7 @@
 /* ------------------------------------------------------------------ */
 
 import { createContext, useContext, useMemo, useRef, type ReactNode } from "react";
+import { healthPosition } from "@/api/healthOrder";
 import { useHealth } from "@/hooks/useMetrics";
 import {
   auditAloneBlocksWrites,
@@ -67,16 +68,16 @@ export function CapabilityProvider({ children }: { children: ReactNode }) {
   // contributes nothing new. What it observed last, however, is kept: a
   // transient `/health` failure is not evidence that the gateway accepts
   // writes again, so it must not silently re-enable a surface.
-  const observed = useRef<Omit<CapabilityFacts, "role" | "namespaceScoped"> & { at: number }>({
+  const observed = useRef<Omit<CapabilityFacts, "role" | "namespaceScoped"> & { position: number }>({
     mode: null,
     adminWritesEnabled: null,
     status: null,
-    at: 0,
+    position: 0,
   });
   const health = resolveReadState(healthQuery) === "loaded" ? healthQuery.data : undefined;
   // Health is cached per namespace but describes the whole gateway, so a
   // namespace switch can show a snapshot older than the one observed last.
-  if (health && healthQuery.dataUpdatedAt >= observed.current.at) {
+  if (health && healthPosition(health) >= observed.current.position) {
     const snapshot = {
       mode: typeof health.mode === "string" ? health.mode : null,
       adminWritesEnabled:
@@ -89,7 +90,7 @@ export function CapabilityProvider({ children }: { children: ReactNode }) {
         snapshot.adminWritesEnabled !== true &&
         (observed.current.adminReadOnly === true || provesAdminReadOnly(snapshot)),
       auditAloneBlocksWrites: auditAloneBlocksWrites(health),
-      at: healthQuery.dataUpdatedAt,
+      position: healthPosition(health),
     };
   }
   const {
