@@ -44,6 +44,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - API spec imports and replacements, and ACME orders, finalizations and
   renewals, show Edge's own error when its audit policy refuses them, instead
   of reporting an unknown outcome.
+- Rotating a managed TLS record is refused when its fingerprint or creation time
+  changed after the dialog was opened, as deleting it already is.
+- After a namespace switch, the Health Status and Audit Log pages show the newest
+  health snapshot instead of an older one cached for that namespace.
 
 ## [1.5.0] - 2026-12-29
 
