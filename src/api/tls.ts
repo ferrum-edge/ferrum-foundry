@@ -473,9 +473,8 @@ export async function createManagedRecord(
 
 /**
  * What the operator saw of a managed record when they chose to rotate or
- * delete it. A rotation passes the fields it must not silently revert; a
- * delete passes the whole row, so a changed fingerprint or a same-id
- * re-creation is caught too.
+ * delete it. The page passes the whole row, so a changed fingerprint or a
+ * same-id re-creation is caught too.
  */
 export type ManagedRecordBasis = Pick<ManagedTlsRecord, "updated_at" | "name" | "description"> &
   Partial<Pick<ManagedTlsRecord, "created_at" | "fingerprint_sha256">>;

@@ -381,11 +381,7 @@ function ManagedRecordsTab({ config }: { config: ManagedTabConfig }) {
         await rotateRecord.mutateAsync({
           id: rotateTarget.id,
           data: payload as never,
-          basis: {
-            updated_at: rotateTarget.updated_at,
-            name: rotateTarget.name,
-            description: rotateTarget.description,
-          },
+          basis: rotateTarget,
         });
         toast("success", `${config.title} record rotated`);
       } else {

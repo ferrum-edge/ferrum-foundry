@@ -741,14 +741,17 @@ describe("managed TLS material", () => {
     expect(button("Create", dialog())).toBeTruthy();
   });
 
-  it("refuses a rotation, sending nothing, when the record changed after the dialog opened", async () => {
-    const stored = managedRecord("certificates", "certificate");
+  it.each<[string, Partial<ManagedTlsRecord>]>([
+    // Another administrator changes the record's description.
+    ["description", { description: "Standby", updated_at: "2026-09-03T00:00:00Z" }],
+    ["fingerprint alone", { fingerprint_sha256: "pair-2" }],
+  ])("refuses a rotation, sending nothing, when the record's %s changed after the dialog opened", async (_what, change) => {
+    const stored = { ...managedRecord("certificates", "certificate"), fingerprint_sha256: "pair-1" };
     collections.certificates = [stored];
     await mount("Certificates");
     await settle(() => expect(panel().textContent).toContain(stored.source_uri));
     await openRotation("certificate");
-    // Another administrator renames the record and changes its description.
-    collections.certificates = [{ ...stored, description: "Standby", updated_at: "2026-09-03T00:00:00Z" }];
+    collections.certificates = [{ ...stored, ...change }];
     await fill(getByRole(dialog(), "textbox", { name: "Certificate (PEM)" }), certPem);
     await fill(getByRole(dialog(), "textbox", { name: "Private Key (PEM)" }), keyPem);
     await click("Rotate", dialog());
