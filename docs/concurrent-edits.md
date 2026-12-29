@@ -818,10 +818,12 @@ so the next successful read seeds a fresh baseline.
 ## Local development
 
 `scripts/mock-admin-gateway.mjs` implements the same contract for proxies,
-upstreams, consumers and their credentials, plugin configurations and managed
-TLS records: a tag on item `GET`, `412` on a stale `If-Match` for
-`PUT`/`DELETE`, `404` before the precondition, strong comparison, and `400` for
-a malformed header. It answers `400` to `If-Match` on any other mutating route,
+upstreams, consumers, plugin configurations and managed TLS records: a tag on
+item `GET`, `412` on a stale `If-Match` for `PUT`/`DELETE`, `404` before the
+precondition, strong comparison, and `400` for a malformed header. Its consumer
+credential endpoints compare `If-Match` with the consumer's tag, on `POST` too,
+and before they look for the index: with a stale tag, a missing index is `412`,
+not `404`. It answers `400` to `If-Match` on any other mutating route,
 also on `/restore`, the TLS creates and the ACME certificate paths, where Edge
 evaluates it. It has no route for a single ACME certificate, so replacing or
 deleting one does not work against it. The conflict dialog can be exercised
