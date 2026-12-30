@@ -52,11 +52,13 @@ workflow (`.github/workflows/ci.yml`) has passed:
 ## Supported Edge image
 
 Passing these gates qualifies Foundry with that one Ferrum Edge image and no
-other build. Published Foundry v1.5.0 pins published Edge v1.5.0 and
-`contracts-edge-1.5.0` (qualified and published in `Release` run
-`52498493611`; its finalized record is
-[`release-notes/v1.5.0.compatibility.json`](release-notes/v1.5.0.compatibility.json),
-see [compatibility](compatibility.md)); earlier 1.x finalized records (such as
+other build. The Foundry v1.6.0 candidate pins published Edge v1.6.0 and
+`contracts-edge-1.6.0` (qualification pending; see
+[compatibility](compatibility.md)). Published Foundry v1.5.0 pins published
+Edge v1.5.0 and `contracts-edge-1.5.0` (qualified and published in `Release`
+run `52498493611`; its finalized record is
+[`release-notes/v1.5.0.compatibility.json`](release-notes/v1.5.0.compatibility.json));
+earlier 1.x finalized records (such as
 [`release-notes/v1.4.0.compatibility.json`](release-notes/v1.4.0.compatibility.json))
 stay in `docs/release-notes/`, and pre-1.0 published pairings and their final
 immutable records are archived at commit
@@ -248,7 +250,7 @@ for a public repository.
 Every job that holds registry credentials or publishes runs in a GitHub
 environment:
 
-| Environment | Jobs | Deployment policy the owner must set |
+| Environment | Jobs | Recommended deployment policy |
 | --- | --- | --- |
 | `release` | `docker`, `docker-manifest` and `create-release` in `release.yml` | `v*` tags only |
 | `main-images` | `docker` and `docker-manifest` in `ci.yml` | the `main` branch only |
@@ -266,20 +268,21 @@ not the settings below, and not what these jobs do with the secrets.
 
 The workflow cannot stop someone with registry credentials from writing a tag
 directly. These controls live outside the repository. No file here sets them or
-shows whether they are set; the owner has to do each of these:
+shows whether they are set; the owner decides on each of these:
 
 - Set immutable-tag rules on Docker Hub for release version tags (never for
   `main`, `X.Y`, or `latest`, which must move).
 - Set the deployment policy of each environment in the table, and optional
   required reviewers for `release`. GitHub creates a missing environment when a
   job first names it, without a policy.
-- Store `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` as environment secrets, with a
-  separate token in each environment. Naming an environment in a workflow does
-  not move a secret into it. Then remove the repository secrets of the same
-  names and this repository's access to organization secrets of the same names,
-  and revoke the token they held. A job reads its environment's secret first,
-  so set both environments up before removing the others; a job that finds none
-  cannot log in to Docker Hub.
+- Optional: store `DOCKERHUB_USERNAME` and `DOCKERHUB_TOKEN` as environment
+  secrets, with a separate token in each environment. Publishing works without
+  this: a job reads its environment's secret first, and otherwise the repository
+  or organization secret of the same name, which every workflow of this repository
+  could read. Naming an environment in a workflow does not move a secret into it.
+  To move them, set both environments up first, then remove the repository secrets
+  and this repository's access to organization secrets of the same names, and
+  revoke the token they held. A job that finds none cannot log in to Docker Hub.
 - Limit the bypass list on the tag ruleset that blocks updating or deleting `v*`
   tags.
 

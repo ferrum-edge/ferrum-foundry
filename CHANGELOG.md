@@ -7,8 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-30
+
 ### Changed
 
+- **Paired with Ferrum Edge v1.6.0 and `contracts-edge-1.6.0`.** The
+  compatibility record, the starter's demo gateway, the local-run command and
+  the vendored contracts move from Edge v1.5.0 to v1.6.0. Every table read from
+  Edge source was read again at the new release, and none of the values that
+  Foundry uses changes. Edge v1.6.0 has no database migration, but it refuses some
+  configurations that v1.5.0 accepted: check yours before you upgrade the gateway.
+  The changes that matter for Foundry are in
+  [Admin API changes in v1.6.0](docs/compatibility.md#admin-api-changes-in-v160).
 - **Recorded the Foundry v1.5.0 publication and updated the starter default.**
   `deploy/starter/compose.yaml` now defaults `FOUNDRY_IMAGE` (both `foundry`
   and `demo-backend`) to the published v1.5.0 multi-arch index
@@ -25,8 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `main` images are published only after every other CI job has passed. Gateway
   Modes, Critical Journeys on Firefox and WebKit, and Qualification Source are
   now among them. The two publishing jobs run in the `main-images` GitHub
-  environment, whose deployment policy and Docker Hub secrets the owner has to
-  set ([release security](docs/release-security.md#publishing)).
+  environment. Its deployment policy, and Docker Hub secrets of its own, are
+  optional owner settings ([release security](docs/release-security.md#publishing)).
 
 ### Fixed
 
@@ -51,6 +61,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - After a namespace switch, the Health Status and Audit Log pages show the newest
   health snapshot until a newer read ends, instead of an older one cached for
   that namespace or none.
+
+### Security
+
+- `minimatch` moves to 11.0.31 (GHSA-p9q2-3w37-w9wr). A crafted file name pattern
+  could use a lot of CPU time. Foundry loads the package through `@fastify/static`
+  and passes it no pattern from a request.
 
 ## [1.5.0] - 2026-12-29
 
@@ -2431,7 +2447,8 @@ First public release of Ferrum Foundry.
 - Release channels are monotonic: tags are validated and ancestry-checked before registry access, prereleases never advance stable tags, and promotion runs through a fail-closed FIFO queue (#155).
 - Scheduled live branch deletion replaced with dry-run planning plus a separately approved, exact-SHA-revalidated deletion path (#155).
 
-[Unreleased]: https://github.com/ferrum-edge/ferrum-foundry/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/ferrum-edge/ferrum-foundry/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/ferrum-edge/ferrum-foundry/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/ferrum-edge/ferrum-foundry/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/ferrum-edge/ferrum-foundry/compare/v1.2.0...v1.4.0
 [1.2.0]: https://github.com/ferrum-edge/ferrum-foundry/compare/v1.1.0...v1.2.0

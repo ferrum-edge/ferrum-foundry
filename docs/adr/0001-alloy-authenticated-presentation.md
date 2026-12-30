@@ -105,7 +105,7 @@ A lookup from a tab loaded against an earlier gateway target is refused with
 `409 FERRUM_BFF_GATEWAY_TARGET_CHANGED`
 ([gateway target binding](../authentication.md#gateway-target-binding)).
 
-The pinned `contracts-edge-1.5.0` metadata (unchanged from `contracts-edge-1.0.1`) marks the shared manifest and
+The pinned `contracts-edge-1.6.0` metadata (unchanged from `contracts-edge-1.0.1`) marks the shared manifest and
 diagnostic report EXISTING/implemented after root's accepted owner/consumer
 qualification, with Alloy v0.1.0 (`c949978d`) recorded as the released owner.
 Foundry adopts the exact manifest schema and fixtures. Alloy crate
