@@ -35,8 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `main` images are published only after every other CI job has passed. Gateway
   Modes, Critical Journeys on Firefox and WebKit, and Qualification Source are
   now among them. The two publishing jobs run in the `main-images` GitHub
-  environment, whose deployment policy and Docker Hub secrets the owner has to
-  set ([release security](docs/release-security.md#publishing)).
+  environment. Its deployment policy, and Docker Hub secrets of its own, are
+  optional owner settings ([release security](docs/release-security.md#publishing)).
 
 ### Fixed
 

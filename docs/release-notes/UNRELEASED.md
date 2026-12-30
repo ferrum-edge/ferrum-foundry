@@ -33,8 +33,8 @@ Retain the documented support limits in
 owner settings outside the repository, which no Foundry check can verify (see
 [release security](../release-security.md)): immutable-tag rules on Docker Hub
 for release version tags, the deployment policy (`v*` tags for `release`, the
-`main` branch for `main-images`) and environment-scoped Docker Hub secrets of
-the `release` and `main-images` environments, and the bypass list of the tag
+`main` branch for `main-images`) and optional Docker Hub secrets of the
+`release` and `main-images` environments, and the bypass list of the tag
 ruleset that blocks updating or deleting `v*` tags. Published upstream facts,
 canonical consumption, hosted Foundry qualification and Foundry publication
 remain separate evidence.
