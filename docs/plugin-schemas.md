@@ -23,7 +23,7 @@ Foundry keeps no copy of `openapi.yaml`. It stores the reviewed descriptors and
 the SHA-256 of each source component block instead:
 
 - `PLUGIN_SCHEMA_SPEC` pins the upstream commit
-  (`ferrum-edge/ferrum-edge@@@EDGE_COMMIT@@`, Edge v1.6.0,
+  (`ferrum-edge/ferrum-edge@2c97e5870c91b6bef1e553496b6722a6fdb5f832`, Edge v1.6.0,
   `info.version: 1.6.0`).
 - `PLUGIN_SCHEMA_PROVENANCE` pins one digest per component.
 
@@ -239,7 +239,7 @@ plugin configuration schema.
 
 #### v1.6.0 review at Edge v1.6.0
 
-Re-read at `@@EDGE_COMMIT@@`, against the v1.5.0
+Re-read at `2c97e5870c91b6bef1e553496b6722a6fdb5f832`, against the v1.5.0
 blocks at `bb0ac8d7ef7b4730503da236ac2ec4ede0a83366`:
 
 | Component | v1.5.0 digest | v1.6.0 digest |
@@ -250,7 +250,7 @@ blocks at `bb0ac8d7ef7b4730503da236ac2ec4ede0a83366`:
 | `CorsConfig` | `e85a83a4743491dc1b7fa8e80e0d2213af269de94392c250c17de2373f8005c3` | unchanged |
 | `PrometheusMetricsConfig` | `dc406f5e376290918f45dab2b3cac64234582b52951fcbbc480216171a0ac543` | unchanged |
 
-`PLUGIN_SCHEMA_SPEC.ref` moves to `@@EDGE_COMMIT@@`
+`PLUGIN_SCHEMA_SPEC.ref` moves to `2c97e5870c91b6bef1e553496b6722a6fdb5f832`
 (`info.version: 1.6.0`). No guided descriptor changed. The three plugin schemas
 that Edge v1.6.0 changes (`a2a_gateway`, `ai_semantic_firewall` and `mesh_authz`)
 belong to plugins without a guided form, which are edited as JSON.

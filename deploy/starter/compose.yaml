@@ -190,7 +190,7 @@ services:
   # Must equal `edge.image` in docs/compatibility.json;
   # a test fails if it drifts.
   demo-gateway:
-    image: ferrumedge/ferrum-edge@sha256:@@EDGE_IMAGE_DIGEST@@
+    image: ferrumedge/ferrum-edge@sha256:ee8f41fba300e079d6955a0a88442904db18722513c74c68d3636b6e3099e076
     restart: unless-stopped
     profiles: [demo]
     environment:

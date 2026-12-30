@@ -59,7 +59,7 @@ export const EDGE_NAMESPACE_ROUTE_SOURCE = {
   repository: 'ferrum-edge/ferrum-edge',
   path: 'src/admin/mod.rs',
   release: 'v1.6.0',
-  commit: '@@EDGE_COMMIT@@',
+  commit: '2c97e5870c91b6bef1e553496b6722a6fdb5f832',
   // The classifier whole (not only its match arms, so an early return or a
   // changed result fails too), its wrapper, and the two `ns`-claim allowlists.
   allowlistFunctions: [

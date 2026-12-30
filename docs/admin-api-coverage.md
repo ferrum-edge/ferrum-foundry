@@ -6,7 +6,7 @@ method) in Edge's `openapi.yaml` at the pinned release, Ferrum Edge v1.6.0
 (`edge.source_commit` in [`compatibility.json`](compatibility.json)): 75 paths,
 121 operations. See [Supported pairing](compatibility.md) for the pin itself.
 
-<!-- admin-api-coverage source_commit=@@EDGE_COMMIT@@ spec_sha256=@@EDGE_OPENAPI_SHA256@@ paths=75 operations=121 -->
+<!-- admin-api-coverage source_commit=2c97e5870c91b6bef1e553496b6722a6fdb5f832 spec_sha256=9fc22497782a392b0f22697671780485f25dde34f599c8668f6de7aa0f826b40 paths=75 operations=121 -->
 
 ## How to read it
 
