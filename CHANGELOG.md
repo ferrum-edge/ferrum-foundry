@@ -7,8 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.6.0] - @@RELEASE_DATE@@
+
 ### Changed
 
+- **Paired with Ferrum Edge v1.6.0 and `contracts-edge-1.6.0`.** The
+  compatibility record, the starter's demo gateway, the local-run command and
+  the vendored contracts move from Edge v1.5.0 to v1.6.0. Every table read from
+  Edge source was read again at the new release, and none of the values that
+  Foundry uses changes. Edge v1.6.0 has no database migration, but it refuses some
+  configurations that v1.5.0 accepted: check yours before you upgrade the gateway.
+  The changes that matter for Foundry are in
+  [Admin API changes in v1.6.0](docs/compatibility.md#admin-api-changes-in-v160).
 - **Recorded the Foundry v1.5.0 publication and updated the starter default.**
   `deploy/starter/compose.yaml` now defaults `FOUNDRY_IMAGE` (both `foundry`
   and `demo-backend`) to the published v1.5.0 multi-arch index
@@ -2431,7 +2441,8 @@ First public release of Ferrum Foundry.
 - Release channels are monotonic: tags are validated and ancestry-checked before registry access, prereleases never advance stable tags, and promotion runs through a fail-closed FIFO queue (#155).
 - Scheduled live branch deletion replaced with dry-run planning plus a separately approved, exact-SHA-revalidated deletion path (#155).
 
-[Unreleased]: https://github.com/ferrum-edge/ferrum-foundry/compare/v1.5.0...HEAD
+[Unreleased]: https://github.com/ferrum-edge/ferrum-foundry/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/ferrum-edge/ferrum-foundry/compare/v1.5.0...v1.6.0
 [1.5.0]: https://github.com/ferrum-edge/ferrum-foundry/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/ferrum-edge/ferrum-foundry/compare/v1.2.0...v1.4.0
 [1.2.0]: https://github.com/ferrum-edge/ferrum-foundry/compare/v1.1.0...v1.2.0

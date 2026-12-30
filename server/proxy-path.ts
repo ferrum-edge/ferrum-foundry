@@ -58,8 +58,8 @@ export const NAMESPACE_SCOPED_ROUTES: ReadonlyArray<readonly [string, RegExp]> =
 export const EDGE_NAMESPACE_ROUTE_SOURCE = {
   repository: 'ferrum-edge/ferrum-edge',
   path: 'src/admin/mod.rs',
-  release: 'v1.5.0',
-  commit: 'bb0ac8d7ef7b4730503da236ac2ec4ede0a83366',
+  release: 'v1.6.0',
+  commit: '@@EDGE_COMMIT@@',
   // The classifier whole (not only its match arms, so an early return or a
   // changed result fails too), its wrapper, and the two `ns`-claim allowlists.
   allowlistFunctions: [

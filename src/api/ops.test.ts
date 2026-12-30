@@ -89,6 +89,12 @@ describe("getRestoreFailure", () => {
     }))).toEqual(body);
   });
 
+  it("reads the answer for a busy namespace as a failure without a class", () => {
+    // Edge v1.6.0 answers this with `Retry-After: 1`; v1.5.0 named the class `connectivity`.
+    const body = { error: "Namespace mutation is temporarily unavailable; retry later" };
+    expect(getRestoreFailure(httpError(503, body))).toEqual(body);
+  });
+
   it.each([
     [400, { error: "restore failed", rollback: "incomplete" }],
     [500, { error: "restore failed", rollback: "maybe" }],

@@ -5,43 +5,46 @@ with that image says nothing about any other Edge build, older or newer.
 [`compatibility.json`](compatibility.json) is the machine-readable current
 pairing record, and CI reads the gateway image from it.
 
-**Record version 2, status: released; qualification: qualified.** Foundry
-v1.5.0 is published and pairs with published Ferrum Edge v1.5.0; it vendors
-canonical `contracts-edge-1.5.0`. Earlier 1.x finalized records are kept under
-`docs/release-notes/` (for example,
+**Record version 2, status: candidate; qualification: pending.** The Foundry
+v1.6.0 candidate pins published Ferrum Edge v1.6.0 and vendors canonical
+`contracts-edge-1.6.0`. The latest published pairing is Foundry v1.5.0 / Ferrum
+Edge v1.5.0; its finalized record is
+[`release-notes/v1.5.0.compatibility.json`](release-notes/v1.5.0.compatibility.json).
+Earlier 1.x finalized records are kept under `docs/release-notes/` (for example,
 [`release-notes/v1.4.0.compatibility.json`](release-notes/v1.4.0.compatibility.json));
 pre-1.0 pairings and their final publication records are archived at commit
 [`211192e6`](https://github.com/ferrum-edge/ferrum-foundry/tree/211192e61476a21204e5ee93e089d4af1ce454ec/docs/release-notes);
 see [History](#history).
 
-## The released pairing
+## The candidate pairing
 
 | | Foundry | Ferrum Edge |
 | --- | --- | --- |
-| Version | [Foundry v1.5.0](https://github.com/ferrum-edge/ferrum-foundry/releases/tag/v1.5.0); previous release [v1.4.0](https://github.com/ferrum-edge/ferrum-foundry/releases/tag/v1.4.0) | [Ferrum Edge v1.5.0](https://github.com/ferrum-edge/ferrum-edge/releases/tag/v1.5.0) |
-| Source commit | `e50f3bc3a26ff9d82930c53483e20cc7bd8fce62`, `v1.5.0` tag target | `bb0ac8d7ef7b4730503da236ac2ec4ede0a83366`, immutable `v1.5.0` tag target |
-| Image | `ferrumedge/ferrum-foundry@sha256:8cb67683cf25e9f00e2332bcc50cc6b47b63c70b24bc674cbd95527a178e4167` (`ferrumedge/ferrum-foundry:v1.5.0`, `ghcr.io/ferrum-edge/ferrum-foundry:v1.5.0`) | `ferrumedge/ferrum-edge@sha256:12751507a8188894a3362439aa1eb3333bc90abddc6d4d5337608fe0fe34aa12` |
-| Platforms | `linux/amd64` `sha256:b33543ed94bd5386da529dd9253392730ae2eb87afe7af71c15f80af76f1e12d`; `linux/arm64` `sha256:ea74b91f098c14fccbc0848a0ec9416b4f77a91a1ed42928acfa0d2db4d6c3fc` | `linux/amd64` `sha256:55f220a5ae6be63cdcf95aa0644aa3106121e0ec6dd9d67348e715060368eaee`; `linux/arm64` `sha256:8f6cdafca7bb03ae8c1b7d95a979a91dc31f7a32e75ae41d3af96e90cee9d52d` |
-| Qualification | [Release run 52498493611](https://github.com/ferrum-edge/ferrum-foundry/actions/runs/52498493611) (attempt 1, `Pre-publication Gates` on tag commit `e50f3bc3a26ff9d82930c53483e20cc7bd8fce62`); also [main push CI run 52496908447](https://github.com/ferrum-edge/ferrum-foundry/actions/runs/52496908447) (attempt 1, same commit) | [Edge release run 52424798089](https://github.com/ferrum-edge/ferrum-edge/actions/runs/52424798089) (attempt 1); distribution evidence only |
-| Publication | Release run 52498493611; GitHub release 502211109, published 2026-12-29 10:21:52 UTC | GitHub release 501828937, published 2026-12-29 03:45:28 UTC |
+| Version | v1.6.0 (candidate); previous release [v1.5.0](https://github.com/ferrum-edge/ferrum-foundry/releases/tag/v1.5.0) | [Ferrum Edge v1.6.0](https://github.com/ferrum-edge/ferrum-edge/releases/tag/v1.6.0) |
+| Source commit | *release step* | `@@EDGE_COMMIT@@`, immutable `v1.6.0` tag target |
+| Image | *release step* | `ferrumedge/ferrum-edge@sha256:@@EDGE_IMAGE_DIGEST@@` |
+| Platforms | `linux/amd64`, `linux/arm64` (*release step*) | `linux/amd64` `sha256:@@EDGE_AMD64_DIGEST@@`; `linux/arm64` `sha256:@@EDGE_ARM64_DIGEST@@` |
+| Qualification | Pending | [Edge release run @@EDGE_RELEASE_RUN@@](https://github.com/ferrum-edge/ferrum-edge/actions/runs/@@EDGE_RELEASE_RUN@@) (attempt @@EDGE_RUN_ATTEMPT@@); distribution evidence only |
+| Publication | *release step* | GitHub release @@EDGE_RELEASE_ID@@, published @@EDGE_PUBLISHED_AT@@ |
 
-Ferrum Edge v1.5.0 is a 1.x minor release, and Foundry moves to it from v1.4.0.
+Ferrum Edge v1.6.0 is a 1.x minor release, and Foundry moves to it from v1.5.0.
 `openapi.yaml` keeps 121 operations across 75 paths. The changes Foundry
-reviewed are in [Admin API changes in v1.5.0](#admin-api-changes-in-v150), and
+reviewed are in [Admin API changes in v1.6.0](#admin-api-changes-in-v160), and
 the full list is in Edge's
-[upgrade guide](https://github.com/ferrum-edge/ferrum-edge/blob/v1.5.0/docs/upgrade_guide.md).
-It retains everything Foundry adopted from v1.0.1, v1.1.0, v1.2.0 and v1.4.0.
+[upgrade guide](https://github.com/ferrum-edge/ferrum-edge/blob/v1.6.0/docs/upgrade_guide.md#upgrading-to-160).
+It retains everything Foundry adopted from v1.0.1, v1.1.0, v1.2.0, v1.4.0 and
+v1.5.0.
 
 ## The CI pin
 
-Every gateway-backed gate reads `edge.image`, the published v1.5.0 default
-multi-architecture index above. Edge release `501828937` was
-published at 2026-12-29 03:45:28 UTC from tag commit `bb0ac8d7ef7b4730503da236ac2ec4ede0a83366`.
-Release run `52424798089` (attempt 1)
-completed all 20 jobs successfully, including all platform
+Every gateway-backed gate reads `edge.image`, the published v1.6.0 default
+multi-architecture index above. Edge release `@@EDGE_RELEASE_ID@@` was
+published at @@EDGE_PUBLISHED_AT@@ from tag commit `@@EDGE_COMMIT@@`.
+Release run `@@EDGE_RELEASE_RUN@@` (attempt @@EDGE_RUN_ATTEMPT@@)
+completed all @@EDGE_JOB_COUNT@@ jobs successfully, including all platform
 builds, default and eBPF manifests, signing, attestation, GitHub release
 creation, anonymous image pull smoke, and release gates. Docker Hub tags
-`1.5.0` and `v1.5.0` (and GHCR `v1.5.0`) resolve to the recorded index digest
+`1.6.0` and `v1.6.0` (and GHCR `v1.6.0`) resolve to the recorded index digest
 and two platform manifests. `edge.release.binary_sha256` records the seven
 published binary hashes; each equals its GitHub API asset digest.
 
@@ -53,39 +56,41 @@ from the same build artifacts it publishes as assets (`Dockerfile.release`
 copies them), and the hosted gates run the image itself. No binary or image
 ran locally for this preparation.
 
-Anonymous GHCR pull of the v1.5.0 default image is verified by Edge release
-run `52424798089` (`Anonymous image pull smoke`). Published
+Anonymous GHCR pull of the v1.6.0 default image is verified by Edge release
+run `@@EDGE_RELEASE_RUN@@` (`Anonymous image pull smoke`). Published
 Edge configs have no revision label. Source identity rests on the immutable
 release tag and the release run's attestation gate; no local cryptographic
-verification is claimed. The `v1.5.0-ebpf` and `1.5.0-ebpf-tools` variants are
-published but outside the v1.5.0 qualification target.
+verification is claimed. The `v1.6.0-ebpf` and `1.6.0-ebpf-tools` variants are
+published but outside the v1.6.0 qualification target.
 
 The raw canonical OpenAPI at the immutable Edge source has SHA-256
-`dc1303e9fb008bc615da53fc049978b4ceb76c1ee52bf4590e50f03066b3939b`, with
-`info.version: 1.5.0`.
+`@@EDGE_OPENAPI_SHA256@@`, with
+`info.version: 1.6.0`.
 
 ## Qualification evidence
 
-1. **Canonical contracts re-vendored (`contracts-edge-1.5.0`).**
+1. **Canonical contracts re-vendored (`contracts-edge-1.6.0`).**
    Tag
-   [contracts-edge-1.5.0](https://github.com/ferrum-edge/ferrum-contracts/tree/80d0953bc4bc35a27a6a1c84fd8b2db7ae4cdce1)
-   (`80d0953bc4bc35a27a6a1c84fd8b2db7ae4cdce1`, 39 scoped files) is vendored byte-exact in
-   `contracts/ferrum-contracts/PIN`. Relative to `contracts-edge-1.4.0` only the
+   [contracts-edge-1.6.0](https://github.com/ferrum-edge/ferrum-contracts/tree/@@CONTRACTS_COMMIT@@)
+   (`@@CONTRACTS_COMMIT@@`, 39 scoped files) is vendored byte-exact in
+   `contracts/ferrum-contracts/PIN`. Relative to `contracts-edge-1.5.0` only the
    `plugin-catalog`, `plugin-config-sensitivity` and `provisioned-by`
-   vocabularies change, and only in their Edge provenance and release texts.
+   vocabularies change: their Edge provenance and release texts, and the
+   `active_phases` of `rate_limiting` and `ai_transcript_audit` in the plugin
+   catalog, which Foundry does not use.
    The 82 plugins, priorities (`PLUGIN_PRIORITY`), stream protocols
    (`src/lib/pluginProtocols.ts`), sensitivity rules, invalid expectations and
    the `service-manifest` v1 schema and fixtures are unchanged.
 
-   The vocabularies bind Edge v1.5.0 and its OpenAPI SHA-256.
-   `scripts/ferrum-contracts.test.mjs` maps `contracts-edge-1.5.0` to
-   `["v1.5.0"]` and binds the vocabularies directly to
+   The vocabularies bind Edge v1.6.0 and its OpenAPI SHA-256.
+   `scripts/ferrum-contracts.test.mjs` maps `contracts-edge-1.6.0` to
+   `["v1.6.0"]` and binds the vocabularies directly to
    `docs/compatibility.json`.
 2. **Guided schema and subset traffic-policy static review complete.** At
-   `bb0ac8d7ef7b4730503da236ac2ec4ede0a83366`, `KeyAuthConfig`,
+   `@@EDGE_COMMIT@@`, `KeyAuthConfig`,
    `RateLimitingConfig`, `RateLimitingRuleConfig`, `CorsConfig`,
    `PrometheusMetricsConfig` and `SubsetTrafficPolicy` are byte-identical to
-   v1.4.0. `PLUGIN_SCHEMA_SPEC.ref` (`info.version: 1.5.0`) and
+   v1.5.0. `PLUGIN_SCHEMA_SPEC.ref` (`info.version: 1.6.0`) and
    `SUBSET_TRAFFIC_POLICY_SOURCE` move to that commit.
    [Plugin schemas](plugin-schemas.md#review-history) records the review.
 3. **Sensitivity and Edge source parity re-read.**
@@ -93,13 +98,13 @@ The raw canonical OpenAPI at the immutable Edge source has SHA-256
    `PLUGIN_SENSITIVITY` (82 plugins) keeps its rules. The four route functions
    of `src/admin/mod.rs` keep the allowlist digest
    `54c76ecf58faa1bf0206d6c1e411e9b28094701e7afffceb5e34d952bb2c9a2b`
-   (`EDGE_NAMESPACE_SCOPED_KINDS`), and `src/admin/metrics.rs`
-   (`METRICS_MODES` / `NO_PROXY_STATE_MODES`) and
-   `src/plugins/builtin_parity.rs` (`PLUGIN_DEFAULT_PRIORITY`) are unchanged, so
-   those tables move only their provenance commits.
+   (`EDGE_NAMESPACE_SCOPED_KINDS`). `src/admin/metrics.rs`
+   (`METRICS_MODES` / `NO_PROXY_STATE_MODES`) changes only comments, and
+   `src/plugins/builtin_parity.rs` (`PLUGIN_DEFAULT_PRIORITY`) changes only the
+   two `active_phases` above, so those tables move only their provenance commits.
    `docs/admin-api-coverage.md` classifies the same 121 operations across 75
    paths at the new spec SHA-256.
-4. **Hosted pairing qualification.** Every job in `QUALIFICATION_JOBS`
+4. **Hosted pairing qualification pending.** Every job in `QUALIFICATION_JOBS`
    runs as **Pre-publication Gates** (`.github/workflows/ci.yml`) inside
    `.github/workflows/release.yml` directly on the tagged commit before any
    image or GitHub release is published:
@@ -108,20 +113,12 @@ The raw canonical OpenAPI at the immutable Edge source has SHA-256
    Starter, Starter Production Profile, Critical Journeys (Chromium, Firefox,
    and WebKit), Gateway Modes (`file`, `cp-dp`, `mesh`, `postgres`, `mysql`,
    and `mongodb`), and both Container Gates (`linux/amd64` and `linux/arm64`).
-   Foundry v1.4.0's evidence against Edge v1.4.0 cannot qualify this pin. For
-   v1.5.0, every one of these jobs passed in `Release` run
-   `52498493611` (attempt 1) on tag
-   commit `e50f3bc3a26ff9d82930c53483e20cc7bd8fce62`, and on `main` push CI run
-   `52496908447` (attempt 1) at the same commit.
-5. **Foundry publication.** After `Pre-publication Gates` passed, `Release`
-   run `52498493611` published the image index above to Docker Hub and GHCR and
-   created GitHub release `502211109`. The post-release update on `main`
-   recorded the published `foundry` artifacts, flipped `status` to
-   `"released"`, and recorded that `Release` run in `qualification`.
+   Foundry v1.5.0's evidence against Edge v1.5.0 cannot qualify this pin.
+5. **Foundry publication pending.** *release step* after qualification passes.
 
 The database profiles, Node floors and `viewer` / `operator` / `admin` tiers are
 unchanged. The tested browsers are the ones that `@playwright/test` 1.66.1
-bundles. Like v0.5.2 through v1.4.0, this release includes the initial
+bundles. Like v0.5.2 through v1.5.0, this candidate includes the initial
 untagged-write refusal of the adopted guarded-write policy #542 (see
 [below](#guarded-write-initial-validator-policy-542)).
 
@@ -189,6 +186,56 @@ one with `412`, atomically with the write, when it would detach a proxy outside
 the expected set, closing the race between Foundry's membership listing and the
 write; see
 [plugin membership](plugin-membership.md#scope-changes-and-proxy-scoped-plugins).
+
+### Admin API changes in v1.6.0
+
+Edge v1.6.0 changes no Admin API path or operation relative to v1.5.0. It has no
+new setting and no database migration. It changes one plugin default and refuses
+some configurations that v1.5.0 accepted. The changes on surfaces Foundry tracks
+are:
+
+- **A busy namespace answers `503` with `Retry-After: 1`.** This happens when
+  another writer holds the namespace for the whole wait of 120 seconds. Edge v1.5.0
+  answered as for an unavailable database. Nothing is stored. Foundry shows
+  "Change was not committed" and does not send the change again. Foundry's own
+  limit for an answer to a save is 60 seconds by default (`FERRUM_READ_TIMEOUT`),
+  so it usually reports a timeout first.
+- **A restore of a busy namespace has no `failure_class`.** Edge v1.5.0 answered
+  `failure_class: "connectivity"`, and Foundry reported a connectivity failure.
+  The restore card now says "Restore could not complete; review the recovery
+  details" and shows Edge's message, which asks to retry later. Nothing is
+  deleted. Foundry also waits 120 seconds by default for the answer to a restore,
+  so it can report a timeout with an unknown outcome instead. An unavailable
+  database still gets the `connectivity` class.
+- **FIPS rules at the write.** A gateway in FIPS enforce mode answers `400` when an
+  enabled plugin configuration breaks its FIPS rules, also in a restore. Before,
+  Edge stored it, and the next load refused it. The rules now include the option
+  that allows plaintext endpoints in eight more plugins, such as `opa` and
+  `otel_tracing`. Foundry shows Edge's error, and no plugin template sets such an
+  option.
+- **`backend_scheme` of a proxy with a `listen_port`.** An HTTP proxy that also has
+  a `listen_path` gets the default `https`. Edge v1.5.0 refused it without a
+  scheme. The proxy form always sends the scheme.
+- **Subset names.** The schema allows up to 255 characters instead of 128. Edge
+  already accepted 255 bytes, and Foundry has no limit of its own.
+- **Group configurations that no proxy lists.** A proxy save no longer deletes
+  them. Edge deletes a `proxy_group` configuration only when a write removes its
+  last member, so a new group stays while its members are being attached.
+- **Plugin settings without a guided form.** `ai_semantic_firewall` has a larger
+  default for `streaming.max_window_bytes`: 65536 instead of 4096 for the windows
+  `sentence`, `paragraph` and `tokens`. The plugin template does not set the
+  field. `mesh_authz` refuses patterns that Edge cannot apply, and `a2a_gateway`
+  accepts the method `SetTaskPushNotificationConfig` in `policy.methods`. These
+  plugins are edited as JSON.
+- **Refused optional plugins.** When Edge leaves out a stored optional plugin
+  configuration that it cannot load, it now always sets `config_rejected` in the
+  health snapshot, which the Status page shows. Several such configurations can be
+  repaired or deleted one at a time.
+- **Description text only.** The `admin_mutation` events of the audit log, which
+  Foundry lists like every other event, and the circuit breaker `target`.
+
+Edge v1.6.0's ConfigSync build identity is `1.6.0+configsync.r12`: control
+planes and data planes run the same release.
 
 ### Admin API changes in v1.5.0
 
@@ -324,8 +371,8 @@ or writes.
 ### Admin API changes in v1.0.1
 
 Edge v1.0.1 (published 2026-12-04 UTC) was the paired GA Edge release for
-Foundry v1.0.0; v1.1.0, v1.2.0, v1.4.0 and v1.5.0 retain all of it. On top of
-the v0.9.21 baseline (non-admin TLS-material, destination-path, and
+Foundry v1.0.0; v1.1.0, v1.2.0, v1.4.0, v1.5.0 and v1.6.0 retain all of it. On
+top of the v0.9.21 baseline (non-admin TLS-material, destination-path, and
 trigger-operand redaction, exact `[REDACTED]` reservation, consumer credential
 `If-Match` preconditions, external-identity trigger predicates, cleartext egress
 enforcement, and database mTLS DNS admission fence reporting), the changes on
@@ -747,9 +794,9 @@ optimizations to 1.x minor releases so v1.0.0 ships without rewriting list
 hooks during the GA release bump (while adopting Edge v1.0.1's `HEAD` health
 operations, exact-path namespace route guards, atomic `If-Match` managed TLS
 precondition, and `plugin-config-sensitivity` vocabulary parity in v1.0.0).
-Foundry v1.1.0 (Edge v1.1.0), v1.2.0 (Edge v1.2.0), v1.4.0 (Edge v1.4.0) and
-v1.5.0 (Edge v1.5.0) re-pin to releases that retain these parameters unchanged,
-and do not adopt them yet:
+Foundry v1.1.0 (Edge v1.1.0), v1.2.0 (Edge v1.2.0), v1.4.0 (Edge v1.4.0),
+v1.5.0 (Edge v1.5.0) and v1.6.0 (Edge v1.6.0) re-pin to releases that retain
+these parameters unchanged, and do not adopt them yet:
 
 - **Server-side list search (`q=`), bulk ID resolution (`ids=`), and
   `pagination.revision` / `if_revision` (proxies, consumers, upstreams, and

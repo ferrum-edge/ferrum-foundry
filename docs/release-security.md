@@ -52,11 +52,13 @@ workflow (`.github/workflows/ci.yml`) has passed:
 ## Supported Edge image
 
 Passing these gates qualifies Foundry with that one Ferrum Edge image and no
-other build. Published Foundry v1.5.0 pins published Edge v1.5.0 and
-`contracts-edge-1.5.0` (qualified and published in `Release` run
-`52498493611`; its finalized record is
-[`release-notes/v1.5.0.compatibility.json`](release-notes/v1.5.0.compatibility.json),
-see [compatibility](compatibility.md)); earlier 1.x finalized records (such as
+other build. The Foundry v1.6.0 candidate pins published Edge v1.6.0 and
+`contracts-edge-1.6.0` (qualification pending; see
+[compatibility](compatibility.md)). Published Foundry v1.5.0 pins published
+Edge v1.5.0 and `contracts-edge-1.5.0` (qualified and published in `Release`
+run `52498493611`; its finalized record is
+[`release-notes/v1.5.0.compatibility.json`](release-notes/v1.5.0.compatibility.json));
+earlier 1.x finalized records (such as
 [`release-notes/v1.4.0.compatibility.json`](release-notes/v1.4.0.compatibility.json))
 stay in `docs/release-notes/`, and pre-1.0 published pairings and their final
 immutable records are archived at commit
