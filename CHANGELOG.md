@@ -62,6 +62,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   health snapshot until a newer read ends, instead of an older one cached for
   that namespace or none.
 
+### Security
+
+- `minimatch` moves to 11.0.31 (GHSA-p9q2-3w37-w9wr). A crafted file name pattern
+  could use a lot of CPU time. Foundry loads the package through `@fastify/static`
+  and passes it no pattern from a request.
+
 ## [1.5.0] - 2026-12-29
 
 ### Changed
