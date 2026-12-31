@@ -50,7 +50,6 @@ export async function generateToken(config: Config, principal: AuthPrincipal): P
     return cached.token;
   }
 
-  pruneCache(now);
   const expiresAt = now + config.jwtTtl;
   const token = await signAdminJwt({
     secret: config.jwtSecret,
@@ -62,6 +61,11 @@ export async function generateToken(config: Config, principal: AuthPrincipal): P
     ttlSeconds: config.jwtTtl,
     now,
   });
+  // Make room only now: while this was signing, concurrent requests may have
+  // filled the cache. Dropping this principal's old entry first keeps a renewal
+  // from evicting another principal, and moves it to the most recently used end.
+  tokenCache.delete(fingerprint);
+  pruneCache(now);
   tokenCache.set(fingerprint, { token, expiresAt });
   return token;
 }
