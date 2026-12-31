@@ -7,8 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-31
+
 ### Changed
 
+- **Paired with Ferrum Edge v1.7.0 and `contracts-edge-1.7.0`.** The
+  compatibility record, the starter's demo gateway, the local-run command and
+  the vendored contracts move from Edge v1.6.0 to v1.7.0. Every table read from
+  Edge source was read again at the new release, and none of the values that
+  Foundry uses changes. Edge v1.7.0 has no database migration and no Admin API
+  change. It changes only AI plugins, which can now refuse requests and answers
+  that v1.6.0 let through, and it fixes
+  [GHSA-7qw3-mh9h-85g8](https://github.com/ferrum-edge/ferrum-edge/security/advisories/GHSA-7qw3-mh9h-85g8).
+  The changes that matter for Foundry are in
+  [Admin API changes in v1.7.0](docs/compatibility.md#admin-api-changes-in-v170).
+- The plugin template guide describes the `ai_semantic_firewall` and
+  `ai_tool_governor` templates. The templates are unchanged, but Edge v1.7.0 reads
+  and refuses more with them ([plugin templates](docs/plugin-defaults.md)).
 - **Recorded the Foundry v1.6.0 publication and updated the starter default.**
   `deploy/starter/compose.yaml` now defaults `FOUNDRY_IMAGE` (both `foundry`
   and `demo-backend`) to the published v1.6.0 multi-arch index

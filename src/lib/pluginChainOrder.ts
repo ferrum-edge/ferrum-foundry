@@ -15,8 +15,8 @@ export const PLUGIN_CHAIN_ORDER_SOURCE = {
   repository: "ferrum-edge/ferrum-edge",
   path: "src/plugins/builtin_parity.rs",
   constant: "BUILTIN_PLUGIN_PARITY_META",
-  release: "v1.6.0",
-  commit: "2c97e5870c91b6bef1e553496b6722a6fdb5f832",
+  release: "v1.7.0",
+  commit: "4b510626b22ca87b3625f7d3db5a550a617899a8",
 } as const;
 
 /**

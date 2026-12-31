@@ -42,10 +42,10 @@ export interface SchemaProvenance {
 export const PLUGIN_SCHEMA_SPEC = {
   repository: "ferrum-edge/ferrum-edge",
   path: "openapi.yaml",
-  /** Released source the descriptors were last re-read against (Edge v1.6.0). */
-  ref: "2c97e5870c91b6bef1e553496b6722a6fdb5f832",
+  /** Released source the descriptors were last re-read against (Edge v1.7.0). */
+  ref: "4b510626b22ca87b3625f7d3db5a550a617899a8",
   /** `info.version` at that revision. */
-  version: "1.6.0",
+  version: "1.7.0",
 } as const;
 
 export const PLUGIN_SCHEMA_PROVENANCE: readonly SchemaProvenance[] = [

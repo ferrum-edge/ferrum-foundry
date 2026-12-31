@@ -27,6 +27,8 @@ and [plugin documentation](https://github.com/ferrum-edge/ferrum-edge/blob/main/
 | `ai_prompt_shield` | `patterns`, `redaction_placeholder`, and `exclude_roles` configure detection and redaction. The built-in US phone pattern is `phone_us`; `phone` is invalid. |
 | `ai_response_guard` | `pii_patterns` (also `phone_us`) and `redaction_placeholder` configure response redaction. |
 | `ai_request_guard` | Model allow/block lists, token caps, message count, prompt length, and temperature range. There is no `required_fields` key. |
+| `ai_semantic_firewall` | Dry-run mode with an OpenAI-compatible embedding `provider`. The template sets no `extraction`, so the gateway reads its default paths. Since Edge v1.7.0 they include the sources of Gemini answers (`$.candidates[*].groundingMetadata`). All text that the plugin reads goes to the embedding provider, also in dry-run mode. |
+| `ai_tool_governor` | `mode: enforce` with `default_action: deny`: a call of a tool that has no key under `tools` is refused. Since Edge v1.7.0 this includes custom tool calls of the OpenAI Responses API. |
 | `ws_message_size_limiting`, `ws_rate_limiting` | `close_reason` sets the WebSocket close text. |
 
 ## Templates that need operator input
@@ -100,8 +102,8 @@ the org's central contract store, in
 [`contracts/ferrum-contracts/PIN`](../contracts/ferrum-contracts/PIN).
 The pinned files and the local plugin names and provisioning markers are checked
 by `scripts/ferrum-contracts.test.mjs` in the normal contract test suite.
-The canonical pin is `contracts-edge-1.6.0` at
-`844e283df52724a5ca98255224d44b702e5bc9ac`, mapped to Edge v1.6.0. Besides the
+The canonical pin is `contracts-edge-1.7.0` at
+`bdc4689f733ce70b4fcd4c60344712774216f67e`, mapped to Edge v1.7.0. Besides the
 plugin catalog, the plugin-config sensitivity vocabulary, the provisioning
 vocabulary and their vocabulary schemas, the pin includes the implemented
 service-manifest schema, every shared manifest fixture and the canonical
@@ -128,8 +130,8 @@ refused with `400`. It also refuses a cleartext endpoint off loopback for `opa`,
 `serverless_function`, `otel_tracing`, `workload_metrics`, and `request_mirror`
 unless the plugin sets `allow_plaintext: true`, so the `opa` template names an
 `https://` OPA host and `request_mirror` points at `127.0.0.1`. The contract
-gate above verifies every template against the pinned Edge v1.6.0 image
-(`contracts-edge-1.6.0`).
+gate above verifies every template against the pinned Edge v1.7.0 image
+(`contracts-edge-1.7.0`).
 
 To bump the pin, choose a `contracts-edge-*` release, download the adopted
 vocabulary and schema files from that tag into the same paths, resolve the tag
