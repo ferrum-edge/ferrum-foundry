@@ -334,7 +334,10 @@ describe('secure cookies', () => {
       });
       expect((await send(cookieHeader)).statusCode).toBe(200);
       // An unprefixed cookie is one a sibling subdomain could have planted.
-      expect((await send(cookieHeader.replaceAll('__Host-', ''))).statusCode).toBe(401);
+      // One at a time: without a session, the CSRF cookie is never looked at.
+      const unprefixed = (name: string) => cookieHeader.replace(`__Host-${name}=`, `${name}=`);
+      expect((await send(unprefixed('ferrum-foundry-session'))).statusCode).toBe(401);
+      expect((await send(unprefixed('ferrum-foundry-csrf'))).statusCode).toBe(403);
 
       const logout = await app.inject({
         method: 'POST',
@@ -344,7 +347,7 @@ describe('secure cookies', () => {
       expect(logout.statusCode).toBe(200);
       expect(logout.cookies.map(({ name }) => name).sort()).toEqual(names);
       for (const cleared of logout.cookies) {
-        expect(cleared).toMatchObject({ value: '', secure: true, path: '/' });
+        expect(cleared).toMatchObject({ value: '', maxAge: 0, secure: true, path: '/' });
       }
     } finally {
       await app.close();

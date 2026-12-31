@@ -468,7 +468,6 @@ describe('registry authorization at the forwarding boundary', () => {
       'x-forwarded-user': 'someone-else',
       'x-ferrum-role': 'admin',
       'x-api-key': 'browser-key',
-      'if-match': '"rev-1"',
     });
     expect((await call('/api/proxy/namespaces/tenant-a', 'PUT', '{"description":"d"}', sent)).status).toBe(200);
     const { headers, token } = arrivals.at(-1)!;
@@ -483,8 +482,16 @@ describe('registry authorization at the forwarding boundary', () => {
     for (const secret of ['browser-supplied-token', SECRET, sent['x-csrf-token']]) {
       expect(forwarded).not.toContain(secret);
     }
-    expect(headers['if-match']).toBe('"rev-1"');
     expect(decodeJwt(token)).toMatchObject({ sub: 'registry-user', role: 'admin' });
+  });
+
+  it('forwards If-Match unchanged on a resource write that evaluates it', async () => {
+    for (const method of ['PUT', 'DELETE']) {
+      const before = arrivals.length;
+      await call('/api/proxy/proxies/checkout', method, method === 'PUT' ? '{}' : '', identity({ 'if-match': '"rev-1"' }));
+      expect(arrivals, method).toHaveLength(before + 1);
+      expect(arrivals.at(-1)!.headers['if-match'], method).toBe('"rev-1"');
+    }
   });
 
   it('filters before pagination across upstream pages and ignores name queries like Edge', async () => {
@@ -537,12 +544,17 @@ describe('registry authorization at the forwarding boundary', () => {
     expect(bare.body).not.toContain('tenant-a');
   });
 
+  // The page count matters: a malformed envelope that was let through would
+  // still end in a 502 one page later, for its unexpected offset.
   it.each([
-    'missing-pagination', 'string-total', 'negative-total', 'fractional-total', 'wrong-offset', 'no-progress',
-  ])('refuses a namespace page with %s rather than answering a partial list', async (envelope) => {
+    ['missing-pagination', 1], ['string-total', 1], ['negative-total', 1], ['fractional-total', 1],
+    ['wrong-offset', 1], ['no-progress', 2],
+  ])('refuses a namespace page with %s rather than answering a partial list', async (envelope, pages) => {
+    const before = arrivals.length;
     const response = await call(`/api/proxy/namespaces?envelope=${envelope}`);
     expect(response.status).toBe(502);
     expect(JSON.parse(response.body)).toEqual({ error: 'Bad Gateway', code: 'FERRUM_BFF_UPSTREAM_FAILURE' });
+    expect(arrivals).toHaveLength(before + pages);
   });
 
   it('keeps one response deadline across every filtered list page', async () => {

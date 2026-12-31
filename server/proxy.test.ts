@@ -81,7 +81,9 @@ function gatewayHandler(request: IncomingMessage, response: ServerResponse): voi
     }
     if (request.url?.startsWith('/redirect')) {
       // Back at this same gateway, so a followed redirect would be observed.
-      response.statusCode = 307;
+      // A 307 of a streamed POST body fails even when redirects are followed;
+      // a 303 becomes a GET, which would go through.
+      response.statusCode = request.method === 'POST' ? 303 : 307;
       response.setHeader('location', '/redirect-target');
       response.end();
       return;

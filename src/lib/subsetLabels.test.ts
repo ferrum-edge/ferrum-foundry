@@ -14,10 +14,11 @@ describe("subset label drafts", () => {
     ["an empty selector", {}],
     ["an empty key", { "": "blue" }],
   ])("writes %s back exactly as read while it is untouched", (_, stored) => {
+    const asRead = structuredClone(stored);
     const draft = draftOf(stored);
 
     expect(validateSubsetLabels(draft)).toBeNull();
-    expect(subsetLabelsForSubmit(draft)).toBe(stored);
+    expect(subsetLabelsForSubmit(draft)).toEqual(asRead);
   });
 
   it("judges the same selector once it is edited", () => {

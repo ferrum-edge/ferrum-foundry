@@ -11,6 +11,9 @@ const ENV = {
   FERRUM_JWT_SECRET: 'test-signing-secret-is-long-enough-123',
   FERRUM_AUTH_MODE: 'trusted-proxy',
   FERRUM_TRUSTED_PROXY_SECRET: PROXY_SECRET,
+  FERRUM_TRUSTED_PROXY_USER_HEADER: 'x-forwarded-user',
+  FERRUM_TRUSTED_PROXY_ROLE_HEADER: 'x-ferrum-role',
+  FERRUM_TRUSTED_PROXY_NAMESPACES_HEADER: 'x-ferrum-namespaces',
   FERRUM_SECURE_COOKIES: 'false',
 };
 const snapshot: Record<string, string | undefined> = {};

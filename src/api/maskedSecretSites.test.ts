@@ -486,14 +486,14 @@ describe("plugin config shown in a conflict comparison (#784)", () => {
     expect(shown("http_logging", { endpoint_url: value })).toEqual({ endpoint_url: MARK });
   });
 
-  it("keeps a Redis URL's database but not its password, wherever it is nested", () => {
+  it("keeps a Redis URL's database but not its password, query or fragment, wherever it is nested", () => {
     expect(
       shown("ai_prompt_shield", {
-        stores: [{ redisUrl: "redis://app:s3cret@cache.internal:6379/3" }],
+        stores: [{ redisUrl: "redis://app:s3cret@cache.internal:6379/3?password=tok-query#tok-frag" }],
         callback_url: "https://svc:s3cret@hooks.example.com/notify",
       }),
     ).toEqual({
-      stores: [{ redisUrl: "redis://redacted@cache.internal:6379/3" }],
+      stores: [{ redisUrl: `redis://redacted@cache.internal:6379/3?${MARK}#${MARK}` }],
       callback_url: "https://redacted@hooks.example.com/notify",
     });
   });
