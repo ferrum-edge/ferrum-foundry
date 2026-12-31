@@ -74,7 +74,7 @@
   },
   "overrides": {
     "@fastify/static": {
-      "glob": "^14.0.2"
+      "glob": "^15.0.14"
     },
     "@typescript-eslint/typescript-estree": {
       "minimatch": "^11.0.1"
