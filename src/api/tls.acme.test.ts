@@ -4,8 +4,10 @@ import { getApiErrorMessage } from "./client";
 import { MutationOutcomeUnknownError } from "./mutationOutcome";
 import {
   AcmeCertificateChangedError,
+  AcmeCertificateUnverifiableError,
   AcmeFinalizationUnknownError,
   ManagedRecordChangedError,
+  ManagedRecordUnverifiableError,
   createAcmeCertificate,
   createAcmeOrder,
   finalizeAcmeOrder,
@@ -13,10 +15,12 @@ import {
   renewAcmeCertificate,
   removeAcmeCertificate,
   removeManagedRecord,
+  replaceManagedRecord,
   updateAcmeCertificate,
   type AcmeCertificateRecord,
   type AcmeCertificateRequest,
   type ManagedTlsRecord,
+  type ManagedTlsRequest,
 } from "./tls";
 
 const ADMIN_TLS_ACME_CERTIFICATES_PATTERN = /\/admin\/tls\/acme\/certificates$/;
@@ -58,17 +62,26 @@ const request: AcmeCertificateRequest = {
   key_pem: "-----BEGIN PRIVATE KEY-----\nAQID\n-----END PRIVATE KEY-----",
 };
 
+const rotation: ManagedTlsRequest = {
+  id: "edge-cert",
+  cert_pem: "-----BEGIN CERTIFICATE-----\nAQID\n-----END CERTIFICATE-----",
+  key_pem: "-----BEGIN PRIVATE KEY-----\nAQID\n-----END PRIVATE KEY-----",
+};
+
 const captured: CapturedRequest[] = [];
 /** What the gateway currently stores, and the tag its item read carries. */
 let stored: unknown;
 let etag: string | null;
 let writeStatus: number;
+/** Status of the item read; anything but 200 is a failure of the read itself. */
+let readStatus: number;
 
 beforeEach(() => {
   captured.length = 0;
   stored = shown;
   etag = '"rev-1"';
   writeStatus = 200;
+  readStatus = 200;
   vi.stubGlobal("Request", BasedRequest);
   vi.stubGlobal(
     "fetch",
@@ -83,6 +96,9 @@ beforeEach(() => {
         body: text ? JSON.parse(text) : undefined,
       });
       if (outgoing.method === "GET") {
+        if (readStatus !== 200) {
+          return Response.json({ error: "read failed" }, { status: readStatus });
+        }
         if (stored === null) return Response.json({ error: "not found" }, { status: 404 });
         return Response.json(stored, etag ? { headers: { etag } } : undefined);
       }
@@ -228,6 +244,64 @@ describe("stale managed TLS delete (#801)", () => {
     await expect(removeManagedRecord("certificates", "edge-cert", row)).rejects.toBeInstanceOf(
       ManagedRecordChangedError,
     );
+  });
+
+  it("refuses to rotate or delete a record that is already gone, sending nothing", async () => {
+    stored = null;
+    for (const write of [
+      () => replaceManagedRecord("certificates", "edge-cert", rotation, row),
+      () => removeManagedRecord("certificates", "edge-cert", row),
+    ]) {
+      await expect(write()).rejects.toBeInstanceOf(ManagedRecordChangedError);
+    }
+    expect(writes()).toEqual([]);
+  });
+});
+
+describe("a verification read that fails (#801)", () => {
+  const row: ManagedTlsRecord = {
+    id: "edge-cert",
+    name: "Edge",
+    kind: "certificate",
+    source_uri: "managed://certificates/edge-cert",
+    fingerprint_sha256: "pair-1",
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  };
+
+  // Neither "changed" (which tells the operator someone else wrote) nor a
+  // write that nothing verified: the current content is simply unknown.
+  it.each([
+    [
+      "ACME replace",
+      () => updateAcmeCertificate("edge-cert", request, shown),
+      AcmeCertificateUnverifiableError,
+    ],
+    [
+      "ACME delete",
+      () => removeAcmeCertificate("edge-cert", shown),
+      AcmeCertificateUnverifiableError,
+    ],
+    [
+      "managed rotation",
+      () => replaceManagedRecord("certificates", "edge-cert", rotation, row),
+      ManagedRecordUnverifiableError,
+    ],
+    [
+      "managed delete",
+      () => removeManagedRecord("certificates", "edge-cert", row),
+      ManagedRecordUnverifiableError,
+    ],
+  ])("refuses %s as unverifiable, sending no write", async (_, write, expected) => {
+    for (const status of [403, 503]) {
+      captured.length = 0;
+      readStatus = status;
+      const refused = await write().then(() => null, (error: unknown) => error);
+
+      expect(refused).toBeInstanceOf(expected);
+      expect((refused as Error).cause).toMatchObject({ response: { status } });
+      expect(captured.map(({ method }) => method)).toEqual(["GET"]);
+    }
   });
 });
 

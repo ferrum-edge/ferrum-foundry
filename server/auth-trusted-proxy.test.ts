@@ -214,6 +214,69 @@ describe('trusted OIDC proxy authentication', () => {
     }
   });
 
+  // Each header is otherwise complete, namespace grants included, so only the
+  // named defect can be what refuses the request.
+  it.each([
+    ['an unknown role', { 'x-ferrum-role': 'superuser' }],
+    ['a role in another case', { 'x-ferrum-role': 'Admin' }],
+    ['a list of roles', { 'x-ferrum-role': 'viewer,admin' }],
+    ['an empty role', { 'x-ferrum-role': '' }],
+    ['a missing role', { 'x-ferrum-role': undefined }],
+    ['a missing actor', { 'x-forwarded-user': undefined }],
+    ['a whitespace-only actor', { 'x-forwarded-user': '  ' }],
+    ['an actor longer than 254 characters', { 'x-forwarded-user': 'a'.repeat(255) }],
+    ['an actor with an embedded tab', { 'x-forwarded-user': 'alice\tadmin' }],
+    ['an actor with an embedded DEL', { 'x-forwarded-user': 'alice\u007fadmin' }],
+  ])('refuses %s even with a valid proof and explicit grants', async (_defect, change) => {
+    const app = await buildApp();
+    try {
+      const headers = Object.fromEntries(
+        Object.entries({ ...identityHeaders(), ...change }).filter(([, value]) => value !== undefined),
+      ) as Record<string, string>;
+      for (const url of ['/protected', '/api/auth/session']) {
+        const response = await app.inject({ method: 'GET', url, headers });
+        expect(response.statusCode, url).toBe(401);
+        expect(response.json(), url).toEqual({ error: 'Unauthorized' });
+        expect(response.cookies, url).toHaveLength(0);
+      }
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('accepts an actor of exactly 254 characters', async () => {
+    const app = await buildApp();
+    try {
+      const subject = 'a'.repeat(254);
+      const response = await app.inject({
+        method: 'GET', url: '/protected', headers: identityHeaders({ 'x-forwarded-user': subject }),
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toMatchObject({ subject });
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('exposes no static login, even when a static token is still configured', async () => {
+    const staticToken = 'left-over-static-token-is-long-enough-123';
+    vi.stubEnv('FERRUM_BFF_AUTH_TOKEN', staticToken);
+    vi.resetModules();
+    const app = await buildAppFrom(await import('./auth.js'));
+    try {
+      const response = await app.inject({
+        method: 'POST', url: '/api/auth/login', payload: { token: staticToken },
+      });
+      expect(response.statusCode).toBe(404);
+      expect(response.cookies).toHaveLength(0);
+      expect((await app.inject({ method: 'GET', url: '/api/auth/config' })).json())
+        .toMatchObject({ mode: 'trusted-proxy' });
+    } finally {
+      await app.close();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('refuses a literal * or a glob in the namespace header for every role (#464)', async () => {
     const app = await buildApp();
     try {

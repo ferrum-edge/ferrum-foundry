@@ -46,6 +46,17 @@ describe("buildCredentialInput", () => {
     })).toThrow("non-whitespace");
   });
 
+  it("sends an mTLS identity exactly as entered and refuses a blank or unsafe one", () => {
+    // Like every other credential value, it is never trimmed or normalized.
+    expect(buildCredentialInput("mtls_auth", { identity: " CN=billing, O=Example " })).toEqual({
+      identity: " CN=billing, O=Example ",
+    });
+    expect(() => buildCredentialInput("mtls_auth", {})).toThrow("1-4096");
+    expect(() => buildCredentialInput("mtls_auth", { identity: "x".repeat(4097) })).toThrow("1-4096");
+    expect(() => buildCredentialInput("mtls_auth", { identity: "   " })).toThrow("whitespace");
+    expect(() => buildCredentialInput("mtls_auth", { identity: "CN=a\u0001" })).toThrow("control");
+  });
+
   it.each(["keyauth", "basicauth", "jwt", "hmac_auth"] as const)(
     "rejects disallowed control bytes for %s",
     (type) => {

@@ -279,6 +279,79 @@ describe('static development sessions', () => {
   });
 });
 
+describe('static session table', () => {
+  it('evicts the least recently used session past its 256-session bound', async () => {
+    const app = await buildApp();
+    const probe = (cookieHeader: string) => app.inject({
+      method: 'GET', url: '/protected', headers: { cookie: cookieHeader },
+    });
+    try {
+      const sessions: string[] = [];
+      for (let i = 0; i < 256; i += 1) sessions.push((await login(app)).cookieHeader);
+      // Using the oldest session moves it behind the second oldest.
+      expect((await probe(sessions[0])).statusCode).toBe(200);
+
+      const newest = (await login(app)).cookieHeader;
+      expect((await probe(sessions[1])).statusCode).toBe(401);
+      expect((await probe(sessions[0])).statusCode).toBe(200);
+      expect((await probe(sessions[2])).statusCode).toBe(200);
+      expect((await probe(newest)).statusCode).toBe(200);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+describe('secure cookies', () => {
+  let secureAuth: typeof import('./auth.js');
+
+  beforeAll(async () => {
+    process.env.FERRUM_SECURE_COOKIES = 'true';
+    vi.resetModules();
+    secureAuth = await import('./auth.js');
+  });
+
+  afterAll(() => {
+    process.env.FERRUM_SECURE_COOKIES = ENV.FERRUM_SECURE_COOKIES;
+  });
+
+  it('issues, requires, and clears only __Host- cookies', async () => {
+    const app = Fastify();
+    await app.register(cookie);
+    await app.register(secureAuth.authPlugin);
+    app.post('/protected', { onRequest: secureAuth.requireAdminAuth }, async () => ({ ok: true }));
+    const names = ['__Host-ferrum-foundry-csrf', '__Host-ferrum-foundry-session'];
+    try {
+      const { response, body, cookieHeader } = await login(app);
+      expect(response.cookies.map(({ name }) => name).sort()).toEqual(names);
+      // A browser drops a __Host- cookie without Secure and Path=/, or with a Domain.
+      for (const issued of response.cookies) {
+        expect(issued).toMatchObject({ secure: true, path: '/', sameSite: 'Strict' });
+        expect(issued).not.toHaveProperty('domain');
+      }
+      const send = (cookies: string) => app.inject({
+        method: 'POST', url: '/protected', headers: { cookie: cookies, 'x-csrf-token': body.csrfToken },
+      });
+      expect((await send(cookieHeader)).statusCode).toBe(200);
+      // An unprefixed cookie is one a sibling subdomain could have planted.
+      expect((await send(cookieHeader.replaceAll('__Host-', ''))).statusCode).toBe(401);
+
+      const logout = await app.inject({
+        method: 'POST',
+        url: '/api/auth/logout',
+        headers: { cookie: cookieHeader, 'x-csrf-token': body.csrfToken },
+      });
+      expect(logout.statusCode).toBe(200);
+      expect(logout.cookies.map(({ name }) => name).sort()).toEqual(names);
+      for (const cleared of logout.cookies) {
+        expect(cleared).toMatchObject({ value: '', secure: true, path: '/' });
+      }
+    } finally {
+      await app.close();
+    }
+  });
+});
+
 describe('failed-login throttle disabled', () => {
   let disabledAuth: typeof import('./auth.js');
 

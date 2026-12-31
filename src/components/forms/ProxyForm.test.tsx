@@ -316,6 +316,31 @@ describe("ProxyForm numeric drafts (#402)", () => {
     expect(data.circuit_breaker?.failure_threshold).toBe(7);
     expect(data.retry).toMatchObject({ max_retries: 0, backoff: { fixed: { delay_ms: 250 } } });
   });
+
+  it("round-trips an exponential retry backoff and refuses a cleared bound", async () => {
+    const retry = {
+      max_retries: 3,
+      retryable_status_codes: [503],
+      retryable_methods: ["GET"],
+      backoff: { exponential: { base_ms: 40, max_ms: 8000 } },
+      retry_on_connect_failure: true,
+    };
+    await renderForm({ ...httpProxy, retry });
+    await save();
+    expect(submitted().retry).toEqual(retry);
+
+    submit.mockClear();
+    await toggleSection("Retry");
+    const base = inputByLabel(host, "Base (ms)");
+    await clearText(base);
+    await save();
+    expect(submit).not.toHaveBeenCalled();
+    expect(host.textContent).toContain("Base delay is required");
+
+    await typeText(base, "75");
+    await save();
+    expect(submitted().retry?.backoff).toEqual({ exponential: { base_ms: 75, max_ms: 8000 } });
+  });
 });
 
 describe("ProxyForm status-code lists (#870)", () => {

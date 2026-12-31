@@ -8,6 +8,7 @@ import {
   pluginConfigRefusedSites,
   pluginPlaceholderSites,
   pluginTriggerPlaceholderSites,
+  projectPluginConfigForDisplay,
   proxyPlaceholderSites,
   refuseMaskedResourceWrite,
   upstreamPlaceholderSites,
@@ -455,5 +456,90 @@ describe("plugin trigger placeholders (Edge main masks header, query and cookie 
       pluginPlaceholderSites({ plugin_name: "http_logging", config: {}, trigger: masked }, "admin")
         .blocking,
     ).toEqual([]);
+  });
+});
+
+describe("plugin config shown in a conflict comparison (#784)", () => {
+  const MARK = "[redacted]";
+  const shown = (plugin: string, config: unknown) =>
+    projectPluginConfigForDisplay(plugin, config, MARK);
+
+  it("keeps an endpoint's host and withholds its userinfo, path, query and fragment", () => {
+    const projected = shown("http_logging", {
+      endpoint_url: "https://svc:s3cret@collector.example.com:8443/v1/tok-path?key=tok-query#tok-frag",
+      batch_size: 50,
+    }) as Record<string, unknown>;
+
+    expect(projected.batch_size).toBe(50);
+    const url = new URL(projected.endpoint_url as string);
+    expect(url.host).toBe("collector.example.com:8443");
+    expect([url.username, url.password]).toEqual(["redacted", ""]);
+    expect(projected.endpoint_url).not.toMatch(/svc|s3cret|tok-/);
+  });
+
+  it.each([
+    ["no scheme", "svc:s3cret@collector.example.com/v1"],
+    ["a scheme without an authority", "mailto:s3cret@example.com"],
+    ["an unparseable port", "https://svc:s3cret@collector.example.com:port/v1"],
+    ["a value that is not a string", { href: "https://svc:s3cret@collector.example.com" }],
+  ])("withholds an endpoint with %s whole, since its secrets cannot be located", (_, value) => {
+    expect(shown("http_logging", { endpoint_url: value })).toEqual({ endpoint_url: MARK });
+  });
+
+  it("keeps a Redis URL's database but not its password, wherever it is nested", () => {
+    expect(
+      shown("ai_prompt_shield", {
+        stores: [{ redisUrl: "redis://app:s3cret@cache.internal:6379/3" }],
+        callback_url: "https://svc:s3cret@hooks.example.com/notify",
+      }),
+    ).toEqual({
+      stores: [{ redisUrl: "redis://redacted@cache.internal:6379/3" }],
+      callback_url: "https://redacted@hooks.example.com/notify",
+    });
+  });
+
+  it("shows TLS references but withholds key material placed in either slot", () => {
+    const certificate = "-----BEGIN CERTIFICATE-----\nAQID\n-----END CERTIFICATE-----";
+    const key = "-----BEGIN PRIVATE KEY-----\nAQID\n-----END PRIVATE KEY-----";
+    const references = {
+      dtls_key_path: "/etc/ferrum/dtls.key",
+      dtls_cert_path: certificate,
+      dtls_ca_cert_path: "managed://ca-bundles/root",
+    };
+    expect(shown("udp_logging", references)).toEqual(references);
+    expect(
+      shown("udp_logging", {
+        dtls_key_path: key,
+        dtls_cert_path: `${certificate}\n${key}`,
+        dtls_ca_cert_path: [certificate],
+      }),
+    ).toEqual({ dtls_key_path: MARK, dtls_cert_path: MARK, dtls_ca_cert_path: MARK });
+  });
+
+  it("withholds a scalar where the schema expects a container of secrets", () => {
+    expect(
+      shown("http_logging", { custom_headers: "x-api-key: s3cret" }),
+    ).toEqual({ custom_headers: MARK });
+    expect(
+      shown("kafka_logging", { producer_config: "sasl.password=s3cret" }),
+    ).toEqual({ producer_config: MARK });
+    expect(shown("http_logging", ["s3cret"])).toBe(MARK);
+  });
+
+  it("withholds every scalar of an unknown plugin, keeping its shape and its unset values", () => {
+    expect(
+      shown("custom_unregistered_plugin", {
+        hosts: ["s3cret", { port: 9000, tls: false }],
+        note: "",
+        fallback: null,
+      }),
+    ).toEqual({ hosts: [MARK, { port: MARK, tls: MARK }], note: "", fallback: null });
+  });
+
+  it("never changes the configuration it was given, which is what the draft still holds", () => {
+    const config = { endpoint_url: "https://c.example.com/tok", custom_headers: { a: "s3cret" } };
+    const before = structuredClone(config);
+    shown("http_logging", config);
+    expect(config).toEqual(before);
   });
 });

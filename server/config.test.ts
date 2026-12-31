@@ -565,6 +565,54 @@ describe('config', () => {
     expect(() => cidr.loadConfig()).toThrow(FERRUM_ADMIN_ALLOWED_CIDRS_PATTERN);
   });
 
+  // The browser navigates to these values, so each must stay on this origin or
+  // name an HTTPS identity provider. Browsers read `/\` as `//`.
+  it('keeps authentication redirects root-relative or on credential-free HTTPS', async () => {
+    for (const name of ['FERRUM_AUTH_LOGIN_URL', 'FERRUM_AUTH_LOGOUT_URL']) {
+      for (const value of [
+        '//evil.example/login',
+        '/\\evil.example/login',
+        '/oauth2\\start',
+        'http://idp.example/login',
+        'https://user@idp.example/login',
+        'https://:password@idp.example/login',
+        'oauth2/start',
+      ]) {
+        clearTestEnv();
+        setValidEnv({ [name]: value });
+        const { loadConfig } = await loadModule();
+        expect(() => loadConfig(), `${name}=${value}`)
+          .toThrow(`${name} must be a root-relative path or an HTTPS URL`);
+      }
+    }
+
+    clearTestEnv();
+    setValidEnv({
+      FERRUM_AUTH_LOGIN_URL: '/oauth2/start?rd=/',
+      FERRUM_AUTH_LOGOUT_URL: 'https://idp.example/logout?next=home',
+    });
+    const { loadConfig } = await loadModule();
+    expect(loadConfig()).toMatchObject({
+      authLoginUrl: '/oauth2/start?rd=/',
+      authLogoutUrl: 'https://idp.example/logout?next=home',
+    });
+  });
+
+  it('refuses an unknown authentication mode instead of falling back to one', async () => {
+    for (const mode of ['none', 'Static', 'trusted_proxy', 'static,trusted-proxy']) {
+      clearTestEnv();
+      setValidEnv({ FERRUM_AUTH_MODE: mode, FERRUM_TRUSTED_PROXY_SECRET: 'p'.repeat(40) });
+      const { loadConfig } = await loadModule();
+      expect(() => loadConfig(), mode).toThrow('FERRUM_AUTH_MODE must be static or trusted-proxy');
+    }
+  });
+
+  it('refuses runtime settings without an origin allowlist at startup', async () => {
+    setValidEnv({ FERRUM_ALLOW_RUNTIME_SETTINGS: 'true' });
+    const { loadConfig } = await loadModule();
+    expect(() => loadConfig()).toThrow('FERRUM_ADMIN_ALLOWED_ORIGINS is required when runtime settings are enabled');
+  });
+
   it('rejects non-integer, non-finite, negative, and out-of-range numeric settings', async () => {
     for (const [name, value] of [
       ['FERRUM_JWT_TTL', 'NaN'],
@@ -1007,6 +1055,44 @@ describe('config', () => {
       readTimeout: -1,
     })).rejects.toThrow(READ_TIMEOUT_PATTERN);
     expect(loadConfig().adminUrl).toBe('http://127.0.0.1:9000');
+  });
+
+  // The settings route passes the parsed JSON body through, so every field can
+  // arrive with any JSON type.
+  it.each([
+    ['adminUrl', 7],
+    ['adminUrl', null],
+    ['jwtIssuer', ' '],
+    ['jwtIssuer', 7],
+    ['jwtTtl', 3601],
+    ['jwtTtl', 0],
+    ['jwtTtl', '600'],
+    ['jwtRole', 'superuser'],
+    ['jwtAudience', { aud: 'edge' }],
+    ['jwtAudience', ['edge-admin', 7]],
+    ['jwtAudience', null],
+    ['tlsCaPath', 7],
+    ['tlsCaPath', '/etc/ssl/ca.pem'],
+    ['tlsVerify', 'false'],
+    ['tlsVerify', null],
+    ['connectTimeout', 99],
+    ['readTimeout', 3_600_001],
+    ['writeTimeout', Number.NaN],
+  ])('refuses runtime %s %j and applies nothing else from the update', async (field, value) => {
+    setValidEnv({
+      FERRUM_ALLOW_RUNTIME_SETTINGS: 'true',
+      FERRUM_ADMIN_ALLOWED_ORIGINS: 'https://gateway.example',
+      FERRUM_JWT_MAX_TTL: '3600',
+    });
+    const { getRuntimeConfig, registerRuntimeConfigListener, updateRuntimeConfig } = await loadModule();
+    const before = getRuntimeConfig();
+    const published = vi.fn();
+    registerRuntimeConfigListener(published);
+    await expect(updateRuntimeConfig({
+      adminUrl: 'https://gateway.example', jwtIssuer: 'must-not-apply', [field]: value,
+    })).rejects.toThrow(field === 'tlsCaPath' && typeof value === 'string' ? 'FERRUM_TLS_CA_ROOT' : field);
+    expect(getRuntimeConfig()).toEqual(before);
+    expect(published).not.toHaveBeenCalled();
   });
 
   it('returns defensive copies of namespace and network policy arrays', async () => {
