@@ -23,8 +23,8 @@ Foundry keeps no copy of `openapi.yaml`. It stores the reviewed descriptors and
 the SHA-256 of each source component block instead:
 
 - `PLUGIN_SCHEMA_SPEC` pins the upstream commit
-  (`ferrum-edge/ferrum-edge@2c97e5870c91b6bef1e553496b6722a6fdb5f832`, Edge v1.6.0,
-  `info.version: 1.6.0`).
+  (`ferrum-edge/ferrum-edge@4b510626b22ca87b3625f7d3db5a550a617899a8`, Edge v1.7.0,
+  `info.version: 1.7.0`).
 - `PLUGIN_SCHEMA_PROVENANCE` pins one digest per component.
 
 `scripts/plugin-schema-drift.mjs` (`npm run check:plugin-schemas`) fetches
@@ -254,6 +254,25 @@ blocks at `bb0ac8d7ef7b4730503da236ac2ec4ede0a83366`:
 (`info.version: 1.6.0`). No guided descriptor changed. The three plugin schemas
 that Edge v1.6.0 changes (`a2a_gateway`, `ai_semantic_firewall` and `mesh_authz`)
 belong to plugins without a guided form, which are edited as JSON.
+
+#### v1.7.0 review at Edge v1.7.0
+
+Re-read at `4b510626b22ca87b3625f7d3db5a550a617899a8`, against the v1.6.0
+blocks at `2c97e5870c91b6bef1e553496b6722a6fdb5f832`:
+
+| Component | v1.6.0 digest | v1.7.0 digest |
+| --- | --- | --- |
+| `KeyAuthConfig` | `9980af3cc79e01cbd052be834f29cfe8c45f2090383fdaf4df4ad6c7d2240ef6` | unchanged |
+| `RateLimitingConfig` | `0b48abfce5465190d04b16168a676d76fe28c99c9695d523045bcaad1c377c8f` | unchanged |
+| `RateLimitingRuleConfig` | `d173852f113c1823ee6231478cea929e2c915c77b778ff4abc8015dec1e270b0` | unchanged |
+| `CorsConfig` | `e85a83a4743491dc1b7fa8e80e0d2213af269de94392c250c17de2373f8005c3` | unchanged |
+| `PrometheusMetricsConfig` | `dc406f5e376290918f45dab2b3cac64234582b52951fcbbc480216171a0ac543` | unchanged |
+
+`PLUGIN_SCHEMA_SPEC.ref` moves to `4b510626b22ca87b3625f7d3db5a550a617899a8`
+(`info.version: 1.7.0`). No guided descriptor changed. Edge v1.7.0 changes the
+schema of `ai_semantic_firewall` (one more path in `extraction.response_json_paths`
+and in its default) and one description of `ai_request_guard`. Neither plugin has
+a guided form, so both are edited as JSON.
 
 ## What guided editing does to a configuration
 

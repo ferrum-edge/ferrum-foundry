@@ -89,6 +89,7 @@ const CONTRACTS_TAG_EDGE_VERSIONS = {
   "contracts-edge-1.4.0": ["v1.4.0"],
   "contracts-edge-1.5.0": ["v1.5.0"],
   "contracts-edge-1.6.0": ["v1.6.0"],
+  "contracts-edge-1.7.0": ["v1.7.0"],
 };
 
 function describeSetDrift(actual, expected, label) {
@@ -212,8 +213,8 @@ test("the PIN parser refuses every line that does not match its position", () =>
 });
 
 test("the published manifest pin retains owner status and complete canonical integrity", () => {
-  assert.equal(pin.tag, "contracts-edge-1.6.0");
-  assert.equal(pin.commit, "844e283df52724a5ca98255224d44b702e5bc9ac");
+  assert.equal(pin.tag, "contracts-edge-1.7.0");
+  assert.equal(pin.commit, "bdc4689f733ce70b4fcd4c60344712774216f67e");
   const schema = JSON.parse(readFileSync(
     new URL("schemas/service-manifest/v1.schema.json", contractRoot), "utf8",
   ));
@@ -228,13 +229,13 @@ test("the published manifest pin retains owner status and complete canonical int
   assert.equal(pinnedFiles().get("schemas/service-manifest/v1.schema.json"),
     "09c5a5010b2ea07e52b48540a873c9983fc0947d121c58d5d69fbd06c7b13dfe");
   assert.equal(pinnedFiles().get("vocabularies/plugin-catalog.json"),
-    "1ab0a31a1aa937ce058a24a804e0644ee2e526840499ba3cb622755b151afb6b");
+    "b0d0f14aaa825bc7c0a2d0da0d7c6c1a6368e804d9388690647ed54cfb5f90dc");
   assert.equal(pinnedFiles().get("vocabularies/plugin-config-sensitivity.json"),
-    "2b592fcf48b8f6637cfda37a97c938d6b1b0f909bd18934ce9c26f6ea6c36caa");
+    "5a2bcd134b745d1073f02a515a48bd546f3c413bac0c69727e8d71a3993ccd06");
   assert.equal(pinnedFiles().get("schemas/vocabulary-plugin-config-sensitivity/v1.schema.json"),
     "b8dc744a1f460a2e84ae37021649089c88f51a4c595f6ee8fd526fe5f4aa1d81");
   assert.equal(pinnedFiles().get("vocabularies/provisioned-by.json"),
-    "3e94215dd5d7ae8aef1772ab97f0107507cd1c1bc9e814e30684e4b63ad92570");
+    "e787a2df70846c7c7b4e73d65bd24c4365d253b42475ed5a3c429b835ae7957b");
   assert.equal(pinnedFiles().get("fixtures/invalid-expectations.json"),
     "1c33c89ccfe5000a7ce9a016e5cc6383b29c8719865a7dc12d70d9298bdbc69c");
 });
