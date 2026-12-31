@@ -143,6 +143,25 @@ describe('shared configuration and dispatcher CIDR policy', () => {
     ]))?.code).toBe('EACCES');
   });
 
+  it('applies the policy to a single-address lookup and passes a DNS failure through', async () => {
+    const { loadConfig, updateRuntimeConfig } = await import('./config.js');
+    await updateRuntimeConfig({ adminUrl: 'https://runtime.example' });
+    (await import('./tls.js')).getDispatcher(loadConfig());
+    const lookup = transport.lookups.at(-1)!;
+    const resolveOne = (answer: [Error | null, string, number?]) => {
+      transport.lookup.mockImplementationOnce((_hostname, _options, callback) => callback(...answer));
+      return new Promise<{ error: NodeJS.ErrnoException | null; address: unknown }>((resolve) => {
+        lookup('runtime.example', { all: false }, (error, address) => resolve({ error, address }));
+      });
+    };
+    expect((await resolveOne([null, '169.254.169.254', 4])).error?.code).toBe('EACCES');
+    // The family is derived from the address when the resolver gives none.
+    expect((await resolveOne([null, '::ffff:169.254.169.254'])).error?.code).toBe('EACCES');
+    expect(await resolveOne([null, '8.8.8.8', 4])).toEqual({ error: null, address: '8.8.8.8' });
+    const missing = Object.assign(new Error('getaddrinfo ENOTFOUND'), { code: 'ENOTFOUND' });
+    expect((await resolveOne([missing, '', 0])).error).toBe(missing);
+  });
+
   it('keeps the origin allowlist independent of explicit all-address CIDRs', async () => {
     vi.stubEnv('FERRUM_ADMIN_ALLOWED_CIDRS', '0.0.0.0/0,::/0');
     const { loadConfig, updateRuntimeConfig } = await import('./config.js');

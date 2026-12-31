@@ -45,6 +45,22 @@ const gateway = createServer((request, response) => {
         response.end(JSON.stringify(names));
         return;
       }
+      if (url.searchParams.has('envelope')) {
+        // The granted name is always listed, so only a refused envelope can
+        // keep a partial list from being answered as a complete one.
+        const pagination: Record<string, unknown> = {
+          'missing-pagination': undefined,
+          'string-total': { offset: 0, total: '2' },
+          'negative-total': { offset: 0, total: -1 },
+          'fractional-total': { offset: 0, total: 1.5 },
+          'wrong-offset': { offset: 1, total: 2 },
+          'no-progress': { offset: Number(url.searchParams.get('offset')), total: 5 },
+        };
+        const kind = url.searchParams.get('envelope')!;
+        const data = kind === 'no-progress' && url.searchParams.get('offset') !== '0' ? [] : ['tenant-a'];
+        response.end(JSON.stringify({ data, pagination: pagination[kind] }));
+        return;
+      }
       if (url.searchParams.has('oversize')) {
         response.end(JSON.stringify({ data: ['x'.repeat(1024 * 1024 + 1)] }));
         return;
@@ -433,6 +449,51 @@ describe('registry authorization at the forwarding boundary', () => {
     expect((await call('/api/proxy/namespaces/tenant-a', 'PUT', JSON.stringify({ description: '\u0085'.repeat(1025) }))).status).toBe(200);
   });
 
+  it('refuses a registry write that carries no body at all', async () => {
+    const before = arrivals.length;
+    for (const [path, method] of [['/api/proxy/namespaces', 'POST'], ['/api/proxy/namespaces/tenant-a', 'PUT']]) {
+      const { 'content-type': _type, 'content-length': _length, ...headers } = identity();
+      const response = await app.inject({ method: method as 'POST' | 'PUT', url: path, headers });
+      expect(response.statusCode, method).toBe(400);
+      expect(response.json(), method).toEqual({ error: 'Invalid namespace JSON body' });
+    }
+    expect(arrivals).toHaveLength(before);
+  });
+
+  it('sends the gateway no browser credential, proxy proof, or asserted identity header', async () => {
+    const sent = identity({
+      authorization: 'Bearer browser-supplied-token',
+      forwarded: 'for=203.0.113.9',
+      'x-forwarded-for': '203.0.113.9',
+      'x-forwarded-user': 'someone-else',
+      'x-ferrum-role': 'admin',
+      'x-api-key': 'browser-key',
+    });
+    expect((await call('/api/proxy/namespaces/tenant-a', 'PUT', '{"description":"d"}', sent)).status).toBe(200);
+    const { headers, token } = arrivals.at(-1)!;
+    for (const name of [
+      'cookie', 'x-csrf-token', 'x-ferrum-auth-secret', 'x-registry-user', 'x-registry-role', 'x-registry-grants',
+      'forwarded', 'x-forwarded-for', 'x-forwarded-user', 'x-ferrum-role', 'x-api-key',
+    ]) {
+      expect(sent, name).toHaveProperty(name);
+      expect(headers, name).not.toHaveProperty(name);
+    }
+    const forwarded = JSON.stringify(headers);
+    for (const secret of ['browser-supplied-token', SECRET, sent['x-csrf-token']]) {
+      expect(forwarded).not.toContain(secret);
+    }
+    expect(decodeJwt(token)).toMatchObject({ sub: 'registry-user', role: 'admin' });
+  });
+
+  it('forwards If-Match unchanged on a resource write that evaluates it', async () => {
+    for (const method of ['PUT', 'DELETE']) {
+      const before = arrivals.length;
+      await call('/api/proxy/proxies/checkout', method, method === 'PUT' ? '{}' : '', identity({ 'if-match': '"rev-1"' }));
+      expect(arrivals, method).toHaveLength(before + 1);
+      expect(arrivals.at(-1)!.headers['if-match'], method).toBe('"rev-1"');
+    }
+  });
+
   it('filters before pagination across upstream pages and ignores name queries like Edge', async () => {
     const before = arrivals.length;
     const response = await call('/api/proxy/%6eamespaces?offset=1&limit=1&name=tenant-b', 'GET', '',
@@ -481,6 +542,19 @@ describe('registry authorization at the forwarding boundary', () => {
     const bare = await call('/api/proxy/namespaces?bare-array=1');
     expect(bare.status).toBe(502);
     expect(bare.body).not.toContain('tenant-a');
+  });
+
+  // The page count matters: a malformed envelope that was let through would
+  // still end in a 502 one page later, for its unexpected offset.
+  it.each([
+    ['missing-pagination', 1], ['string-total', 1], ['negative-total', 1], ['fractional-total', 1],
+    ['wrong-offset', 1], ['no-progress', 2],
+  ])('refuses a namespace page with %s rather than answering a partial list', async (envelope, pages) => {
+    const before = arrivals.length;
+    const response = await call(`/api/proxy/namespaces?envelope=${envelope}`);
+    expect(response.status).toBe(502);
+    expect(JSON.parse(response.body)).toEqual({ error: 'Bad Gateway', code: 'FERRUM_BFF_UPSTREAM_FAILURE' });
+    expect(arrivals).toHaveLength(before + pages);
   });
 
   it('keeps one response deadline across every filtered list page', async () => {

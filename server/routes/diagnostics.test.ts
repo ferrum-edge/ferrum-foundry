@@ -261,6 +261,47 @@ describe("diagnostic lookup for a listed role", () => {
     }
   });
 
+  it("projects a plugin rejection and a TLS failure down to their reviewed fields", async () => {
+    const server = await setup({ FERRUM_DIAGNOSTICS_ROLES: "admin" });
+    upstream.mockResolvedValueOnce(Response.json({
+      ...lookup,
+      detail: {
+        ...lookup.detail,
+        rejection: { source: "plugin", phase: "authenticate", plugin: "jwt_auth", token: "unreviewed-secret" },
+        attempts: [
+          {
+            attempt: 1,
+            backend_dispatch: "pre_wire_failure",
+            tls: { failure: "certificate", reason: "expired", peer_certificate: "unreviewed-secret" },
+          },
+          { attempt: 2, backend_dispatch: "pre_wire_failure", tls: { failure: "handshake" } },
+          { attempt: 3, backend_dispatch: "pre_wire_failure", tls: null },
+        ],
+      },
+    }));
+    const response = await lookUp(server);
+    expect(response.statusCode).toBe(200);
+    expect(response.body).not.toContain("unreviewed-secret");
+    expect(response.json().detail).toMatchObject({
+      rejection: { source: "plugin", phase: "authenticate", plugin: "jwt_auth" },
+      attempts: [
+        { attempt: 1, backend_dispatch: "pre_wire_failure", tls: { failure: "certificate", reason: "expired" } },
+        { attempt: 2, backend_dispatch: "pre_wire_failure", tls: { failure: "handshake" } },
+        { attempt: 3, backend_dispatch: "pre_wire_failure" },
+      ],
+    });
+
+    // A malformed nested object refuses the whole answer.
+    for (const detail of [
+      { rejection: "plugin" },
+      { rejection: { source: "plugin" } },
+      { attempts: [{ attempt: 1, backend_dispatch: "x", tls: { failure: 7 } }] },
+    ]) {
+      upstream.mockResolvedValueOnce(Response.json({ ...lookup, detail: { ...lookup.detail, ...detail } }));
+      expect((await lookUp(server)).statusCode, JSON.stringify(detail)).toBe(502);
+    }
+  });
+
   it("bounds every projected string and the attempts list", async () => {
     const attempts = Array.from({ length: 12 }, (_, index) => ({ attempt: index + 1, backend_dispatch: "backend_response", status: 503 }));
     upstream.mockImplementation(async () => Response.json({

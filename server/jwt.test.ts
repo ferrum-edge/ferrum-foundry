@@ -131,6 +131,45 @@ describe('generateToken', () => {
     expect(await generateToken({ ...config, jwtSecret: 'another-signing-secret-that-is-long-enough' }, principal)).not.toBe(first);
   });
 
+  it('signs a new token before the cached one can expire in flight', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const { generateToken } = await loadModule();
+      // The refresh margin is a quarter of the lifetime, from 1 to 60 seconds.
+      for (const [ttl, margin] of [[600, 60], [40, 10], [2, 1]]) {
+        const start = Date.UTC(2026, 0, 1);
+        vi.setSystemTime(start);
+        const config = makeConfig({ jwtTtl: ttl });
+        const first = await generateToken(config, makePrincipal());
+
+        vi.setSystemTime(start + (ttl - margin - 1) * 1000);
+        expect(await generateToken(config, makePrincipal()), `ttl ${ttl}`).toBe(first);
+
+        vi.setSystemTime(start + (ttl - margin) * 1000);
+        const renewed = await generateToken(config, makePrincipal());
+        expect(renewed, `ttl ${ttl}`).not.toBe(first);
+        const { exp } = await verify(renewed, config);
+        expect(exp).toBe(start / 1000 + ttl - margin + ttl);
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('bounds the token cache and keeps the principals still in use', async () => {
+    const { generateToken } = await loadModule();
+    const config = makeConfig();
+    const tokenFor = (index: number) => generateToken(config, makePrincipal({ subject: `user-${index}` }));
+    const tokens: string[] = [];
+    for (let i = 0; i < 256; i += 1) tokens.push(await tokenFor(i));
+    // Reading user-0 makes user-1 the least recently used entry.
+    expect(await tokenFor(0)).toBe(tokens[0]);
+    await tokenFor(256);
+    expect(await tokenFor(0)).toBe(tokens[0]);
+    expect(await tokenFor(2)).toBe(tokens[2]);
+    expect(await tokenFor(1)).not.toBe(tokens[1]);
+  });
+
   it('attributes downstream activity to the authenticated actor', async () => {
     const { generateToken } = await loadModule();
     const config = makeConfig();
