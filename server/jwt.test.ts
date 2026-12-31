@@ -179,4 +179,48 @@ describe('generateToken', () => {
     expect((await verify(bob, config)).sub).toBe('bob@example.test');
     expect(bob).not.toBe(alice);
   });
+
+  it('keeps the token cache bounded when many principals sign at once', async () => {
+    const { generateToken } = await loadModule();
+    const config = makeConfig();
+    const principals = Array.from({ length: 257 }, (_, index) => makePrincipal({ subject: `user-${index}` }));
+    const tokens = await Promise.all(principals.map((principal) => generateToken(config, principal)));
+    let reused = 0;
+    for (const [index, principal] of principals.entries()) {
+      if (await generateToken(config, principal) === tokens[index]) reused += 1;
+    }
+    // Every token would be reused if the cache held all 257.
+    expect(reused).toBeLessThan(257);
+  });
+
+  it('renews a token at capacity without evicting another, and as the most recently used', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const { generateToken } = await loadModule();
+      const config = makeConfig({ jwtTtl: 600 });
+      const tokenFor = (index: number) => generateToken(config, makePrincipal({ subject: `user-${index}` }));
+      const start = Date.UTC(2026, 0, 1);
+      vi.setSystemTime(start);
+      const first = await tokenFor(0);
+
+      // Fill the cache with younger tokens, leaving user-1 the least recently
+      // used and user-0 next.
+      vi.setSystemTime(start + 100_000);
+      const neighbour = await tokenFor(1);
+      expect(await tokenFor(0)).toBe(first);
+      for (let index = 2; index < 256; index += 1) await tokenFor(index);
+
+      // Only user-0 is within its refresh margin.
+      vi.setSystemTime(start + 545_000);
+      const renewed = await tokenFor(0);
+      expect(renewed).not.toBe(first);
+      expect(await tokenFor(1)).toBe(neighbour);
+
+      // A new principal evicts the least recently used one, now user-2.
+      await tokenFor(256);
+      expect(await tokenFor(0)).toBe(renewed);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

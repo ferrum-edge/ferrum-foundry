@@ -23,6 +23,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   getting started, starter README, and release-security docs no longer describe
   v1.6.0 as a pending candidate.
 
+### Fixed
+
+- The BFF's cache of signed admin tokens keeps to its 256 entries when many
+  principals sign in or renew at once. Requests that signed concurrently could
+  grow it past that bound, and renewing one principal's token in a full cache
+  could drop another principal's still-valid token.
+
 ### Security
 
 - `glob` moves to 15.0.20 (GHSA-hp5p-9wvv-f553, GHSA-c2rc-mfgr-7g6v,
