@@ -186,11 +186,11 @@ services:
       - ./nginx/identity:/etc/nginx/identity:ro
       - ./secrets:/etc/nginx/secrets:ro
 
-  # Published Edge v1.6.0, qualified with published Foundry v1.6.0 (docs/compatibility.md).
+  # Published Edge v1.7.0; Foundry v1.7.0 qualification is pending (docs/compatibility.md).
   # Must equal `edge.image` in docs/compatibility.json;
   # a test fails if it drifts.
   demo-gateway:
-    image: ferrumedge/ferrum-edge@sha256:ee8f41fba300e079d6955a0a88442904db18722513c74c68d3636b6e3099e076
+    image: ferrumedge/ferrum-edge@sha256:e64576587891c0a674c8c998f2ad932443ecb86c7e76eb40bafa4fdc15c2da69
     restart: unless-stopped
     profiles: [demo]
     environment:

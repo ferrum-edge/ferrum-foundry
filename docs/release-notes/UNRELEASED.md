@@ -1,9 +1,9 @@
 # Ferrum Foundry — next release (draft)
 
-> **Draft notes.** The v1.6.0 release is documented in [v1.6.0.md](v1.6.0.md)
-> and the `[1.6.0]` changelog section, with its finalized record at
-> [`v1.6.0.compatibility.json`](v1.6.0.compatibility.json); v1.5.0 in
-> [v1.5.0.md](v1.5.0.md), with its finalized record at
+> **Draft notes.** The v1.7.0 release is documented in [v1.7.0.md](v1.7.0.md)
+> and the `[1.7.0]` changelog section; v1.6.0 in [v1.6.0.md](v1.6.0.md), with
+> its finalized record at [`v1.6.0.compatibility.json`](v1.6.0.compatibility.json);
+> v1.5.0 in [v1.5.0.md](v1.5.0.md), with its finalized record at
 > [`v1.5.0.compatibility.json`](v1.5.0.compatibility.json);
 > v1.4.0 in [v1.4.0.md](v1.4.0.md), with its finalized record at
 > [`v1.4.0.compatibility.json`](v1.4.0.compatibility.json);
@@ -23,14 +23,10 @@
 > Name an Edge image only in versioned notes using `edge.release` from the
 > current record; moving the pin requires full qualification.
 
-### Changes since v1.6.0
+### Changes since v1.7.0
 
-- The deployment starter and the getting-started docs now run the published
-  v1.6.0 image by default, for every Foundry-backed starter service, and
-  `docs/compatibility.json` records the v1.6.0 publication and its hosted
-  qualification run instead of the pre-publication candidate; the finalized
-  v1.6.0 record is also kept at `docs/release-notes/v1.6.0.compatibility.json`
-  (see `[Unreleased]` in the changelog).
+No changes beyond the prepared v1.7.0 release are recorded yet. Summarize
+future work from `[Unreleased]` here when preparing the next versioned notes.
 
 ### Known limitations
 
