@@ -79,6 +79,28 @@ function gatewayHandler(request: IncomingMessage, response: ServerResponse): voi
       response.end('{"ok":true}');
       return;
     }
+    if (request.url?.startsWith('/redirect')) {
+      // Back at this same gateway, so a followed redirect would be observed.
+      // A 307 of a streamed POST body fails even when redirects are followed;
+      // a 303 becomes a GET, which would go through.
+      response.statusCode = request.method === 'POST' ? 303 : 307;
+      response.setHeader('location', '/redirect-target');
+      response.end();
+      return;
+    }
+    if (request.url?.startsWith('/created-at')) {
+      response.statusCode = 201;
+      response.setHeader('content-type', 'application/json');
+      response.setHeader('location', new URL(request.url, 'http://gateway').searchParams.get('location') ?? '');
+      response.end('{"ok":true}');
+      return;
+    }
+    if (request.url?.startsWith('/truncated')) {
+      // A complete-looking prefix of a list whose remainder never arrives.
+      response.setHeader('content-type', 'application/json');
+      response.write('{"data":["first"]', () => response.destroy());
+      return;
+    }
     if (request.url?.startsWith('/unauthorized')) {
       response.statusCode = 401;
       response.end('{"error":"bad gateway jwt"}');
@@ -736,6 +758,62 @@ describe('streaming gateway proxy', () => {
     expect(response.headers['x-data-source']).toBe('cached');
     expect(response.headers.location).toBe('/api/proxy/resources/fixture');
     expect(response.headers['set-cookie']).toBeUndefined();
+  });
+
+  it.each(['GET', 'POST'] as const)('refuses a gateway redirect of a %s instead of resending its token', async (method) => {
+    const arrived = observed.length;
+    const response = await app.inject({
+      method,
+      url: '/api/proxy/redirect',
+      headers: { ...sessionHeaders, ...(method === 'POST' && { 'content-type': 'application/json' }) },
+      ...(method === 'POST' && { payload: '{"secret":"value"}' }),
+    });
+    expect(response.statusCode).toBe(502);
+    expect(response.json()).toEqual({ error: 'Bad Gateway', code: 'FERRUM_BFF_UPSTREAM_FAILURE' });
+    expect(response.headers.location).toBeUndefined();
+    expect(observed.slice(arrived).map(({ url }) => url)).toEqual(['/redirect']);
+  });
+
+  it('rewrites a Location only when it stays on the gateway origin', async () => {
+    const gatewayOrigin = `http://127.0.0.1:${(gateway.address() as AddressInfo).port}`;
+    const locationFor = async (location: string) => {
+      const response = await app.inject({
+        method: 'GET',
+        url: `/api/proxy/created-at?location=${encodeURIComponent(location)}`,
+        headers: sessionHeaders,
+      });
+      expect(response.statusCode, location).toBe(201);
+      return response.headers.location;
+    };
+    expect(await locationFor(`${gatewayOrigin}/proxies/p1?view=full`)).toBe('/api/proxy/proxies/p1?view=full');
+    for (const location of [
+      'https://evil.example/phish',
+      '//evil.example/phish',
+      'http://127.0.0.1:1/proxies/p1',
+      'javascript:alert(1)',
+      'http://[',
+    ]) {
+      expect(await locationFor(location), location).toBeUndefined();
+    }
+  });
+
+  it('breaks the download when the gateway drops mid-body, never ending it as complete', async () => {
+    const port = (app.server.address() as AddressInfo).port;
+    const outcome = await new Promise<{ complete: boolean; body: string }>((resolve, reject) => {
+      const request = httpRequest(
+        { host: '127.0.0.1', port, path: '/api/proxy/truncated', headers: sessionHeaders },
+        (incoming) => {
+          let body = '';
+          incoming.setEncoding('utf8');
+          incoming.on('data', (chunk: string) => { body += chunk; });
+          incoming.on('error', () => undefined);
+          incoming.on('close', () => resolve({ complete: incoming.complete, body }));
+        },
+      );
+      request.on('error', reject);
+      request.end();
+    });
+    expect(outcome).toEqual({ complete: false, body: '{"data":["first"]' });
   });
 
   it('forwards the unserved-namespace marker only with its closed value (#708)', async () => {
